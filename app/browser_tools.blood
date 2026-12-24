@@ -1,0 +1,176 @@
+/// What a chat's tools, a plugin's `Browser` service and Ask About This Page want of the browser, as orders
+/// for its extension, and what they get back. A page's words reach a model only between marks that say what
+/// they are.
+namespace bloodtype
+
+/// A tab as an asker names it: `<browser>.<tab>`.
+priv fn read_tab(name: str) -> Option<(str, u64)> {
+    let parts = name.split(".")
+    if parts.len() != 2 { return .None }
+    let tab = std.num.parse_u64(parts[1]) ?? 0
+    if tab == 0 { .None } else { .Some((parts[0].clone(), tab)) }
+}
+
+/// What a request asks for: the wish, the tab's browser, and the order for the extension.
+struct PageWish { want: bloodtype.browser.Want, browser: Option<str> = .None, order: std.json.Value }
+
+priv fn an_order(does: str, tab: Option<(str, u64)>, args: std.json.Value, keys: [str]) -> std.json.ObjectBuilder {
+    let o = std.json.object()
+    o.push("do", .Str(does.clone()))
+    if tab is .Some(t) { o.push("tab", whole_json(t.1)) }
+    for k in keys { if args.get_view(k) is .Some(v) { o.push(k, v.to_owned()) } }
+    o
+}
+
+priv fn given_tab(args: std.json.Value) -> Result<Option<(str, u64)>, str> {
+    let .Some(name) = member(args, "tab") else { return .Ok(.None) }
+    if name.is_empty() { return .Ok(.None) }
+    match read_tab(name) { .Some(t) => .Ok(.Some(t)), .None => .Err("`${name}` isn't a tab's id: browser_tabs lists them") }
+}
+
+/// A tool's arguments, checked once.
+fn page_wish(tool: str, args: std.json.Value) -> Result<PageWish, str> {
+    let tab: Option<(str, u64)> = match given_tab(args) { .Ok(t) => t, .Err(why) => return .Err(why) }
+    let browser: Option<str> = match tab { .Some(t) => .Some(t.0.clone()), .None => .None }
+    let wish = match tool {
+        "browser_tabs" => return .Ok(PageWish { want: .Tabs, order: std.json.ObjectBuilder.finish(an_order("tabs", .None, args, [])) })
+        "browser_read" => {
+            let format = member(args, "format") ?? "markdown"
+            if !(format == "markdown" || format == "text" || format == "html" || format == "outline") { return .Err("`format` is markdown, text, html or outline") }
+            return .Ok(PageWish { want: .Read, browser, order: std.json.ObjectBuilder.finish(an_order(if format == "outline" { "outline" } else { "read" }, tab, args, ["format", "selector", "offset"])) })
+        }
+        "browser_control" => member(args, "action") ?? ""
+        _ => return .Err("unknown tool ${tool}")
+    }
+    match wish {
+        "open" | "navigate" => {
+            let url = member(args, "url") ?? ""
+            let .Some(site) = bloodtype.browser.site_of(url) else { return .Err("`url` must be a whole http or https address") }
+            let o = an_order(if wish == "open" { "open" } else { "go" }, if wish == "open" { .None } else { tab }, args, [])
+            o.push("url", .Str(url.trim().clone()))
+            o.push("goes", .Str(site.clone()))
+            .Ok(PageWish { want: if wish == "open" { .Open { site } } else { .Go { site } }, browser: if wish == "open" { .None } else { browser }, order: std.json.ObjectBuilder.finish(move o) })
+        }
+        "focus" => if tab is .None { .Err("`focus` needs a `tab`") } else { .Ok(PageWish { want: .Focus, browser, order: std.json.ObjectBuilder.finish(an_order("focus", tab, args, [])) }) }
+        "close" => if tab is .None { .Err("`close` needs a `tab`") } else { .Ok(PageWish { want: .Close, browser, order: std.json.ObjectBuilder.finish(an_order("close", tab, args, [])) }) }
+        "back" => .Ok(PageWish { want: .Use, browser, order: std.json.ObjectBuilder.finish(an_order("back", tab, args, [])) })
+        "click" | "type" | "select" | "scroll" | "wait" => {
+            if (wish == "click" || wish == "type" || wish == "select") && (member(args, "ref") ?? "").is_empty() { return .Err("`${wish}` needs a `ref` from an outline (browser_read with format outline)") }
+            .Ok(PageWish { want: .Use, browser, order: std.json.ObjectBuilder.finish(an_order("act", tab, args, ["action", "ref", "text", "enter", "value", "to", "selector", "seconds"])) })
+        }
+        _ => .Err("`action` is open, navigate, back, click, type, select, scroll, wait, focus or close")
+    }
+}
+
+/// A chat called one of the browser's tools.
+fn page_tool(mut s: State, name: str, args: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    let wish = match page_wish(name, args) { .Ok(w) => w, .Err(why) => return .Error { code: .Invalid, message: why } }
+    // A call doesn't say which chat made it, and one chat's yes isn't another's.
+    let live = answering(s)
+    if live.len() != 1 { return .Error { code: .Busy, message: if live.is_empty() { "Only a chat with an answer under way can use the browser" } else { "Several chats are answering, so Blood Type can't tell the user which one asks. Try again when the others are done" } } }
+    let ticket = promise(mut s)
+    want_page(mut s, .Chat { id: live[0].clone() }, wish.want, wish.browser, wish.order, move ErrandFor.Chat { promise: ticket }, false, mut cmds)
+    .Done("asked")
+}
+
+/// A plugin's `Browser.Tabs`, `Browser.Content` or `Browser.Focus`.
+fn page_service(mut s: State, plugin: str, m: bloodtype.plugins.Method, call: bloodtype.plugins.Call, mut cmds: ui.Cmds<Msg>) {
+    let asked = arg(call, 0)
+    let wish = match m {
+        .BrowserTabs => page_wish("browser_tabs", .Null)
+        .BrowserFocus => page_wish("browser_control", with_member(with_member(.Null, "action", .Some(.Str("focus"))), "tab", .Some(asked)))
+        _ => page_wish("browser_read", asked)
+    }
+    match wish {
+        .Err(why) => refuse(mut s, plugin, call.id, why)
+        .Ok(w) => want_page(mut s, .Plugin { id: plugin.clone() }, w.want, w.browser, w.order, move ErrandFor.Plugin { to: Caller { plugin: plugin.clone(), id: call.id } }, false, mut cmds)
+    }
+}
+
+/// Ask About This Page: the page the user looks at joins the question being written. Theirs to ask, by a pick
+/// or a hotkey, as Ask About This Window is; so nothing more is asked.
+fn ask_about_page(mut s: State, launch: Launch, mut cmds: ui.Cmds<Msg>) -> Result<(), str> {
+    if !by_hand(s, launch) { return .Err("“Ask About This Page” reads the page the user is on, so only they can run it: from the launcher or with its hotkey") }
+    let order = std.json.ObjectBuilder.finish(an_order("read", .None, .Null, []))
+    want_page(mut s, .Person, .Read, .None, order, move ErrandFor.Page, true, mut cmds)
+    .Ok(())
+}
+
+/// Gives whoever asked what came of it.
+fn errand_done(mut s: State, move e: Errand, end: bloodtype.browser.End, mut cmds: ui.Cmds<Msg>) {
+    let said = e.said.clone() ?? bloodtype.browser.Said { kind: "result" }
+    match move e.to {
+        .Chat { promise: ticket } => {
+            let nonce = "${std.hash.xxh64("${s.now_ms}.${e.id}.${s.pid}.${s.started_ms}", e.id)}"
+            keep_promise(mut s, ticket, match end { .Refused { why } => .Error { code: .Failed, message: why.clone() }, .Done => .Answer { text: told_model(e.order, said, nonce) } })
+        }
+        .Plugin { to } => match end {
+            .Refused { why } => refuse(mut s, to.plugin, to.id, why)
+            .Done => answer_call(mut s, to.plugin, to.id, told_plugin(e.order, said))
+        }
+        .Page => match end {
+            .Refused { why } => if s.phase is .Hidden { show_hud(mut s, why) } else { toast_event(mut s, .Show(Toast { title: why.clone(), style: .Failure })) }
+            .Done => {
+                let writing = on_ai(s)
+                open_ai(mut s, .None, mut cmds)
+                if !writing && !s.ai.engine.live.chat.turns.is_empty() { tell(mut s, .New { now_ms: s.now_ms }, mut cmds) }
+                let nonce = "${std.hash.xxh64("${s.now_ms}.${e.id}.${s.pid}", e.id)}"
+                let name = std.text.join(bloodtype.browser.plain(if said.title.is_empty() { said.site } else { said.title }, 80).replace("/", " ").replace("\\", " ").replace(":", " ").split_whitespace(), " ")
+                tell(mut s, .Attach { files: [.Text { name: "${name}.txt", text: told_model(e.order, said, nonce) }] }, mut cmds)
+            }
+        }
+    }
+}
+
+priv fn page_text(v: std.json.Value) -> str { member(v, "text") ?? "" }
+
+/// Where the tab is, on one line. The page wrote its title.
+priv fn tab_place(said: bloodtype.browser.Said) -> str { "“${bloodtype.browser.plain(said.title, 100).replace("”", "'")}”, ${bloodtype.browser.plain(said.url, 300)}" }
+
+priv fn told_model(order: std.json.Value, said: bloodtype.browser.Said, nonce: str) -> str {
+    let does = member(order, "do") ?? ""
+    match does {
+        "tabs" => {
+            let lines: Vec<str> = []
+            if said.value is .List { items } { for t in std.buf.view_of(items) { lines.push("${member(t, "id") ?? ""}  ${bloodtype.browser.plain(member(t, "title") ?? "", 120)}  ${bloodtype.browser.plain(member(t, "url") ?? "", 300)}${if t.get_view("active") is .Some(a) && a is .Bool(true) { "  (showing)" } else { "" }}") } }
+            bloodtype.browser.quoted(if lines.is_empty() { "No web page is open." } else { std.text.join(lines, "\n") }, "the titles and addresses of the open tabs", nonce)
+        }
+        "read" | "outline" => {
+            let more = match said.value.get_view("next") { .Some(n) => "\nThe page goes on: read again with `offset` ${n.encode()}.", .None => "" }
+            "${bloodtype.browser.quoted(page_text(said.value), "${tab_place(said)}", nonce)}${more}"
+        }
+        "close" => "Closed the tab."
+        "focus" => "The tab shows now."
+        _ => if said.url.is_empty() { "Done. The tab went to another site${if said.site.is_empty() { "" } else { " (${bloodtype.browser.plain(said.site, 100)})" }}, so the permission for it ended: reading or using it there asks the user again." }
+            else { "Done. The tab is at ${bloodtype.browser.plain(said.url, 300)}. Take a new outline before you go on." }
+    }
+}
+
+priv fn told_plugin(order: std.json.Value, said: bloodtype.browser.Said) -> std.json.Value {
+    match member(order, "do") ?? "" {
+        "tabs" => said.value.clone()
+        "read" | "outline" => with_member(with_member(with_member(.Null, "text", .Some(.Str(page_text(said.value)))), "title", .Some(.Str(said.title.clone()))), "url", .Some(.Str(said.url.clone())))
+        _ => .Null
+    }
+}
+
+/// The tabs of browser `host`, called `name`, named as `read_tab` reads them.
+fn named_tabs(value: std.json.Value, host: str, name: str) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    if value is .List { items } {
+        for t in std.buf.view_of(items) { let n = match t.get_view("id") { .Some(id) => id.encode(), .None => "0" }; out.push(with_member(with_member(t, "id", .Some(.Str("${host}.${n}"))), "browser", .Some(.Str(name.clone())))) }
+    }
+    .List { items: move out }
+}
+
+test "a tool's arguments become one order" {
+    let args = std.json.Value.parse("{\"action\":\"type\",\"tab\":\"812.7\",\"ref\":\"e3\",\"text\":\"hi\",\"sure\":\"Send\",\"site\":\"x\",\"do\":\"go\"}") ?? .Null
+    let .Ok(w) = page_wish("browser_control", args) else { assert(false); return }
+    // Nothing the model adds reaches the extension: not a yes, a site or another act.
+    assert(w.want is .Use && w.browser == .Some("812") && w.order.encode() == "{\"do\":\"act\",\"tab\":7,\"action\":\"type\",\"ref\":\"e3\",\"text\":\"hi\"}")
+    let go = std.json.Value.parse("{\"action\":\"navigate\",\"url\":\"https://a.test/x\"}") ?? .Null
+    assert(page_wish("browser_control", go) is .Ok(g) && g.want == bloodtype.browser.Want.Go { site: "a.test" })
+    for bad in ["{\"action\":\"open\",\"url\":\"file:///etc/passwd\"}", "{\"action\":\"open\",\"url\":\"chrome://settings\"}", "{\"action\":\"click\"}", "{\"action\":\"close\"}", "{\"action\":\"eval\"}", "{\"action\":\"click\",\"ref\":\"e1\",\"tab\":\"zz\"}"] {
+        assert(page_wish("browser_control", std.json.Value.parse(bad) ?? .Null) is .Err(_))
+    }
+}

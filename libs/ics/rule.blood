@@ -1,0 +1,162 @@
+/// `RRULE`: the days on which an event comes round, worked out period by period from its first. Rules by
+/// week number, day of the year or anything smaller than a day aren't read.
+namespace bloodtype.ics
+
+@derive(Copy, Eq, Show)
+enum Every { Day, Week, Month, Year }
+
+/// `2TU` is the second Tuesday, `-1FR` the last Friday, `MO` each Monday (`nth` 0). Monday is 0.
+@derive(Copy, Eq, Show)
+struct ByDay { nth: i64, day: i64 }
+
+@derive(Copy, Eq, Show)
+enum Ends { Never, After { count: u64 }, At { wall: Wall, utc: bool } }
+
+@derive(Eq, Show)
+struct Rule {
+    every: Every
+    interval: i64 = 1
+    ends: Ends = .Never
+    days: Vec<ByDay> = []
+    month_days: Vec<i64> = []
+    months: Vec<i64> = []
+    places: Vec<i64> = []
+    week_starts: i64 = 0
+}
+
+priv const DAYS: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+priv fn day_named(name: str) -> Option<i64> {
+    for i in 0..7 { if DAYS[i] == name { return .Some(i.to_i64()) } }
+    .None
+}
+
+/// Numbers from `low` to `high`, 0 left out; negative ones count from the end.
+priv fn numbers(text: str, low: i64, high: i64) -> Option<Vec<i64>> {
+    let out: Vec<i64> = []
+    for part in text.split(",") {
+        let n = try { std.num.parse_i64(part.trim().replace("+", ""))? } catch { _ => return .None }
+        if n == 0 || n < low || n > high { return .None }
+        out.push(n)
+    }
+    .Some(out)
+}
+
+/// `.None` for a rule this doesn't read.
+fn Rule.parse(text: str) -> Option<Rule> {
+    let r = Rule { every: .Day }
+    let named = false
+    for part in text.trim().upper().split(";") {
+        if part.trim().is_empty() { continue }
+        let cut = try { part.split_once("=")? } catch { std.NotFound { .. } => return .None }
+        let v = cut.after.clone()
+        match cut.before.trim() {
+            "FREQ" => { r.every = match v { "DAILY" => .Day, "WEEKLY" => .Week, "MONTHLY" => .Month, "YEARLY" => .Year, _ => return .None }; named = true }
+            "INTERVAL" => r.interval = numbers(v, 1, 10_000)?[0]
+            "COUNT" => r.ends = .After(numbers(v, 1, 1_000_000)?[0].to_u64())
+            "UNTIL" => { let (at, utc) = wall(v)?; r.ends = .At { wall: at, utc } }
+            "BYDAY" => for d in v.split(",") {
+                let name = d.trim().clone()
+                if name.len() < 2 { return .None }
+                let nth: i64 = if name.len() == 2 { 0 } else { numbers(name[0..name.len() - 2], -53, 53)?[0] }
+                r.days.push(ByDay { nth, day: day_named(name[name.len() - 2..])? })
+            }
+            "BYMONTHDAY" => r.month_days = numbers(v, -31, 31)?
+            "BYMONTH" => r.months = numbers(v, 1, 12)?
+            "BYSETPOS" => r.places = numbers(v, -366, 366)?
+            "WKST" => r.week_starts = day_named(v)?
+            // What the first occurrence says anyway.
+            "BYHOUR" | "BYMINUTE" | "BYSECOND" if !v.contains(",") => {}
+            _ => return .None
+        }
+    }
+    if named { .Some(r) } else { .None }
+}
+
+/// A rule that never comes round again (February 30th) ends the search here.
+priv const MOST_PERIODS: i64 = 40_000
+
+/// Calls `take` with each day the rule gives from `first` on, in order, `first` always among them, until
+/// it answers false. How often is `Ends`' business, but for `UNTIL`, which needs a clock.
+fn Rule.each(r: Rule, first: i64, take: |i64| -> bool) {
+    let found: u64 = 0
+    let most: u64 = if r.ends is .After(n) { n } else { std.u64.MAX }
+    let synced = false
+    for n in 0..MOST_PERIODS {
+        let days = r.period(first, n * r.interval)
+        // The first is one of them even where the rule wouldn't have it.
+        if !synced {
+            synced = true
+            if !days.contains(first) { days.push(first); days.sort() }
+        }
+        for d in days {
+            if d < first { continue }
+            if found == most || !take(d) { return }
+            found += 1
+        }
+    }
+}
+
+/// The days in the period `ahead` after the one `first` is in, in order.
+priv fn Rule.period(r: Rule, first: i64, ahead: i64) -> Vec<i64> {
+    let (year, month, day) = civil(first)
+    let out: Vec<i64> = match r.every {
+        .Day => [first + ahead]
+        .Week => {
+            let start = first - std.i64.rem_floor(weekday(first) - r.week_starts, 7) + ahead * 7
+            [d for d in start..start + 7 if if r.days.is_empty() { weekday(d) == weekday(first) } else { r.on_day(d) }]
+        }
+        .Month => {
+            let at = year * 12 + month - 1 + ahead
+            r.month_days_in(at / 12, at % 12 + 1, day)
+        }
+        .Year => if r.months.is_empty() && r.month_days.is_empty() && !r.days.is_empty() { r.year_days(year + ahead) } else {
+            let all: Vec<i64> = []
+            let months: Vec<i64> = if !r.months.is_empty() { r.months.clone() } else if r.month_days.is_empty() { [month] } else { [n for n in 1i64..13] }
+            for m in months { all.append_move(move r.month_days_in(year + ahead, m, day)) }
+            all
+        }
+    }
+    if !r.months.is_empty() { out = [d for d in out if r.months.contains(civil(d).1)] }
+    if r.every is .Day {
+        if !r.days.is_empty() { out = [d for d in out if r.on_day(d)] }
+        if !r.month_days.is_empty() { out = [d for d in out if r.on_month_day(d)] }
+    }
+    out.sort()
+    out.dedup()
+    if r.places.is_empty() { return out }
+    let picked: Vec<i64> = []
+    for i in 0..out.len() {
+        let place = i.to_i64()
+        if r.places.contains(place + 1) || r.places.contains(place - out.len().to_i64()) { picked.push(out[i]) }
+    }
+    picked
+}
+
+priv fn Rule.on_day(r: Rule, d: i64) -> bool { r.days.any({ b => b.day == weekday(d) }) }
+
+priv fn Rule.on_month_day(r: Rule, d: i64) -> bool {
+    let (year, month, day) = civil(d)
+    r.month_days.contains(day) || r.month_days.contains(day - month_length(year, month) - 1)
+}
+
+/// The days the rule picks in a month: those it names, else the `day` of the first.
+priv fn Rule.month_days_in(r: Rule, year: i64, month: i64, day: i64) -> Vec<i64> {
+    let .Some(start) = day_of(year, month, 1) else { return [] }
+    let length = month_length(year, month)
+    if r.days.is_empty() && r.month_days.is_empty() { return if day <= length { [start + day - 1] } else { [] } }
+    [d for d in start..start + length if (r.month_days.is_empty() || r.on_month_day(d)) && (r.days.is_empty() || r.nth_day(d, start, length))]
+}
+
+/// `BYDAY` alone counts its days over the whole year.
+priv fn Rule.year_days(r: Rule, year: i64) -> Vec<i64> {
+    let .Some(start) = day_of(year, 1, 1) else { return [] }
+    let length: i64 = if month_length(year, 2) == 29 { 366 } else { 365 }
+    [d for d in start..start + length if r.nth_day(d, start, length)]
+}
+
+/// Whether `d` is one of the weekdays wanted of the `length` days from `start`.
+priv fn Rule.nth_day(r: Rule, d: i64, start: i64, length: i64) -> bool {
+    let (nth, last) = ((d - start) / 7 + 1, -((start + length - 1 - d) / 7 + 1))
+    r.days.any({ b => b.day == weekday(d) && (b.nth == 0 || b.nth == nth || b.nth == last) })
+}

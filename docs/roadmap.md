@@ -15,14 +15,10 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 
 ## Later
 
-- **`bloodtype mcp`:** the command table served over stdio, so any MCP client (Claude Code, OpenCode in other folders) can drive Blood Type.
 - **More AI providers:** Anthropic's API directly, behind the same chat and transcript.
-- **Window management:** Spaces, and layouts on Linux.
 - **Backups:** encrypted ones.
 - **Themes:** a picture behind the window.
 - **`bloodtype://` links on Linux** that start Blood Type when it isn't running.
-- **Quicklinks:** Raycast's `{clipboard}` and `{date}` placeholders in imported ones.
-- **Actions of plugins on app rows**, such as Auto Quit's.
 - **Open Camera on Linux** (it needs a V4L2 backend).
 - **The rest of Linux:** the Hyper Key, text expansion, and copying without `wl-copy`, which takes the focus for a moment with Fedora 43's wl-clipboard.
 

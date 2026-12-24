@@ -31,7 +31,7 @@ test "picks, servers and the index have the saved shapes" {
     let server = McpServer { name: "x", status: .NeedsAuth }
     assert(std.json.encode(server) == "{\"name\":\"x\",\"title\":null,\"status\":\"needs_auth\"}")
     let entry = Entry { id: "c1", title: "t", updated_ms: 2, turns: 3 }
-    assert(std.json.encode(entry) == "{\"id\":\"c1\",\"title\":\"t\",\"updated_ms\":2,\"turns\":3}")
+    assert(std.json.encode(entry) == "{\"id\":\"c1\",\"title\":\"t\",\"updated_ms\":2,\"turns\":3,\"pinned\":false}")
 }
 
 test "a title is the first question on one line, cut short" {

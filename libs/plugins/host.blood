@@ -150,6 +150,7 @@ priv fn Host.start(mut h: Host, f: Folder, given: Given, name: str, tell: (move 
     let kept = manifest.clone()
     let modules: Vec<Module> = []
     read_modules("${f.dir}/${name}", "", mut modules)
+    if f.builtin { read_shared(f.dir, mut modules) }
     if given.writes && modules.any({ m => m.text.contains("supportPath") }) {
         let _ = try { std.sys.Fs.make_dir_all("${given.data}/plugins/${name}/support")?; true } catch { _ => false }
     }
@@ -180,13 +181,18 @@ priv fn read_manifest(dir: str, name: str) -> Manifest needs { std.sys.Fs } fail
 }
 
 /// Every `.js` file under `dir`, by its path from there.
-priv fn read_modules(dir: str, under: str, mut out: Vec<Module>) needs { std.sys.Fs } {
+priv fn read_modules(dir: str, under: str, mut out: Vec<Module>, named: str = "") needs { std.sys.Fs } {
     for e in std.sys.Fs.list("${dir}/${under}") ?? [] {
         let path = "${under}${e.name}"
         if e.name.ends_with(".js") {
-            try { out.push(Module { path: path.clone(), text: std.sys.Fs.read_text("${dir}/${path}")? }) } catch { _ => {} }
-        } else if !e.name.contains(".") { read_modules(dir, "${path}/", mut out) }
+            try { out.push(Module { path: "${named}${path}", text: std.sys.Fs.read_text("${dir}/${path}")? }) } catch { _ => {} }
+        } else if !e.name.contains(".") { read_modules(dir, "${path}/", mut out, named) }
     }
+}
+
+/// The common modules in `<dir>/shared`, for a plugin whose own name one.
+fn read_shared(dir: str, mut out: Vec<Module>) needs { std.sys.Fs } {
+    if out.any({ m => m.text.contains("\"../shared/") }) { read_modules(dir, "shared/", mut out, "../") }
 }
 
 priv fn nothing() -> std.json.Value { std.json.ObjectBuilder.finish(std.json.object()) }

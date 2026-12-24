@@ -1,0 +1,171 @@
+/// Branches, waiting questions, projects and memory: what each does to the chats, and to what is asked.
+namespace bloodtype.ai
+
+/// Finishes the answer coming in.
+priv fn answered(mut ai: Ai, session: str) -> Vec<Effect> {
+    let _ = step(mut ai, .Session { session: session.clone(), did: .Started })
+    let _ = step(mut ai, .Session { session: session.clone(), did: .Text { delta: "ok" } })
+    step(mut ai, .Session { session: session.clone(), did: .Finished { how: .Succeeded } })
+}
+
+/// Asks `text` in the chat showing, and has it answered in `session`.
+priv fn exchange(mut ai: Ai, text: str, session: str) {
+    let _ = step(mut ai, .Ask { text: text.clone(), now_ms: NOW })
+    let (chat, ask) = (ai.live.chat.id.clone(), ai.live.ask)
+    let _ = step(mut ai, .SessionCreated { chat: chat.clone(), ask, session: session.clone() })
+    let _ = step(mut ai, .Numbered { chat: chat.clone(), ask, message: "m${ai.live.chat.turns.len()}" })
+    let _ = step(mut ai, .Sent { chat, ask, session: .Some(session.clone()), result: .Ok(()) })
+    // The run before has nothing left to say.
+    ai.live.stream = .Whole
+    let _ = answered(mut ai, session)
+}
+
+priv fn outgoing(effects: Vec<Effect>) -> Outgoing {
+    for j in jobs(effects) { if j is .Send { out, .. } { return out.clone() } }
+    Outgoing { chat: "", ask: 0, title: "", session: .None, model: .None, scope: [], question: Question { text: "", files: [] } }
+}
+
+test "a question asked in other words makes a branch, and both chats stay" {
+    let ai = ready()
+    exchange(mut ai, "one", "s1")
+    exchange(mut ai, "two", "s1")
+    let first = ai.live.chat.clone()
+    let out = outgoing(step(mut ai, .Edit { turn: 1, text: "two, please", now_ms: NOW }))
+    assert(out.question.text == "two, please" && out.session is .None)
+    assert(out.fork == .Some(Fork { session: "s1", kept: [Kept { message: "m1", text: "one" }] }))
+    let edited = ai.live.chat.clone()
+    assert(edited.id != first.id && edited.turns.len() == 2 && edited.turns[0] == first.turns[0])
+    assert(ai.chats.len() == 2)
+    // Either chat finds the other from the turn that differs, and only there.
+    let both = [first.id.clone(), edited.id.clone()]
+    assert(ai.versions(edited.id, 1) == .Some(Versions { chats: both.to_vec(), at: 1 }))
+    assert(ai.versions(first.id, 1) == .Some(Versions { chats: both.to_vec(), at: 0 }))
+    assert(ai.versions(first.id, 0) is .None && ai.versions(edited.id, 0) is .None)
+    // Its session came: nothing is forked again.
+    let _ = step(mut ai, .SessionCreated { chat: edited.id.clone(), ask: ai.live.ask, session: "s2" })
+    assert(ai.live.chat.session == .Some("s2") && ai.live.chat.fork is .None)
+}
+
+test "branches of branches keep their places" {
+    let ai = ready()
+    exchange(mut ai, "one", "s1")
+    exchange(mut ai, "two", "s1")
+    let a = ai.live.chat.id.clone()
+    let _ = step(mut ai, .Branch { turn: 0, now_ms: NOW })
+    let b = ai.live.chat.id.clone()
+    // It has asked nothing, so it shows no version of turn 1 yet.
+    assert(ai.live.chat.turns.len() == 1 && ai.versions(a, 1) is .None)
+    exchange(mut ai, "deux", "s2")
+    exchange(mut ai, "trois", "s2")
+    let _ = step(mut ai, .Edit { turn: 1, text: "zwei", now_ms: NOW })
+    let c = ai.live.chat.id.clone()
+    let _ = step(mut ai, .Stop { chat: .None })
+    assert(ai.versions(b, 1) == .Some(Versions { chats: [a.clone(), b.clone(), c.clone()], at: 1 }))
+    assert(ai.versions(c, 1) == .Some(Versions { chats: [a.clone(), b.clone(), c.clone()], at: 2 }))
+    assert(ai.versions(b, 2) is .None)
+    // One that goes takes no other with it, and its files are kept for the rest.
+    let gone = step(mut ai, .Delete { chat: .Some(b.clone()), now_ms: NOW })
+    assert(gone.any { e => e is .Store { task: .Forget { chat, kin } } && chat == b && kin.contains(a) && kin.contains(c) })
+    assert(ai.chats.len() == 2)
+}
+
+priv fn q(m: str, t: str) -> Kept { Kept { message: m.clone(), text: t.clone() } }
+
+test "a fork stops before the question after the last one kept" {
+    let asked: Vec<Kept> = [q("a", "one"), q("b", "two"), q("c", "two"), q("d", "three")]
+    // "two" was asked again: the chat has the second.
+    assert(fork_before(asked, [q("a", "one")]) == .Some("b"))
+    assert(fork_before(asked, [q("a", "one"), q("c", "two")]) == .Some("d"))
+    assert(fork_before(asked, [q("a", "one"), q("c", "two"), q("d", "three")]) is .None)
+    // By their words, in a chat from before ids were kept, and one OpenCode never had.
+    assert(fork_before(asked, [q("", "one"), q("", "two")]) == .Some("d"))
+    assert(fork_before(asked, [q("", "one"), q("", "lost")]) == .Some("b"))
+}
+
+test "a question asked meanwhile waits for a good answer, and only then goes out" {
+    let ai = answering()
+    let _ = step(mut ai, .Ask { text: "and then?", now_ms: NOW })
+    let _ = step(mut ai, .Ask { text: "last?", now_ms: NOW })
+    assert(ai.live.later.len() == 2 && ai.live.chat.turns.len() == 1)
+    let next = outgoing(heard(mut ai, .Finished { how: .Succeeded }))
+    assert(next.question.text == "and then?" && next.session == .Some("s1") && ai.live.later.len() == 1)
+    // A stopped answer holds the rest until the user sends it.
+    let _ = step(mut ai, .Stop { chat: .None })
+    assert(!ai.live.busy() && ai.live.later.len() == 1)
+    assert(outgoing(step(mut ai, .Ask { text: "", now_ms: NOW })).question.text == "last?")
+    let _ = step(mut ai, .Ask { text: "never mind", now_ms: NOW })
+    let _ = step(mut ai, .Unqueue { i: 0 })
+    assert(ai.live.later.is_empty())
+}
+
+test "a chat behind goes on with what waits in it, and says it ended once" {
+    let ai = answering()
+    let _ = step(mut ai, .Ask { text: "more", now_ms: NOW })
+    let _ = step(mut ai, .New { now_ms: NOW })
+    let first = heard(mut ai, .Finished { how: .Succeeded })
+    assert(outgoing(first).question.text == "more" && !(first.any { e => e is .Notice { .. } }))
+    assert(ai.background.len() == 1 && ai.background[0].busy())
+}
+
+test "a project's chats begin with what it says, and ask with its model" {
+    let ai = ready()
+    let model = ModelRef { provider: "a", id: "b" }
+    let file = Attachment { path: "/d/ai/attachments/1-1/a.txt", name: "a.txt", mime: "text/plain" }
+    let _ = step(mut ai, .SaveProject { project: Project { id: "p1", name: "Garden", instructions: "Speak plainly.", files: [file.clone()], model: .Some(model.clone()) } })
+    let _ = step(mut ai, .NewIn { id: .Some("p1"), now_ms: NOW })
+    let out = outgoing(step(mut ai, .Ask { text: "when to sow?", now_ms: NOW }))
+    let .Some(context) = out.context else { assert(false); return }
+    assert(context.text().contains("Garden") && context.text().contains("Speak plainly.") && context.files == [file.clone()] && out.model == .Some(model.clone()))
+    assert(ai.chats[0].project == .Some("p1"))
+    // A pick there is the chat's own.
+    let _ = step(mut ai, .PickModel { pick: .Model { model: ModelRef { provider: "c", id: "d" } } })
+    assert(ai.pick is .Default && ai.wanted() == .Some(ModelRef { provider: "c", id: "d" }))
+    // The project goes, the chat stays.
+    let gone = step(mut ai, .DeleteProject { id: "p1" })
+    assert(gone.any { e => e is .Store { task: .Discard { .. } } } && ai.chats.len() == 1 && ai.chats[0].project is .None && ai.live.chat.project is .None)
+}
+
+test "names and pins outlast the next answer" {
+    let ai = answering()
+    let _ = step(mut ai, .Rename { chat: "c1000", title: " My  chat " })
+    let _ = step(mut ai, .Pin { chat: "c1000", on: true })
+    let _ = answered(mut ai, "s1")
+    assert(ai.chats[0].title == "My chat" && ai.chats[0].pinned)
+    assert(ai.listed("chat my", .None).len() == 1 && ai.listed("other", .None).is_empty())
+}
+
+test "nothing is remembered without the user" {
+    let ai = ready()
+    let _ = step(mut ai, .Propose { fact: "Likes tea" })
+    assert(ai.proposals.is_empty())
+    let _ = step(mut ai, .SetMemory { on: true })
+    let asked = step(mut ai, .Propose { fact: " Likes\ntea " })
+    assert(ai.proposals.len() == 1 && ai.proposals[0].fact == "Likes tea" && !(asked.any { e => e is .Store { .. } }))
+    let kept = step(mut ai, .Judge { id: ai.proposals[0].id, keep: true })
+    assert(ai.proposals.is_empty() && kept.any({ e => e == .Store { task: .Facts { change: .Add { fact: "Likes tea" } } } }))
+}
+
+test "the memory file keeps what the user wrote in it" {
+    let text = "# Mine\n\nA note to myself.\n- Likes tea\n- Lives in Oslo\n"
+    assert(facts_in(text) == ["Likes tea", "Lives in Oslo"])
+    let more = FactChange.Add { fact: "Has a cat" }.apply(text)
+    assert(more == "${text}- Has a cat\n" && FactChange.Add { fact: "Has a cat" }.apply(more) == more)
+    assert(FactChange.Reword { was: "Likes tea", now: "Likes coffee" }.apply(text) == text.replace("tea", "coffee"))
+    assert(FactChange.Clear.apply(text) == "# Mine\n\nA note to myself.\n")
+    assert(facts_in(FactChange.Add { fact: "First" }.apply("")) == ["First"])
+}
+
+test "the model hears of memory only while it's on" {
+    assert(personal_text(Personal {}, ["Likes tea"]) == "")
+    let said = personal_text(Personal { instructions: "Be brief.", memory: true }, ["Likes tea"])
+    assert(said.contains("Be brief.") && said.contains("- Likes tea") && said.contains("ai_memory_propose"))
+    assert(!personal_text(Personal { instructions: "Be brief." }, ["Likes tea"]).contains("tea"))
+}
+
+test "a chat exports as Markdown" {
+    let ai = ready()
+    exchange(mut ai, "one\ntwo", "s1")
+    assert(ai.live.chat.markdown() == "# one two\n\n> one\n> two\n\nok\n")
+    ai.live.chat.title = "../a: b?"
+    assert(ai.live.chat.file_name() == "a b.md")
+}

@@ -1,0 +1,116 @@
+/// How a browser learns to start `bloodtype browser-host`: a small manifest in a folder of that browser's
+/// own, which names the one extension that may. Written only for a browser the user picked.
+namespace bloodtype.browser
+
+/// The host's name, for the browser.
+pub const HOST: str = "bloodtype.browser"
+/// Fixed by the public `key` in browser-extension/manifest.json.
+pub const CHROMIUM_ID: str = "oajobddidgnhelmeelkilfcbpmjmllkl"
+pub const GECKO_ID: str = "browser-extension@bloodtype"
+
+/// A browser that can be connected.
+@derive(Eq, Show)
+pub struct Known {
+    pub id: str
+    pub name: str
+    /// Firefox reads another form of the manifest.
+    pub gecko: bool = false
+    /// Below the home folder: what shows it is installed, and where it looks for hosts.
+    pub home: str
+    pub hosts: str
+    /// Its Flatpak's name, when it runs in that sandbox.
+    pub flatpak: str = ""
+}
+
+priv const SUPPORT: str = "Library/Application Support"
+
+priv fn chromium(id: str, name: str, folder: str, flatpak: str = "") -> Known {
+    Known { id: id.clone(), name: name.clone(), home: folder.clone(), hosts: "${folder}/NativeMessagingHosts", flatpak: flatpak.clone() }
+}
+
+/// Safari isn't here: its extensions come only inside a signed app made with Xcode.
+pub fn known_browsers(mac: bool) -> Vec<Known> {
+    if mac {
+        return [
+            chromium("chrome", "Google Chrome", "${SUPPORT}/Google/Chrome")
+            chromium("chromium", "Chromium", "${SUPPORT}/Chromium")
+            chromium("brave", "Brave", "${SUPPORT}/BraveSoftware/Brave-Browser")
+            chromium("edge", "Microsoft Edge", "${SUPPORT}/Microsoft Edge")
+            chromium("vivaldi", "Vivaldi", "${SUPPORT}/Vivaldi")
+            chromium("arc", "Arc", "${SUPPORT}/Arc/User Data")
+            chromium("helium", "Helium", "${SUPPORT}/net.imput.helium")
+            Known { id: "firefox", name: "Firefox", gecko: true, home: "${SUPPORT}/Firefox", hosts: "${SUPPORT}/Mozilla/NativeMessagingHosts" }
+        ]
+    }
+    [
+        chromium("chrome", "Google Chrome", ".config/google-chrome")
+        chromium("chromium", "Chromium", ".config/chromium")
+        chromium("brave", "Brave", ".config/BraveSoftware/Brave-Browser")
+        chromium("edge", "Microsoft Edge", ".config/microsoft-edge")
+        chromium("vivaldi", "Vivaldi", ".config/vivaldi")
+        chromium("helium", "Helium", ".config/net.imput.helium")
+        Known { id: "firefox", name: "Firefox", gecko: true, home: ".mozilla/firefox", hosts: ".mozilla/native-messaging-hosts" }
+        chromium("chrome-flatpak", "Google Chrome (Flatpak)", ".var/app/com.google.Chrome/config/google-chrome", "com.google.Chrome")
+        chromium("chromium-flatpak", "Chromium (Flatpak)", ".var/app/org.chromium.Chromium/config/chromium", "org.chromium.Chromium")
+        chromium("brave-flatpak", "Brave (Flatpak)", ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser", "com.brave.Browser")
+        chromium("edge-flatpak", "Microsoft Edge (Flatpak)", ".var/app/com.microsoft.Edge/config/microsoft-edge", "com.microsoft.Edge")
+        chromium("vivaldi-flatpak", "Vivaldi (Flatpak)", ".var/app/com.vivaldi.Vivaldi/config/vivaldi", "com.vivaldi.Vivaldi")
+        Known { id: "firefox-flatpak", name: "Firefox (Flatpak)", gecko: true, home: ".var/app/org.mozilla.firefox", hosts: ".var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts", flatpak: "org.mozilla.firefox" }
+    ]
+}
+
+pub fn known_browser(id: str, mac: bool) -> Option<Known> { known_browsers(mac).find { b => b.id == id } }
+
+/// The manifest's own place, below the home folder.
+pub fn Known.manifest_path(b: Known) -> str { "${b.hosts}/${HOST}.json" }
+
+/// The program the manifest names: a manifest can't give one arguments. A Flatpak only sees its own
+/// folder, so there it lies beside the manifest.
+pub fn Known.starter_path(b: Known, data: str, home: str) -> str {
+    if b.flatpak.is_empty() { "${data}/browser-host.sh" } else { "${home}/.var/app/${b.flatpak}/data/bloodtype-browser-host.sh" }
+}
+
+pub fn Known.manifest(b: Known, starter: str) -> str {
+    let o = std.json.object()
+    o.push("name", .Str(HOST))
+    o.push("description", .Str("Connects this browser to Blood Type"))
+    o.push("path", .Str(starter.clone()))
+    o.push("type", .Str("stdio"))
+    let who = std.buf.new<std.json.Value>()
+    who.push(.Str(if b.gecko { GECKO_ID } else { "chrome-extension://${CHROMIUM_ID}/" }))
+    o.push(if b.gecko { "allowed_extensions" } else { "allowed_origins" }, .List { items: move who })
+    std.json.ObjectBuilder.finish(move o).encode()
+}
+
+/// `root` is `BLOODTYPE_HOME` when this Blood Type runs in folders of its own.
+pub fn Known.starter(b: Known, program: str, root: Option<str>) -> str {
+    let env = if root is .Some(r) { "BLOODTYPE_HOME=${shell(r)}" } else { "" }
+    let run = if b.flatpak.is_empty() { "${if env.is_empty() { "" } else { "export ${env}\n" }}exec ${shell(program)}" } else { "exec flatpak-spawn --host ${if env.is_empty() { "" } else { "--env=${env} " }}${shell(program)}" }
+    "#!/bin/sh\n# Written by Blood Type (Connect a Browser). The browser starts this.\n${run} browser-host\n"
+}
+
+/// What the user has to allow themselves before a Flatpak browser reaches a program outside.
+pub fn Known.allow_command(b: Known) -> Option<str> {
+    if b.flatpak.is_empty() { .None } else { .Some("flatpak override --user --talk-name=org.freedesktop.Flatpak ${b.flatpak}") }
+}
+
+/// One word of a shell command.
+priv fn shell(word: str) -> str { "'${word.replace("'", "'\\''")}'" }
+
+test "a manifest lets in the one extension" {
+    let .Some(chrome) = known_browser("chrome", true) else { assert(false); return }
+    assert(chrome.manifest_path() == "Library/Application Support/Google/Chrome/NativeMessagingHosts/bloodtype.browser.json")
+    assert(chrome.manifest("/d/x.sh") == "{\"name\":\"bloodtype.browser\",\"description\":\"Connects this browser to Blood Type\",\"path\":\"/d/x.sh\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://${CHROMIUM_ID}/\"]}")
+    let .Some(firefox) = known_browser("firefox", false) else { assert(false); return }
+    assert(firefox.manifest("/d/x.sh").contains("\"allowed_extensions\":[\"browser-extension@bloodtype\"]"))
+    assert(known_browser("safari", true) is .None)
+}
+
+test "the starter runs this Blood Type, whatever its folder is called" {
+    let .Some(chrome) = known_browser("chrome", false) else { assert(false); return }
+    assert(chrome.starter("/A b/it's", .None).ends_with("\nexec '/A b/it'\\''s' browser-host\n"))
+    assert(chrome.starter("/b", .Some("/t")).ends_with("\nexport BLOODTYPE_HOME='/t'\nexec '/b' browser-host\n"))
+    let .Some(flat) = known_browser("chrome-flatpak", false) else { assert(false); return }
+    assert(flat.starter("/b", .None).ends_with("\nexec flatpak-spawn --host '/b' browser-host\n"))
+    assert(flat.starter_path("/data", "/h") == "/h/.var/app/com.google.Chrome/data/bloodtype-browser-host.sh")
+}

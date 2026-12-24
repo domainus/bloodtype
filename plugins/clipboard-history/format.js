@@ -18,14 +18,16 @@ function title(text) {
 const LINK = /^https?:\/\/\S+$/;
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const COLOR = /^(rgb|hsl)a?\([\d\s,.%/deg-]+\)$/i;
+const EMAIL = /^(mailto:)?[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[^\s@<>()"',;:]+$/i;
 
 /** What an entry is. Told from what it holds, so entries saved before there were kinds have one too.
- * @param {import("./history").Entry} e @returns {"text" | "link" | "color" | "image" | "file"} */
+ * @param {import("./history").Entry} e @returns {"text" | "link" | "email" | "color" | "image" | "file"} */
 function kind(e) {
     if (e.image) return "image";
     if (e.files) return "file";
     const t = e.text.length > 4000 ? "" : e.text.trim();
     if (LINK.test(t)) return "link";
+    if (EMAIL.test(t)) return "email";
     return HEX.test(t) || COLOR.test(t) ? "color" : "text";
 }
 
@@ -40,7 +42,7 @@ function icon(text) {
         return { color: `#${h}`, mask: "roundedRectangle" };
     }
     if (COLOR.test(t)) return "🎨";
-    if (/^\S+@\S+\.\S+$/.test(t)) return "✉️";
+    if (EMAIL.test(t)) return "✉️";
     if (/^[-+]?\d[\d,. ]*$/.test(t)) return "🔢";
     if (t.includes("\n") && /[{};=<>]/.test(t)) return "📝";
     return "📄";
@@ -106,6 +108,7 @@ function facts(e, now) {
         out.push({ title: "Characters", text: e.text.length.toLocaleString() });
         const lines = e.text.split("\n").length;
         if (lines > 1) out.push({ title: "Lines", text: String(lines) });
+        if (e.rich) out.push({ title: "Formatting", text: e.rich.files.map((f) => (f.endsWith(".rtf") ? "RTF" : "HTML")).join(", ") });
     }
     if (e.pinned) out.push({ title: "Pinned", text: "Yes", icon: "📌" });
     return out;

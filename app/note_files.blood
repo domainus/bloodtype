@@ -3,26 +3,34 @@
 namespace bloodtype
 
 pub enum NoteJob {
-    /// The notes with every word of `query`, the last changed first.
-    List { folder: str, query: str, promise: u64 }
-    Show { folder: str, name: str, promise: u64 }
+    /// The notes with every word of `query`, as `book` sorts them.
+    List { folder: str, query: str, book: NoteBook, promise: u64 }
+    Show { folder: str, name: str, form: NoteForm, promise: u64 }
     New { folder: str, text: str, promise: u64 }
     Delete { folder: str, name: str, promise: u64 }
     /// Read `name` for the window; when it is gone and doesn't have to be there, the newest note.
     Open { folder: str, name: Option<str>, must: bool, promise: Option<u64> }
+    /// Read the day's note for the window. It says `text` if there is none yet.
+    Daily { folder: str, name: str, text: str, promise: Option<u64> }
     Reread { paper: u64, folder: str, name: str }
     /// Write `text`, which was made from `base`, and call the file `then`.
     Write { paper: u64, folder: str, name: str, text: str, base: Option<str>, then: Option<str> }
 }
 
-pub fn NoteJob.writes(j: NoteJob) -> bool { j is .New { .. } | .Delete { .. } | .Write { .. } }
+pub fn NoteJob.writes(j: NoteJob) -> bool { j is .New { .. } | .Delete { .. } | .Write { .. } | .Daily { .. } }
+
+/// What a note is copied or shown as.
+@derive(Copy, Eq, Show)
+pub enum NoteForm { Markdown, Html, Plain }
+
+pub fn NoteForm.of(f: NoteForm, text: str) -> str { match f { .Markdown => text.clone(), .Html => kit.note_html(text), .Plain => kit.note_plain(text) } }
 
 pub enum NoteDone {
     /// `text` is `.None` when there are no notes yet.
     Opened { folder: str, name: str, text: Option<str>, promise: Option<u64> }
     Reread { paper: u64, text: Option<str> }
-    /// It is called `name` now. What another program had put there is in `aside`.
-    Wrote { paper: u64, name: str, aside: Option<str> }
+    /// What was `was` is called `name` now. What another program had put there is in `aside`.
+    Wrote { paper: u64, was: str, name: str, aside: Option<str> }
     Failed { job: NoteJob, why: str }
     /// The answer to a command.
     Kept { promise: u64, reply: bloodtype.control.Reply }
@@ -36,9 +44,9 @@ priv const NOTE_START: u64 = 4_000
 
 fn note_work(session: bloodtype.platform.Session, move job: NoteJob) -> NoteDone needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files } {
     match move job {
-        .List { folder, query, promise } => .Kept { promise, reply: found_notes(folder, query) }
-        .Show { folder, name, promise } => .Kept { promise, reply: match read_note(folder, name) {
-            .Ok(.Some(text)) => .Answer { text }
+        .List { folder, query, book, promise } => .Kept { promise, reply: found_notes(folder, query, book) }
+        .Show { folder, name, form, promise } => .Kept { promise, reply: match read_note(folder, name) {
+            .Ok(.Some(text)) => .Answer { text: form.of(text) }
             .Ok(.None) => .Error { code: .NotFound, message: "no note `${name}` (`bloodtype notes` lists them)" }
             .Err(why) => .Error { code: .Failed, message: why }
         } }
@@ -52,6 +60,7 @@ fn note_work(session: bloodtype.platform.Session, move job: NoteJob) -> NoteDone
             .Kept { promise, reply }
         }
         .Open { folder, name, must, promise } => open_note(folder, name, must, promise)
+        .Daily { folder, name, text, promise } => open_daily(folder, name, text, promise)
         .Reread { paper, folder, name } => match read_note(folder, name) {
             .Ok(text) => .Reread { paper, text }
             // Half written, say: what is shown stays.
@@ -80,7 +89,7 @@ fn keep_paper(paper: u64, folder: str, name: str, text: str, base: Option<str>, 
             now = free_name(folder, want)
             std.sys.Fs.rename(note_path(folder, name), note_path(folder, now))?
         }
-        .Wrote { paper, name: now, aside }
+        .Wrote { paper, was: name.clone(), name: now, aside }
     } catch { std.sys.IoError { kind, path } => .Failed { why: "${std.sys.IoError { kind, path }}", job: .Write { paper, folder: folder.clone(), name: name.clone(), text: text.clone(), base: base.clone(), then: then.clone() } } }
 }
 
@@ -134,15 +143,15 @@ priv fn note_files(folder: str) -> Vec<(str, i64)> needs { std.sys.Fs } {
     out
 }
 
-priv fn found_notes(folder: str, query: str) -> bloodtype.control.Reply needs { std.sys.Fs } {
+priv fn found_notes(folder: str, query: str, book: NoteBook) -> bloodtype.control.Reply needs { std.sys.Fs } {
     let words = [w.clone() for w in query.lower().split(" ") if !w.is_empty()]
     let items: Vec<bloodtype.control.ItemInfo> = []
-    for f in note_files(folder) {
+    for f in book.sorted(note_files(folder)) {
         let text = match read_note(folder, f.0) { .Ok(.Some(t)) => t, _ => continue }
         if !words.is_empty() { let all = "${f.0}\n${text}".lower(); if words.any({ w => !all.contains(w) }) { continue } }
         let path = note_path(folder, f.0)
         let start = ui.doc.boundary(text, std.num.min(text.len(), NOTE_START), .Before)
-        items.push(bloodtype.control.ItemInfo { action: "file:${path}", title: note_title(text) ?? f.0, kind: "Note", detail: f.0.clone(), path: .Some(path), changed_ms: .Some((f.1 / 1_000_000).to_u64()), text: .Some(text[0..start].clone()) })
+        items.push(bloodtype.control.ItemInfo { action: "file:${path}", title: note_title(text) ?? f.0, kind: "Note", detail: f.0.clone(), path: .Some(path), changed_ms: .Some((f.1 / 1_000_000).to_u64()), text: .Some(text[0..start].clone()), pinned: if book.pinned.contains(f.0) { .Some(true) } else { .None } })
     }
     .Items { items, micros: 0 }
 }
@@ -155,3 +164,14 @@ priv fn open_note(folder: str, name: Option<str>, must: bool, promise: Option<u6
     for f in note_files(folder) { if read_note(folder, f.0) is .Ok(.Some(text)) { return .Opened { folder: folder.clone(), name: f.0.clone(), text: .Some(text.clone()), promise } } }
     .Opened { folder: folder.clone(), name: "", text: .None, promise }
 }
+
+/// The day's note, made with `text` when there is none yet.
+fn open_daily(folder: str, name: str, text: str, promise: Option<u64>) -> NoteDone needs { std.sys.Fs } {
+    match read_note(folder, name) {
+        .Ok(.Some(now)) => .Opened { folder: folder.clone(), name: name.clone(), text: .Some(now.clone()), promise }
+        .Ok(.None) => try { put_file(folder, name, text)?; .Opened { folder: folder.clone(), name: name.clone(), text: .Some(text.clone()), promise } } catch { std.sys.IoError { kind, path } => unopened("${std.sys.IoError { kind, path }}", promise) }
+        .Err(why) => unopened(why, promise)
+    }
+}
+
+priv fn unopened(why: str, promise: Option<u64>) -> NoteDone { .Kept { promise: promise ?? 0, reply: .Error { code: .Failed, message: why.clone() } } }

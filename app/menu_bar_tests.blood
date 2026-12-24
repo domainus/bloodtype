@@ -1,0 +1,17 @@
+/// What a plugin may show in the menu bar.
+namespace bloodtype
+
+priv fn read_item(json: str) -> Result<(str, bloodtype.os.StatusItem, Vec<Option<BarPick>>), str> { read_bar("/p", std.json.decode<std.json.Value>(json) ?? std.json.Value.Null) }
+
+test "a menu bar item is read with what its rows run" {
+    let .Ok((id, item, picks)) = read_item("{\"id\":\"next\",\"title\":\"Standup\",\"icon\":{\"asset\":\"a.png\"},\"rows\":[{\"type\":\"header\",\"title\":\"Today\"},{\"title\":\"Join\",\"command\":\"join\",\"context\":{\"url\":\"u\"}},{\"type\":\"separator\"},{\"title\":\"Just text\"}]}") else { assert(false); return }
+    assert(id == "next" && item.title == "Standup" && item.icon == .Some("/p/a.png"))
+    assert([r.kind for r in item.rows] == [bloodtype.os.StatusRowKind.Header, .Pick, .Separator, .Off])
+    assert(picks.len() == 4 && picks[0] is .None && picks[3] is .None)
+    if picks[1] is .Some(p) { assert(p.command == "join" && member(p.context, "url") == .Some("u")) } else { assert(false) }
+}
+
+test "an item that isn't one is refused" {
+    assert(read_item("{}") is .Err(_) && read_item("{\"id\":\"a\",\"rows\":[{\"type\":\"x\"}]}") is .Err(_))
+    for file in ["../a.png", "/etc/a.png", "a.svg"] { assert(read_item("{\"id\":\"a\",\"icon\":{\"asset\":\"${file}\"}}") is .Err(_)) }
+}

@@ -161,6 +161,7 @@ priv const GIVEN: [(str, str); 9] = [
 priv fn install(places: Places) needs { std.sys.Fs } fails { std.sys.IoError } {
     for (to, from) in GIVEN {
         let text = std.text.from_utf8_lossy(std.sys.Fs.read("${places.opencode}/${from}")?)
+        if to == "AGENTS.md" { text.push(personal_part(places.dir)) }
         let path = "${places.workspace()}/${to}"
         if (read_file_text(path) ?? "") == text { continue }
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? places.workspace())?

@@ -27,11 +27,23 @@ pub enum Method {
     CalendarCalendars
     CalendarEvents
     CalendarAttendees
+    CalendarSave
+    CalendarDelete
+    ContactsAccess
+    ContactsRequestAccess
+    ContactsList
+    ContactsCreate
+    BrowserTabs
+    BrowserContent
+    BrowserFocus
+    MenuBarShow
+    MenuBarHide
     OpenUrl
     OpenPath
     OpenWith
     ClipboardWriteText
     ClipboardReadText
+    ClipboardReadKept
     ClipboardWriteFiles
     ClipboardWriteImage
     ClipboardKeepImages
@@ -54,16 +66,20 @@ pub enum Method {
     WindowsMove
     WindowsSetFullscreen
     WindowsScreens
+    WindowsMoveToDesktop
+    WindowsPickRegion
     MenusList
     MenusPress
     AppsRunning
     AppsFrontmost
     AppsQuit
     AppsHide
+    AppsUsingSound
     FilesSearch
     FilesReveal
     FilesTrash
     ImagesText
+    ImagesCodes
     SelectionGet
     SelectionFiles
     SystemRun
@@ -78,7 +94,7 @@ pub enum Method {
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 70] = [
+pub const METHODS: [Method; 86] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -100,11 +116,23 @@ pub const METHODS: [Method; 70] = [
     .CalendarCalendars
     .CalendarEvents
     .CalendarAttendees
+    .CalendarSave
+    .CalendarDelete
+    .ContactsAccess
+    .ContactsRequestAccess
+    .ContactsList
+    .ContactsCreate
+    .BrowserTabs
+    .BrowserContent
+    .BrowserFocus
+    .MenuBarShow
+    .MenuBarHide
     .OpenUrl
     .OpenPath
     .OpenWith
     .ClipboardWriteText
     .ClipboardReadText
+    .ClipboardReadKept
     .ClipboardWriteFiles
     .ClipboardWriteImage
     .ClipboardKeepImages
@@ -127,16 +155,20 @@ pub const METHODS: [Method; 70] = [
     .WindowsMove
     .WindowsSetFullscreen
     .WindowsScreens
+    .WindowsMoveToDesktop
+    .WindowsPickRegion
     .MenusList
     .MenusPress
     .AppsRunning
     .AppsFrontmost
     .AppsQuit
     .AppsHide
+    .AppsUsingSound
     .FilesSearch
     .FilesReveal
     .FilesTrash
     .ImagesText
+    .ImagesCodes
     .SelectionGet
     .SelectionFiles
     .SystemRun
@@ -174,11 +206,23 @@ pub fn Method.service(m: Method) -> str {
         .CalendarCalendars => "Calendar"
         .CalendarEvents => "Calendar"
         .CalendarAttendees => "Calendar"
+        .CalendarSave => "Calendar"
+        .CalendarDelete => "Calendar"
+        .ContactsAccess => "Contacts"
+        .ContactsRequestAccess => "Contacts"
+        .ContactsList => "Contacts"
+        .ContactsCreate => "Contacts"
+        .BrowserTabs => "Browser"
+        .BrowserContent => "Browser"
+        .BrowserFocus => "Browser"
+        .MenuBarShow => "MenuBar"
+        .MenuBarHide => "MenuBar"
         .OpenUrl => "Open"
         .OpenPath => "Open"
         .OpenWith => "Open"
         .ClipboardWriteText => "Clipboard"
         .ClipboardReadText => "Clipboard"
+        .ClipboardReadKept => "Clipboard"
         .ClipboardWriteFiles => "Clipboard"
         .ClipboardWriteImage => "Clipboard"
         .ClipboardKeepImages => "Clipboard"
@@ -201,16 +245,20 @@ pub fn Method.service(m: Method) -> str {
         .WindowsMove => "Windows"
         .WindowsSetFullscreen => "Windows"
         .WindowsScreens => "Windows"
+        .WindowsMoveToDesktop => "Windows"
+        .WindowsPickRegion => "Windows"
         .MenusList => "Menus"
         .MenusPress => "Menus"
         .AppsRunning => "Apps"
         .AppsFrontmost => "Apps"
         .AppsQuit => "Apps"
         .AppsHide => "Apps"
+        .AppsUsingSound => "Apps"
         .FilesSearch => "Files"
         .FilesReveal => "Files"
         .FilesTrash => "Files"
         .ImagesText => "Images"
+        .ImagesCodes => "Images"
         .SelectionGet => "Selection"
         .SelectionFiles => "Selection"
         .SystemRun => "System"
@@ -249,11 +297,23 @@ pub fn Method.name(m: Method) -> str {
         .CalendarCalendars => "Calendars"
         .CalendarEvents => "Events"
         .CalendarAttendees => "Attendees"
+        .CalendarSave => "Save"
+        .CalendarDelete => "Delete"
+        .ContactsAccess => "Access"
+        .ContactsRequestAccess => "RequestAccess"
+        .ContactsList => "List"
+        .ContactsCreate => "Create"
+        .BrowserTabs => "Tabs"
+        .BrowserContent => "Content"
+        .BrowserFocus => "Focus"
+        .MenuBarShow => "Show"
+        .MenuBarHide => "Hide"
         .OpenUrl => "Url"
         .OpenPath => "Path"
         .OpenWith => "With"
         .ClipboardWriteText => "WriteText"
         .ClipboardReadText => "ReadText"
+        .ClipboardReadKept => "ReadKept"
         .ClipboardWriteFiles => "WriteFiles"
         .ClipboardWriteImage => "WriteImage"
         .ClipboardKeepImages => "KeepImages"
@@ -276,16 +336,20 @@ pub fn Method.name(m: Method) -> str {
         .WindowsMove => "Move"
         .WindowsSetFullscreen => "SetFullscreen"
         .WindowsScreens => "Screens"
+        .WindowsMoveToDesktop => "MoveToDesktop"
+        .WindowsPickRegion => "PickRegion"
         .MenusList => "List"
         .MenusPress => "Press"
         .AppsRunning => "Running"
         .AppsFrontmost => "Frontmost"
         .AppsQuit => "Quit"
         .AppsHide => "Hide"
+        .AppsUsingSound => "UsingSound"
         .FilesSearch => "Search"
         .FilesReveal => "Reveal"
         .FilesTrash => "Trash"
         .ImagesText => "Text"
+        .ImagesCodes => "Codes"
         .SelectionGet => "Get"
         .SelectionFiles => "Files"
         .SystemRun => "Run"
@@ -325,11 +389,23 @@ pub fn Method.need(m: Method) -> Option<str> {
         .CalendarCalendars => .Some("calendar")
         .CalendarEvents => .Some("calendar")
         .CalendarAttendees => .Some("calendar")
+        .CalendarSave => .Some("calendar.write")
+        .CalendarDelete => .Some("calendar.write")
+        .ContactsAccess => .Some("contacts")
+        .ContactsRequestAccess => .Some("contacts")
+        .ContactsList => .Some("contacts")
+        .ContactsCreate => .Some("contacts.write")
+        .BrowserTabs => .Some("browser")
+        .BrowserContent => .Some("browser")
+        .BrowserFocus => .Some("browser")
+        .MenuBarShow => .Some("menubar")
+        .MenuBarHide => .Some("menubar")
         .OpenUrl => .None
         .OpenPath => .None
         .OpenWith => .None
         .ClipboardWriteText => .Some("clipboard.write")
         .ClipboardReadText => .Some("clipboard.read")
+        .ClipboardReadKept => .Some("clipboard.read")
         .ClipboardWriteFiles => .Some("clipboard.write")
         .ClipboardWriteImage => .Some("clipboard.write")
         .ClipboardKeepImages => .Some("clipboard.read")
@@ -352,16 +428,20 @@ pub fn Method.need(m: Method) -> Option<str> {
         .WindowsMove => .Some("accessibility")
         .WindowsSetFullscreen => .Some("accessibility")
         .WindowsScreens => .Some("accessibility")
+        .WindowsMoveToDesktop => .Some("accessibility")
+        .WindowsPickRegion => .Some("accessibility")
         .MenusList => .Some("accessibility")
         .MenusPress => .Some("accessibility")
         .AppsRunning => .None
         .AppsFrontmost => .None
         .AppsQuit => .Some("apps")
         .AppsHide => .Some("apps")
+        .AppsUsingSound => .None
         .FilesSearch => .Some("files.search")
         .FilesReveal => .Some("files.search")
         .FilesTrash => .Some("files.trash")
         .ImagesText => .Some("files.search")
+        .ImagesCodes => .Some("files.search")
         .SelectionGet => .Some("selection")
         .SelectionFiles => .Some("selection")
         .SystemRun => .Some("system")
@@ -386,10 +466,16 @@ pub fn permission(name: str) -> Option<Permission> {
     match kind {
         "clipboard.write" => .Some(Permission { doc: "Copy text and paste it into the previous app.", asks: false })
         "notifications" => .Some(Permission { doc: "Show system notifications.", asks: false })
-        "clipboard.read" => .Some(Permission { doc: "Read the clipboard and see every new copy (password managers' entries excluded).", asks: true })
+        "clipboard.read" => .Some(Permission { doc: "Read the clipboard, the last few texts you copied and every new copy (password managers' entries excluded).", asks: true })
+        "search.typed" => .Some(Permission { doc: "See what you type in root search when it has one of the extension's own words in it, such as “weather”.", asks: true })
         "selection" => .Some(Permission { doc: "Read what is selected in the app you came from: text, or files in Finder.", asks: true })
         "window.read" => .Some(Permission { doc: "Read the text in the window you're in, each time you run one of its commands that asks for it.", asks: true })
         "calendar" => .Some(Permission { doc: "Read your calendars and events.", asks: true })
+        "calendar.write" => .Some(Permission { doc: "Add, change and delete events in your calendars.", asks: true })
+        "contacts" => .Some(Permission { doc: "Read your contacts: names, phone numbers, email and postal addresses.", asks: true })
+        "contacts.write" => .Some(Permission { doc: "Add people to your contacts.", asks: true })
+        "browser" => .Some(Permission { doc: "Ask for your open browser tabs and web pages. You are asked each time, with the site's name", asks: false })
+        "menubar" => .Some(Permission { doc: "Show an item in the menu bar.", asks: false })
         "net:" => .Some(Permission { doc: "Send HTTP requests to that host.", asks: true })
         "oauth" => .Some(Permission { doc: "Sign in to a web service in the browser and keep its tokens.", asks: true })
         "accessibility" => .Some(Permission { doc: "See, move and focus other apps' windows and press their menu items.", asks: true })

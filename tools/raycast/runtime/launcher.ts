@@ -2,16 +2,19 @@
 // `launch` with the manifest, reduced to `Config`, and a loader for each command's module.
 import * as host from "./host";
 import * as screens from "./screens";
-import { run, type Root } from "./root";
+import { Root, run } from "./root";
 import { handlerKey } from "./actions";
 import { register } from "./register";
+import { createElement } from "./react";
+import { toBar } from "./menubar";
+import { tool } from "./tools";
 
 type Loaders = Record<string, () => any>;
 
 function entry(module: any, name: string): any {
   const made = module && module.default !== undefined ? module.default : module;
   const found = made && made.default !== undefined ? made.default : made;
-  if (typeof found !== "function") throw new Error(`Command "${name}" has no default export to run`);
+  if (typeof found !== "function") throw new Error(`"${name}" has no default export to run`);
   return found;
 }
 
@@ -38,6 +41,49 @@ async function noView(loaders: Loaders, command: host.CommandConfig, given: any)
   // The launcher closes when a command is over, and its toast with it.
   if (toast !== null && !host.closed) host.service("HUD").Show(toast);
   return nav || undefined;
+}
+
+/** What a widget's card and the menu bar show: components with no screen, by `widgets/<name>` or a command's name. */
+const standing = new Map<string, Root>();
+/** How long a card may load. Nobody waits on it. */
+const CARD_MS = 15000;
+
+/** Renders it anew, since its effects are what fetches. */
+async function stand(loaders: Loaders, name: string): Promise<{ root: Root; data: any }> {
+  host.enter(name, "background");
+  const root = new Root("standing:" + name, createElement(await load(loaders, name), { launchType: "background", arguments: {} }), name, null, null);
+  root.draw();
+  const { pagination, ...data } = await root.answer(CARD_MS, () => false, CARD_MS);
+  const old = standing.get(name);
+  standing.set(name, root);
+  if (old) old.close();
+  return { root, data };
+}
+
+/** A widget that draws none of the templates leaves its heading. */
+const card = (data: any): any => (data.kind ? null : data);
+
+/** Runs `action` of what stands there. A process that started anew has to draw it first. */
+async function pressed(loaders: Loaders, name: string, item: string | null, action: string): Promise<any> {
+  const root = standing.get(name) || (await stand(loaders, name)).root;
+  host.enter(name);
+  const handler = (root.view as any).handlers.get(handlerKey(item, action));
+  if (!handler) throw new Error("That isn't there any more");
+  const nav = await root.act(() => handler());
+  return nav && nav.reload ? undefined : nav;
+}
+
+/** Puts a menu-bar command in the menu bar, or takes it away, as its setting says. */
+async function menuBar(loaders: Loaders, command: host.CommandConfig): Promise<void> {
+  if (host.service("Preferences").Get(`menubar.${command.name}`) !== true) {
+    const old = standing.get(command.name);
+    standing.delete(command.name);
+    if (old) old.close();
+    await host.call("MenuBar", "Hide", command.name);
+    return;
+  }
+  const { data } = await stand(loaders, command.name);
+  await host.call("MenuBar", "Show", toBar(command.name, command.title, data, command.icon));
 }
 
 /** The hooks of a view: a command's own, or the one every pushed screen shares. */
@@ -107,7 +153,20 @@ export function launch(ctx: any, config: host.Config, loaders: Loaders): void {
   register(ctx, config, {
     run: (command, props) => command.mode === "no-view" ? noView(loaders, command, props)
       : { push: command.name + "-view", props: screens.launch({ arguments: props.arguments, launchContext: props.context }) },
-    task: async (command) => { await noView(loaders, command, { launchType: "background" }); },
+    task: async (command) => { if (command.mode === "menu-bar") await menuBar(loaders, command); else await noView(loaders, command, { launchType: "background" }); },
+    menu: async (given) => {
+      const { command: name, item, action } = given.context || {}, command = config.commands.find((c) => c.name === name);
+      if (!command) return undefined;
+      const nav = await pressed(loaders, name, item, action);
+      // What it did may change the menu.
+      await menuBar(loaders, command);
+      return nav;
+    },
+    tool: (name, hook, input) => tool(async () => {
+      const main = await load(loaders, "tools/" + name);
+      return { main, all: await loaders["tools/" + name]() };
+    }, name, hook, input),
+    widget: async (name, hook, action) => (hook === "render" ? card((await stand(loaders, "widgets/" + name)).data) : pressed(loaders, "widgets/" + name, null, action)),
     hooks: (_view, command) => hooks(command, loaders),
   });
 }

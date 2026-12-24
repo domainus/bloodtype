@@ -88,6 +88,8 @@ pub struct Live {
     pub ask: u64 = 0
     /// An earlier question was posted after it was stopped, so its run ends when this one does.
     pub stray: bool = false
+    /// Questions waiting for the answers before them.
+    pub later: Vec<Later> = []
 }
 
 /// Where a background chat stands, in the order ⌘J visits them.
@@ -146,6 +148,9 @@ pub struct Outgoing {
     pub model: Option<ModelRef>
     pub scope: Vec<str>
     pub question: Question
+    /// For a chat with no session: what its own is forked from, or what a new one begins with.
+    pub fork: Option<Fork> = .None
+    pub context: Option<Context> = .None
 }
 
 /// Everything that can happen to Quick AI.
@@ -186,6 +191,29 @@ pub enum Event {
     New { now_ms: u64 }
     /// Ask the last question again.
     Regenerate { now_ms: u64 }
+    /// Ask question `turn` (from 0) in other words, or go on from answer `turn`: in a branch, so the
+    /// chat it's in stays as it is.
+    Edit { turn: u64, text: str, now_ms: u64 }
+    Branch { turn: u64, now_ms: u64 }
+    /// Take a waiting question (from 0) out of the chat showing.
+    Unqueue { i: u64 }
+    Rename { chat: str, title: str }
+    Pin { chat: str, on: bool }
+    /// Make a project, or change it.
+    SaveProject { project: Project }
+    DeleteProject { id: str }
+    /// A new chat in project `id`, or in none.
+    NewIn { id: Option<str>, now_ms: u64 }
+    MoveTo { chat: str, project: Option<str> }
+    AddToProject { id: str, files: Vec<Pasted> }
+    TakeFromProject { id: str, path: str }
+    SetInstructions { text: str }
+    SetMemory { on: bool }
+    /// Change what is remembered.
+    Facts { change: FactChange }
+    /// The model wants `fact` remembered, and the user's answer.
+    Propose { fact: str }
+    Judge { id: u64, keep: bool }
     /// Show a chat from Chat History.
     Open { chat: str }
     /// Delete one chat, or all of them.
@@ -208,6 +236,8 @@ pub enum Event {
     Session { session: str, did: Did }
     /// A question's new session exists. Posted before its question is, so its events find it.
     SessionCreated { chat: str, ask: u64, session: str }
+    /// OpenCode is about to have the question, as `message`.
+    Numbered { chat: str, ask: u64, message: str }
     Sent { chat: str, ask: u64, session: Option<str>, result: Result<(), str> }
     HeadlessCreated { ask: u64, session: str }
     HeadlessFailed { ask: u64, why: str }
@@ -227,10 +257,13 @@ pub enum Event {
     ServersCame { result: Result<Vec<McpServer>, str> }
     ToolsCame { result: Result<Vec<McpTool>, str> }
     Bridge { state: bloodtype.control.AiBridge }
+    /// The facts remembered, after a change.
+    FactsCame { facts: Vec<str> }
     /// A chat was read from disk.
     Opened { chat: str, found: Option<Chat> }
     /// A chat was read from disk for `bloodtype ai show CHAT`.
-    Read { ask: u64, chat: str, found: Option<Chat> }
+    /// With `markdown` it's for `bloodtype ai export`.
+    Read { ask: u64, chat: str, found: Option<Chat>, markdown: bool = false }
 }
 
 /// What the app does for Quick AI.
@@ -286,14 +319,18 @@ pub enum Job {
 @derive(Eq)
 pub enum Disk {
     Write { change: bloodtype.store.Change }
-    /// Delete a chat and the files asked with it.
-    Forget { chat: str }
+    /// Delete a chat and the files asked with it, but for those its branches still show.
+    Forget { chat: str, kin: Vec<str> = [] }
+    /// Change what is remembered, for `Event.FactsCame`.
+    Facts { change: FactChange }
+    /// Tell OpenCode the user's instructions and facts as they are now.
+    Teach
     /// Delete Blood Type's copy of a file taken out of the composer.
     Discard { file: Attachment }
     /// Read a chat to show it.
     Open { chat: str }
     /// Read a chat to report it under `ask`.
-    Read { ask: u64, chat: str }
+    Read { ask: u64, chat: str, markdown: bool = false }
 }
 
 /// What the user hears about a background chat.
@@ -335,8 +372,15 @@ pub struct Ai {
     pub refresh: Refresh = .Idle
     pub servers: Servers = Servers {}
     pub tools: Tools = Tools {}
-    /// The model questions are asked with.
+    /// The model questions are asked with, unless a chat or its project has one (`Ai.wanted`).
     pub pick: Pick = .Default
+    pub projects: Vec<Project> = []
+    /// Files being copied for a project: the file's number, and the project.
+    priv adding: Vec<(u64, str)> = []
+    pub personal: Personal = Personal {}
+    /// What is remembered, on or off.
+    pub facts: Vec<str> = []
+    pub proposals: Vec<Proposal> = []
     /// The files in the composer, in order.
     pub tray: Vec<Draft> = []
     pub asks: Vec<Headless> = []

@@ -1,0 +1,19 @@
+namespace bloodtype.os
+
+test "a KWin script names who to answer, and its words can't get out of their quotes" {
+    let s = kwin_script(":1.42", kwin_place_body("{a\"b}", Rect { x: -10.0, y: 0.0, w: 800.0, h: 600.5 }))
+    assert(s.contains("callDBus(\":1.42\", \"/\"") && s.contains("named(\"{a\\\"b}\")"))
+    assert(s.contains("{ x: -10.0, y: 0.0, width: 800.0, height: 600.5 }"))
+    assert(kwin_desktop_body("k", -1).contains("+ (-1)]") && kwin_desktop_body("k", 1).contains("+ 1]"))
+    assert(kwin_focused_body(.Some(7), 9).contains("w.pid === 7") && kwin_focused_body(.None, 9).contains("w.pid !== 9"))
+}
+
+test "what a KWin script says is read, and its failure told" {
+    let w = kwin_info(kwin_said("{\"ok\":{\"key\":\"{1-2}\",\"pid\":41,\"app\":\"org.kde.kate\",\"title\":\"a\",\"frame\":{\"x\":1.5,\"y\":2,\"w\":300,\"h\":200},\"minimized\":false,\"fullscreen\":true}}")?)
+    assert(w == .Some(WindowInfo { at: WindowRef { pid: 41, index: 0, id: .Some(kwin_number("{1-2}")) }, app: "org.kde.kate", title: "a", frame: Rect { x: 1.5, y: 2.0, w: 300.0, h: 200.0 }, minimized: false, fullscreen: true }))
+    assert(kwin_info(kwin_said("{\"ok\":null}")?) is .None)
+    let why = try { let _ = kwin_said("{\"error\":\"TypeError: x\"}")?; "" } catch { Refused { why } => why }
+    assert(why == "KWin: TypeError: x")
+    let screens = kwin_screens_of(kwin_said("{\"ok\":[{\"name\":\"DP-1\",\"frame\":{\"x\":0,\"y\":0,\"w\":100,\"h\":50},\"visible\":{\"x\":0,\"y\":0,\"w\":100,\"h\":44}}]}")?)
+    assert(screens.len() == 1 && screens[0].visible.h == 44.0)
+}

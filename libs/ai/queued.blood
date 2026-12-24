@@ -1,0 +1,36 @@
+/// Questions asked while an answer comes in: each waits in its chat and goes out when the answer before
+/// it is done. A stopped or failed answer holds them, until the user sends the next or takes it out.
+namespace bloodtype.ai
+
+/// A question waiting for the answer before it.
+@derive(Eq, Show)
+pub struct Later { pub question: Question, pub asked_ms: u64 }
+
+/// Sends the chat's next waiting question, once its answer came in well.
+priv fn follow_up(mut ai: Ai, at: Place, mut out: Out) {
+    let live = match at { .Showing => ai.live.clone(), .Behind { i } => ai.background[i].clone() }
+    if live.later.is_empty() || live.busy() || !(live.last_end() is .Done) { return }
+    send_later(mut ai, at, mut out)
+}
+
+/// Sends the first one waiting in an idle chat.
+priv fn send_later(mut ai: Ai, at: Place, mut out: Out) {
+    let ask = ai.next()
+    match at {
+        .Showing => { let core = ai.core_of(ai.live.chat); ai.live.ask_next(core, ask, mut out) }
+        .Behind { i } => { let core = ai.core_of(ai.background[i].chat); ai.background[i].ask_next(core, ask, mut out) }
+    }
+}
+
+priv fn Live.ask_next(mut l: Live, core: Core, ask: u64, mut out: Out) {
+    if l.later.is_empty() || l.busy() { return }
+    let next = l.later[0].clone()
+    l.later = l.later[1..].to_vec()
+    l.begin(core, ask, next.question, next.asked_ms, mut out)
+}
+
+priv fn unqueue(mut ai: Ai, i: u64) {
+    let kept: Vec<Later> = []
+    for n in 0..ai.live.later.len() { if n != i { kept.push(ai.live.later[n].clone()) } }
+    ai.live.later = kept
+}

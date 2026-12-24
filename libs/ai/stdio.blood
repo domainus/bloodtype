@@ -1,0 +1,54 @@
+/// `bloodtype mcp`: Blood Type as an MCP server for any client (Claude Code, Cursor, OpenCode).
+///
+/// The client starts it and speaks JSON-RPC over its standard streams, one message a line. It holds no
+/// state: every call goes to the running app over the control socket, just as `bloodtype <command>`
+/// does, so the tools and their limits are Quick AI's own (`libs/control/tools.blood`).
+namespace bloodtype.ai
+
+priv const ABOUT_THE_SERVER: str = "Blood Type is the user's keyboard launcher on this computer. These tools search and open apps, run launcher commands and plugin actions, and read or change Blood Type's own settings (hotkeys, aliases, preferences). They act on the user's running launcher: ask before you change or delete something they didn't ask about."
+
+/// What a call hears when there is no app to answer it. The server stays up: the user may start it.
+priv const NOT_RUNNING: str = "Blood Type isn't running. Start it (open the app, or run `bloodtype`), then try again."
+
+/// Answers the client until it closes standard input. Only the protocol goes to standard output.
+pub fn serve_stdio(data: str) -> u8 needs { std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    if bloodtype.control.send(data, .Panel(.Status)) is .Error { code: .NotRunning, .. } { std.sys.Stdio.eprintln("bloodtype mcp: ${NOT_RUNNING}") }
+    serve_lines { c => bloodtype.control.send(data, c) }
+}
+
+priv fn serve_lines(run: |bloodtype.control.Command| -> bloodtype.control.Reply) -> u8 needs { std.sys.Stdio } {
+    let held = std.bytes.Bytes.new()
+    loop {
+        let got = try { std.sys.Stdio.read_in(mut held)? } catch { std.sys.IoError { .. } => return 1 }
+        // The last line may lack its newline.
+        if got == 0 { held.push_str("\n") }
+        while held.view_of().find_index({ b => b == 10 }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(held.view_of()[..end])
+            held.consume(end + 1)
+            if line.trim().is_empty() { continue }
+            if answer_line(line, { c => run(c) }) is .Some(answer) {
+                // A client that is gone wants nothing more.
+                try { std.sys.Stdio.write_out("${answer}\n")? } catch { std.sys.IoError { .. } => return 0 }
+            }
+        }
+        if got == 0 { return 0 }
+    }
+}
+
+/// What to send back for one message, if anything.
+priv fn answer_line(line: str, run: |bloodtype.control.Command| -> bloodtype.control.Reply) -> Option<str> {
+    match heed(line, ABOUT_THE_SERVER) {
+        .Nothing => .None
+        .Reply { frame } | .Tools { frame } => .Some(frame)
+        .Call { id, tool, arguments } => {
+            let (said, failed) = try {
+                let reply = run(bloodtype.control.tool_command(tool, arguments.encode())?)
+                match reply {
+                    .Error { code: .NotRunning, .. } => (NOT_RUNNING, true)
+                    _ => (std.json.encode_pretty(reply), reply is .Error { .. })
+                }
+            } catch { bloodtype.control.Usage { why } => (why.clone(), true) }
+            .Some(tool_result(id, said, failed))
+        }
+    }
+}

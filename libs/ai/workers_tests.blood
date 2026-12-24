@@ -20,6 +20,7 @@ priv fn Places.wipe(p: Places) needs { std.sys.Fs } { std.sys.Fs.remove_tree(std
 priv fn told(e: Event) -> str {
     match e {
         .SessionCreated { chat, ask, session } => "created ${chat} ${ask} ${session[..4]}"
+        .Numbered { message, .. } => "as ${message[..4]}"
         .Sent { chat, ask, result, .. } => "sent ${chat} ${ask} ${if result is .Err(why) { why.clone() } else { "ok" }}"
         .CaughtUp { result, .. } => match result { .Ok(snap) => "caught up ${texts(snap.blocks)} ${snap.outcome}", .Err(why) => why.clone() }
         .HeadlessCreated { ask, .. } => "headless ${ask}"
@@ -76,8 +77,8 @@ test "a question makes its session, then goes in with its files" {
             perform(.Send { server: server.clone(), out: asked(.None, ["nope"], []) }, places, { e => notes.push(told(e)) })
             perform(.Send { server: server.clone(), out: asked(.Some("ses_9"), [], []) }, places, { e => notes.push(told(e)) })
         }?
-        assert(notes == ["kept Image.png image/png", "created c1 1 ses_", "sent c1 1 ok"
-            "sent c1 1 OpenCode has no MCP server “nope”", "sent c1 1 OpenCode didn't take the question: OpenCode answered 500: full"])
+        assert(notes == ["kept Image.png image/png", "created c1 1 ses_", "as msg_", "sent c1 1 ok"
+            "sent c1 1 OpenCode has no MCP server “nope”", "as msg_", "sent c1 1 OpenCode didn't take the question: OpenCode answered 500: full"])
         assert(world.strangers == 0)
         let made = world.heard.find { h => h.starts_with("POST /api/session {") }
         assert((made ?? "").contains("\"permissions\":[{\"action\":\"gh_*\"") && (made ?? "").contains("/ai/workspace"))
@@ -185,7 +186,7 @@ test "the model runs Blood Type's commands over OpenCode's WebSocket" {
         assert(world.returned.len() == 5 && world.strangers == 0)
         let r = world.returned.map { t => json(t) }
         assert(text_at(r[0], "result/protocolVersion") == .Some("2025-06-18") && at(r[0], "id").as_u64() == .Some(1))
-        assert(list_at(r[1], "result/tools").len() == bloodtype.control.offered().len() && text_at(r[1], "id") == .Some("b"))
+        assert(list_at(r[1], "result/tools").len() == bloodtype.control.offered().len() + bloodtype.control.chat_tools().len() && text_at(r[1], "id") == .Some("b"))
         assert((text_at(list_at(r[2], "result/content")[0], "text") ?? "").contains("ran"))
         assert(world.returned[3].contains("unknown tool rm") && world.returned[4].contains("-32601"))
     }
@@ -309,4 +310,79 @@ priv fn executable(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.set_file_mode(fd, 0o700)?
+}
+
+test "a branch forks its session before the next question, however long the session is" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let places = own_places()
+        defer places.wipe()
+        let w = blank()
+        script(mut w, "GET /api/session/ses_1/message", 200, "{\"data\":[{\"type\":\"synthetic\",\"id\":\"x\"},{\"type\":\"user\",\"id\":\"msg_a\",\"text\":\"one\"}],\"cursor\":{\"next\":\"more\"}}")
+        script(mut w, "GET /api/session/ses_1/message", 200, "{\"data\":[{\"type\":\"user\",\"id\":\"msg_b\",\"text\":\"two\"}],\"cursor\":{\"next\":null}}")
+        script(mut w, "POST /api/session/ses_1/fork", 200, "{\"data\":{\"id\":\"ses_forked\"}}")
+        let out = asked(.None, [], [])
+        out.fork = .Some(Fork { session: "ses_1", kept: [Kept { message: "msg_a", text: "one" }] })
+        let (notes, world) = with_fake(move w) { server, _, mut notes =>
+            perform(.Send { server: server.clone(), out: out.clone() }, places, { e => notes.push(told(e)) })
+        }?
+        assert(notes == ["created c1 1 ses_", "as msg_", "sent c1 1 ok"])
+        assert(world.heard.any { h => h == "POST /api/session/ses_1/fork {\"before\":\"msg_b\"}" })
+        assert(world.heard.any { h => h.starts_with("POST /api/session/ses_forked/model") })
+        assert(world.heard.any { h => h.starts_with("POST /api/session/ses_forked/prompt") })
+    }
+}
+
+test "a project's session hears its instructions first, and its files come with the question" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let places = own_places()
+        defer places.wipe()
+        std.sys.Fs.make_dir_all(places.dir)?
+        std.sys.Fs.write_atomic("${places.dir}/plan.txt", "sow")?
+        let out = asked(.None, [], [])
+        out.context = .Some(Context { name: "Garden", instructions: "Speak plainly.", files: [Attachment { path: "${places.dir}/plan.txt", name: "plan.txt", mime: "text/plain" }] })
+        let (_, world) = with_fake(blank()) { server, _, mut notes =>
+            perform(.Send { server: server.clone(), out: out.clone() }, places, { e => notes.push(told(e)) })
+        }?
+        let told_at = world.heard.find { h => h.contains("/synthetic") }
+        assert((told_at ?? "").contains("Speak plainly.") && (told_at ?? "").contains("\"resume\":false"))
+        assert(world.heard.any { h => h.contains("/prompt") && h.contains("\"data\":\"c293\"") })
+    }
+}
+
+test "what branches still show stays on disk until the last of them goes" {
+    provide { std.sys.Host } {
+        let places = own_places()
+        defer places.wipe()
+        let store = bloodtype.store.Store { dir: places.dir.clone() }
+        let path = "${places.dir}/attachments/1-1/a.txt"
+        std.sys.Fs.make_dir_all("${places.dir}/attachments/1-1")?
+        std.sys.Fs.write_atomic(path, "x")?
+        for id in ["c1", "c2"] {
+            let chat = Chat.new(id, 1)
+            chat.ask("hi", [Attachment { path: path.clone(), name: "a.txt", mime: "text/plain" }], 1)
+            if store.save_blob(chat_blob(id), chat.to_bytes()) is .Some(change) { change.run()? }
+        }
+        let _ = Disk.Forget { chat: "c1", kin: ["c2"] }.run(store)
+        assert(std.sys.Fs.exists(path)? && !std.sys.Fs.exists("${places.dir}/c1.json")?)
+        let _ = Disk.Forget { chat: "c2", kin: ["c1"] }.run(store)
+        assert(!std.sys.Fs.exists(path)?)
+    }
+}
+
+test "the user's own part of the instructions follows what is kept" {
+    provide { std.sys.Host } {
+        let places = own_places()
+        defer places.wipe()
+        let store = bloodtype.store.Store { dir: places.dir.clone() }
+        let agents = "${places.workspace()}/AGENTS.md"
+        std.sys.Fs.make_dir_all(places.workspace())?
+        std.sys.Fs.write_atomic(agents, "# Quick AI\n")?
+        if store.save("personal", Personal { memory: true }) is .Some(change) { change.run()? }
+        assert(Disk.Facts { change: .Add { fact: "Likes tea" } }.run(store) is .Some(.FactsCame { facts }) && facts == ["Likes tea"])
+        assert(std.sys.Fs.read_text(agents)?.starts_with("# Quick AI\n") && std.sys.Fs.read_text(agents)?.contains("- Likes tea"))
+        if store.save("personal", Personal {}) is .Some(change) { change.run()? }
+        assert(Disk.Teach.run(store) is .None && std.sys.Fs.read_text(agents)? == "# Quick AI\n")
+        // Switched off, the facts themselves stay.
+        assert(read_facts(places.dir) == ["Likes tea"])
+    }
 }

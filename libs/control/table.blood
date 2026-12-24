@@ -26,6 +26,8 @@ pub struct Def {
     pub about: str
     /// Whether Quick AI is offered it as a tool.
     pub ai: Policy = .Hidden
+    /// Whether it deletes or replaces something of the user's, which an MCP client may ask about first.
+    pub destroys: bool = false
     /// Whether plugins may send it with `BloodType.Run` (act needs the `bloodtype` permission).
     pub plugin: Policy = .Hidden
     /// What Quick AI's tool description says.
@@ -44,6 +46,8 @@ pub struct Def {
 pub fn commands() -> Vec<Def> {
     let rows = launcher_rows()
     rows.append_move(move plugin_rows())
+    rows.append_move(move chat_rows())
+    rows.append_move(move browser_rows())
     rows
 }
 
@@ -160,7 +164,7 @@ priv fn launcher_rows() -> Vec<Def> {
         Def {
             name: "run", usage: "run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT] [--then ACTION [--then-title TEXT]]", example: "run cmd:shell.rescan-apps"
             about: "run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:shell.rescan-apps\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"cmd:shell.rescan-apps\"}"
             tool: "Run an action id, exactly as picking its row in the launcher does: open an app, run a command or plugin action, open a quicklink or file. Get ids from `search` or `actions`."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id, such as `app:Safari` or `cmd:settings.open`." }
@@ -179,18 +183,18 @@ priv fn launcher_rows() -> Vec<Def> {
         }
         Def {
             name: "hotkeys.bind", usage: "hotkeys bind ACTION CHORD", example: "hotkeys bind cmd:settings.open cmd+comma"
-            about: "bind CHORD (alt+space, cmd+shift+v) to ACTION"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"chord\":\"cmd+comma\"}"
+            about: "bind CHORD (alt+space, cmd+shift+v, double-alt, right-cmd, both-shift, alt+cmd) to ACTION"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"chord\":\"cmd+comma\"}"
             tool: "Bind a global hotkey to an action id."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id." }
-                Param { name: "chord", kind: .Text, required: true, about: "Such as `alt+space` or `cmd+shift+v`." }
+                Param { name: "chord", kind: .Text, required: true, about: "Such as `alt+space` or `cmd+shift+v`; or modifiers alone: `double-alt`, `right-cmd`, `both-shift`, `alt+cmd`." }
             ]
         }
         Def {
             name: "hotkeys.unbind", usage: "hotkeys unbind ACTION", example: "hotkeys unbind cmd:settings.open"
             about: "clear ACTION's hotkey"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
             tool: "Clear an action's hotkey."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id." }
@@ -199,7 +203,7 @@ priv fn launcher_rows() -> Vec<Def> {
         Def {
             name: "hotkeys.reset", usage: "hotkeys reset ACTION", example: "hotkeys reset launcher.summon"
             about: "restore ACTION's default hotkey"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"launcher.summon\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"launcher.summon\"}"
             tool: "Restore an action's default hotkey."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id." }
@@ -214,7 +218,7 @@ priv fn launcher_rows() -> Vec<Def> {
         Def {
             name: "aliases.set", usage: "aliases set ACTION ALIAS | aliases remove ACTION", example: "aliases set cmd:settings.open se"
             about: "give ACTION an alias, or remove it"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"alias\":\"se\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"cmd:settings.open\",\"alias\":\"se\"}"
             tool: "Give an action an alias; an empty alias removes it."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id." }
@@ -239,7 +243,7 @@ priv fn launcher_rows() -> Vec<Def> {
         Def {
             name: "favorites.remove", usage: "favorites remove ACTION", example: "favorites remove cmd:settings.open"
             about: "unpin ACTION from Favorites"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"cmd:settings.open\"}"
             tool: "Remove an item from the launcher's Favorites."
             params: [
                 Param { name: "action", kind: .Text, required: true, about: "The action id." }
@@ -258,7 +262,7 @@ priv fn launcher_rows() -> Vec<Def> {
         Def {
             name: "usage.reset", usage: "usage reset [ACTION]", example: "usage reset"
             about: "forget ACTION's usage history, or everything's"
-            ai: .Act, plugin: .Act
+            ai: .Act, destroys: true, plugin: .Act
             tool: "Forget how often an action was used (its ranking boost), or every action's."
             params: [
                 Param { name: "action", kind: .Text, required: false, about: "The action id; leave out for all." }

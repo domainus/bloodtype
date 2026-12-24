@@ -4,10 +4,40 @@
 
 const plugin = require("@bloodtype/plugin");
 
+/** @type {CalcParam[]} */
+const X = [{ name: "x", type: "Number" }];
+
+// The trigonometry the core leaves out. `sec` is a second, so its function is `sec_of`, which the
+// calculator uses when `sec` is called.
+const TRIG = {
+    cot: "1 / tan(x)",
+    csc: "1 / sin(x)",
+    sec_of: "1 / cos(x)",
+    acot: "pi / 2 - atan(x)",
+    acsc: "asin(1 / x)",
+    asec: "acos(1 / x)",
+    sinh: "(exp(x) - exp(-x)) / 2",
+    cosh: "(exp(x) + exp(-x)) / 2",
+    tanh: "1 - 2 / (exp(2 * x) + 1)",
+    coth: "1 / tanh(x)",
+    csch: "1 / sinh(x)",
+    sech: "1 / cosh(x)",
+    asinh: "if x < 0 then -asinh(-x) else ln(x + sqrt(x ^ 2 + 1))",
+    acosh: "ln(x + sqrt(x ^ 2 - 1))",
+    atanh: "ln((1 + x) / (1 - x)) / 2",
+    acoth: "atanh(1 / x)",
+    acsch: "asinh(1 / x)",
+    asech: "acosh(1 / x)",
+};
+
+// What "to nearest …" rounds to.
+const NEAREST = { thousandth: "0.001", hundredth: "0.01", tenth: "0.1", integer: "1", "whole number": "1", ten: "10", hundred: "100", thousand: "1000" };
+
 module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddCalc({
         id: "spoken-math",
         names: [
+            ...Object.keys(TRIG).map((name) => ({ name, kind: /** @type {const} */ ("Function"), params: X, body: TRIG[name] })),
             {
                 name: "choose",
                 kind: "Function",
@@ -50,6 +80,15 @@ module.exports = plugin.defineLauncher((ctx) => {
             { pattern: "{n:Number} choose {k:Number}", body: "choose(n, k)" },
             { pattern: "{n:Number} factorial", body: "factorial(n)" },
             { pattern: "factorial of {n:Number}", body: "factorial(n)" },
+
+            // Rounding, bases and fractions.
+            ...Object.keys(NEAREST).flatMap((w) => ["nearest", "the nearest"].map((to) => ({ pattern: `{x:Number} to ${to} ${w}`, body: `round(x, ${NEAREST[w]})` }))),
+            { pattern: "{n:Number} to base {b:Number}", body: "base(n, b)" },
+            { pattern: "{n:Number} in base {b:Number}", body: "base(n, b)" },
+            ...["in", "as"].map((w) => ({ pattern: `{n:Number} ${w} hex`, body: "hex(n)" })),
+            { pattern: "{x:Number} as fraction", body: "mixed(x)" },
+            { pattern: "{x:Number} as mixed", body: "mixed(x)" },
+            { pattern: "{x:Number} as improper", body: "fraction(x)" },
 
             // Lists.
             { pattern: "average of {xs:List}", body: "average(xs)" },

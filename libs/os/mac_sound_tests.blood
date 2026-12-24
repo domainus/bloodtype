@@ -1,0 +1,10 @@
+namespace bloodtype.os
+
+test "asking which programs use sound answers, or says what it needs" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Cf, SoundSys } {
+        try { for id in mac_using_sound()? { assert id.contains(".") || !id.is_empty() } } catch { Refused { why } => assert why.contains("14.2") }
+        // No such property on the system object.
+        assert sound_numbers(SYSTEM, "zzzz").is_none()
+    }
+}

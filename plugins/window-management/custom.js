@@ -16,8 +16,13 @@ const engine = require("./engine");
  * @property {string} display SAME, MAIN or `Display 2`, counted from the left.
  */
 /** @typedef {Spec & { id: string, name: string }} Custom */
-/** `path` is the app's bundle where the OS gives one. @typedef {Spec & { app: string, path?: string, title: string }} Slot */
-/** @typedef {{ id: string, name: string, windows: Slot[] }} Layout */
+/**
+ * `path` is the app's bundle where the OS gives one; `open` what the app is told to open first: a file,
+ * a folder, a link, or a quicklink's name.
+ * @typedef {Spec & { app: string, path?: string, title: string, open?: string }} Slot
+ */
+/** What happens to the windows a layout doesn't place. @typedef {"leave" | "minimize" | "close"} Others */
+/** @typedef {{ id: string, name: string, windows: Slot[], others?: Others }} Layout */
 
 const SAME = "Same Display";
 const MAIN = "Main Display";
@@ -98,6 +103,18 @@ function placement(spec, window, screens) {
     return { frame, screen: screen.id, anchor: pin, resizes: !!(spec.width || spec.height) };
 }
 
+/** A built-in tile as a custom command's fields, to start one from. @param {string} command @returns {Spec | undefined} */
+function fromBuiltIn(command) {
+    const f = engine.tileFractions(command);
+    return f && { width: share(f.x1 - f.x0, 1), height: share(f.y1 - f.y0, 1), position: "Top Left", x: f.x0 ? share(f.x0, 1) : "", y: f.y0 ? share(f.y0, 1) : "", display: SAME };
+}
+
+/** Two typed whole numbers: `1920 x 1080`, `100,100`. @param {string} text @returns {[number, number] | undefined} */
+function pair(text) {
+    const m = /^\s*(-?\d+)\s*(?:[,;x×\s])\s*(-?\d+)\s*$/.exec(text);
+    return m ? [Number(m[1]), Number(m[2])] : undefined;
+}
+
 /** `50% × 100% · Left · Main Display`. @param {Spec} spec */
 function describe(spec) {
     const size = spec.width || spec.height ? `${spec.width || "Same width"} × ${spec.height || "same height"}` : "Same size";
@@ -112,6 +129,9 @@ const share = (part, whole) => `${Math.round((part / whole) * 10000) / 100}%`;
 // Smaller than this is a palette or an invisible helper window, not something to arrange.
 const SMALLEST = 100;
 
+/** @param {WindowInfo} w @param {number} own */
+const arrangeable = (w, own) => !(w.pid === own || w.minimized || w.fullscreen || w.frame.w < SMALLEST || w.frame.h < SMALLEST);
+
 /** The windows on screen as a layout's: not minimized, fullscreen, tiny or `own` (Blood Type's).
  * @param {WindowInfo[]} windows @param {ScreenInfo[]} screens @param {RunningApp[]} running @param {number} own
  * @returns {Slot[]} */
@@ -120,7 +140,7 @@ function capture(windows, screens, running, own) {
     const out = [];
     const order = engine.ordered(screens), main = mainOf(screens);
     for (const w of windows) {
-        if (w.pid === own || w.minimized || w.fullscreen || w.frame.w < SMALLEST || w.frame.h < SMALLEST) continue;
+        if (!arrangeable(w, own)) continue;
         const s = engine.screenOf(w.frame, screens);
         if (!s) continue;
         const v = s.visible, app = running.find((r) => r.pid === w.pid);
@@ -141,14 +161,20 @@ const norm = (s) => s.toLowerCase().replace(/\.app$/, "");
 const sameApp = (a, b) => (a.path && b.path ? a.path === b.path : norm(a.app) === norm(b.name));
 
 /** Gives each slot of one app a window: the one with its title, else the next in the app's order.
- * @param {Slot[]} slots @param {WindowInfo[]} windows @returns {(WindowInfo | undefined)[]} By slot. */
-function match(slots, windows) {
+ * One that was told to open something gets a window that wasn't there before, if there is one.
+ * @param {Slot[]} slots @param {WindowInfo[]} windows @param {(w: WindowInfo) => boolean=} isNew
+ * @returns {(WindowInfo | undefined)[]} By slot. */
+function match(slots, windows, isNew = () => false) {
     const left = windows.filter((w) => !w.minimized && !w.fullscreen);
     /** @param {number} at */
     const take = (at) => (at < 0 ? undefined : left.splice(at, 1)[0]);
     const out = slots.map((s) => take(s.title ? left.findIndex((w) => w.title === s.title) : -1));
+    slots.forEach((s, i) => { if (s.open && !out[i]) out[i] = take(left.findIndex(isNew)); });
     return out.map((w) => w || take(0));
 }
+
+/** What a slot's `open` is. @param {string} text @returns {"link" | "path" | "quicklink"} */
+const kindOf = (text) => (/^[a-z][a-z0-9+.-]*:/i.test(text) ? "link" : /^[~/]/.test(text) ? "path" : "quicklink");
 
 /** `6 windows: Safari, Mail`. @param {{ app: string }[]} windows */
 function summary(windows) {
@@ -156,4 +182,4 @@ function summary(windows) {
     return `${windows.length} window${windows.length === 1 ? "" : "s"}: ${[...new Set(windows.map((w) => w.app))].join(", ")}`;
 }
 
-module.exports = { SAME, MAIN, POSITIONS, length, problems, read, DISPLAYS, placement, describe, capture, sameApp, match, summary, norm };
+module.exports = { fromBuiltIn, pair, mainOf, SAME, MAIN, POSITIONS, length, problems, read, DISPLAYS, placement, describe, capture, sameApp, match, summary, norm, arrangeable, kindOf };

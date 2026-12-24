@@ -12,10 +12,12 @@ pub struct Answer {
     pub copy: str
     /// "fx as of 2026-12-09" for each dated set the answer used.
     pub as_of: Vec<str>
+    /// The colour it is, for a swatch and the other formats it copies as.
+    pub color: Option<Color> = .None
 }
 
-/// The line under the answer: the dated sets it used, if any.
-pub fn Answer.note(a: Answer) -> Option<str> { if a.as_of.is_empty() { .None } else { .Some(std.text.join(a.as_of, " · ")) } }
+/// The line under the answer: a colour's name, or the dated sets it used, if any.
+pub fn Answer.note(a: Answer) -> Option<str> { if a.color is .Some(c) { c.name() } else if a.as_of.is_empty() { .None } else { .Some(std.text.join(a.as_of, " · ")) } }
 
 /// Why a query gets no answer row.
 @derive(Eq, Show)
@@ -69,6 +71,7 @@ pub struct Analysis {
 fn Grammar.read_query(g: Grammar, query: str) -> Tree fails { Wrong } {
     let tree = Tree { flag: QUERY }
     let toks = tokenize(query, mut tree)?
+    g.spell_out(mut toks, mut tree)
     for i in 0..toks.len() {
         let word = g.index.lookup_str(toks[i].low) ?? NOTHING
         toks[i].word = word
@@ -103,9 +106,9 @@ fn Grammar.meaning_of(g: Grammar, t: Token) -> u32 { if t.sym & QUERY == 0 { g.m
 /// The answer row for `query`, if it has one. What each keystroke in root search asks.
 fn first_answer(g: Grammar, zones: Zones, now: Instant, query: str) -> Option<Answer> {
     let .Ok(tree) = move (try g.read_query(query)) else { return .None }
-    // One word or number is never a calculation; a phrase with no holes is.
+    // One word or number is never a calculation; a phrase with no holes is, and a timestamp.
     let phrases = g.phrases_in(tree.tokens.view_of())
-    if phrases.is_empty() && tree.tokens.len() < 2 || hopeless(g, tree, phrases) { return .None }
+    if phrases.is_empty() && tree.tokens.len() < 2 && tree.stamps.is_empty() || hopeless(g, tree, phrases) { return .None }
     match ranked(g, zones, now, mut tree, move phrases, false).outcome { .Answer(a) => .Some(a.clone()), .Silent(_) => .None }
 }
 
@@ -151,13 +154,28 @@ priv fn ranked(g: Grammar, zones: Zones, now: Instant, mut tree: Tree, move phra
 
 /// What reading `r` coming to `v` means for the row.
 fn World.outcome(w: World, run: Run, r: u32, v: Value) -> Outcome {
-    if !w.query.does_something(r) { return .Silent(.NothingToDo) }
+    if !w.query.does_something(r) || w.is_unit_name(r) || w.is_lone_time(r, v) { return .Silent(.NothingToDo) }
     if v is .Function(_) | .Zone(_) { return .Silent(.NotShowable(v.kind())) }
     let sets = run.dated.clone()
     sets.sort()
     let as_of: Vec<str> = []
     for s in sets { if w.g.sets[s].as_of is .Some(d) { as_of.push("${w.g.sets[s].id} as of ${d}") } }
     .Answer(Answer { text: w.show(run, v, .Some(r), true), copy: w.show(run, v, .Some(r), false), as_of })
+}
+
+/// Whether `r` is just a unit's name in several words (`light year`).
+fn World.is_unit_name(w: World, r: u32) -> bool {
+    let .Phrase { phrase, len, .. } = w.query.nodes[r & (QUERY - 1)] else { return false }
+    let .Name { sym, .. } = w.g.tree.nodes[w.g.phrases[phrase].body[0]] else { return false }
+    let n = w.g.meaning(sym)
+    len == 0 && n != NOTHING && w.g.names[n].entry.is_unit()
+}
+
+/// Whether `r` is just a time in several units (`2 hours 30 min`), whose answer would say it again.
+/// `5 ft 11 in` answers in feet.
+fn World.is_lone_time(w: World, r: u32, v: Value) -> bool {
+    if !(w.query.nodes[r & (QUERY - 1)] is .Joined { .. }) { return false }
+    match v { .Quantity(q) => q.dims == Dims.of(TIME), _ => true }
 }
 
 /// Reads `query` as a moment, for a form's date field (`tomorrow`, `dec 24 9am`, `next fri`): the
@@ -182,6 +200,15 @@ fn World.write(w: World, e: u32) -> str {
         .Name { sym, .. } => w.text(sym)
         .Date { year, month, day } => if year == 0 { "date(${month}, ${day})" } else { "date(${year}, ${month}, ${day})" }
         .Clock { hour, minute, second } => "${two(hour.to_i64())}:${two(minute.to_i64())}:${two(second.to_i64())}"
+        .Stamp(n) => {
+            let s = t.stamps[n]
+            "stamp(${s.year}, ${s.month}, ${s.day}, ${s.secs} s)"
+        }
+        .Joined { from, len } => {
+            let parts: Vec<str> = []
+            for x in t.kids.view_of()[from..from + len] { parts.push(w.write(x)) }
+            "(${std.text.join(parts, " + ")})"
+        }
         .List { from, len } => "[${w.write_all(t.kids.view_of()[from..from + len])}]"
         .Neg(x) => "-${w.write(x)}"
         .Not(x) => "not ${w.write(x)}"

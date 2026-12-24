@@ -3,6 +3,7 @@
 
 const plugin = require("@bloodtype/plugin");
 const { searchUrl, places, forecastUrl, read } = require("./forecast");
+const { asked, called, body } = require("./asks");
 
 /** @typedef {import("./forecast").Place} Place */
 /** @typedef {ReturnType<typeof read>} Forecast */
@@ -158,6 +159,29 @@ module.exports = plugin.defineLauncher((ctx) => {
                 Toast.Show({ style: "failure", title: "Couldn't look it up", message: why(e) });
             }
             return undefined;
+        },
+    });
+
+    /** What the calculator was told, by the words that ask it. @type {Map<string, { at: number, body: string }>} */
+    let told = new Map();
+
+    // "humidity in paris" in root search: fetched once typing pauses, then answered by the calculator.
+    ctx.AddBackgroundTask({
+        id: "ask",
+        on: { typed: ["weather", "temperature", "humidity", "wind", "precipitation"] },
+        async run(event) {
+            const ask = asked(event.text || "");
+            const fresh = new Map([...told].filter(([, t]) => Date.now() - t.at < FRESH));
+            if (!ask || fresh.has(ask.pattern)) return;
+            try {
+                const place = ask.place ? called(places(await get(searchUrl(ask.place))), ask.place) : home();
+                if (!place) return;
+                fresh.set(ask.pattern, { at: Date.now(), body: body(ask, await forecast(place)) });
+            } catch {
+                // Offline or refused: no answer row, as for anything else the calculator can't read.
+            }
+            told = fresh;
+            ctx.AddCalc({ id: "weather", phrases: [...told].map(([pattern, t]) => ({ pattern, body: t.body })) });
         },
     });
 

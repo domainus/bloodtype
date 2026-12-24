@@ -28,6 +28,7 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
             // Folded here, off the UI thread: romanizing names is the costly part.
             .Some(.Apps { slice: bloodtype.catalog.prepare(app_items(found)), found })
         }
+        .Pages => .Some(.Pages { slice: bloodtype.catalog.prepare(page_items(bloodtype.os.settings_pages(session))) })
         .Picture(key) => { let picture = decode(session, icons, resources, key); .Some(.Picture { key, picture }) }
         .Save(change) => try { change.run()?; .None } catch { std.sys.IoError { .. } => .Some(.Failed("Couldn't save to ${change.path().to_owned()}")) }
         .Launch(path) => try { bloodtype.os.launch(path, .None)?; .None } catch { bloodtype.os.Refused { why } => .Some(.Failed(why)) }

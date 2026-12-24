@@ -3,17 +3,19 @@
 // a keystroke.
 //
 // Placeholders are Tinycast's (and Raycast's) set, filled in when the snippet is pasted, copied
-// or expanded: see placeholders.js. A snippet with an `{argument}` asks for its values first, in
+// or expanded: see shared/placeholders.js. A formatted snippet is written in Markdown (formatted.js). A snippet with an `{argument}` asks for its values first, in
 // the launcher, then pastes into the app it was asked from (Tinycast's argument dialog,
 // `Tinycast/Features/Snippets/UI/SnippetArgumentFields.swift`).
 
 const plugin = require("@bloodtype/plugin");
-const place = require("./placeholders");
+const place = require("../shared/placeholders");
+const formatted = require("./formatted");
 const exchange = require("./exchange");
 const transfer = require("./transfer");
 
 /**
- * @typedef {{ id: string, name: string, keyword: string, text: string, tags: string[], at: number }} Snippet
+ * @typedef {{ id: string, name: string, keyword: string, text: string, tags: string[], at: number, formatted?: boolean }} Snippet
+ * @typedef {{ text: string, html?: string, cursor?: number, missing: { name: string, options: string[] }[] }} Ready
  */
 
 module.exports = plugin.defineLauncher((ctx) => {
@@ -21,7 +23,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Paste = ctx.GetService("Paste");
     const Clipboard = ctx.GetService("Clipboard");
     const Toast = ctx.GetService("Toast");
-    const Selection = ctx.GetService("Selection");
+    const outside = { Clipboard, Selection: ctx.GetService("Selection"), BloodType: ctx.GetService("BloodType") };
 
     /**
      * Every snippet. The store is a file anyone can edit (Quick AI copying snippets in, say), so
@@ -40,6 +42,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 text: x.text,
                 tags: exchange.tags(Array.isArray(x.tags) ? x.tags : []),
                 at: typeof x.at === "number" ? x.at : 0,
+                ...(x.formatted === true ? { formatted: true } : {}),
             }));
     }
 
@@ -48,21 +51,24 @@ module.exports = plugin.defineLauncher((ctx) => {
     let registered = [];
 
     /**
-     * The snippet expanded with `args`: the clipboard and selection are read only when it uses
-     * them, and one clock serves the whole expansion.
+     * The snippet expanded with `args`: the clipboard, the selection and the calculator are asked
+     * only when it uses them, and one clock serves the whole expansion.
      * @param {Snippet} s
      * @param {Record<string, string>} args
-     * @returns {Promise<import("./placeholders").Expansion>}
+     * @returns {Promise<Ready>}
      */
-    function prepare(s, args) {
+    async function prepare(s, args) {
         const all = load();
         const now = new Date();
-        const probe = place.expand(s, all, { now, clipboard: "", selection: "" }, args);
-        if (probe.missing.length || (!probe.readsClipboard && !probe.readsSelection)) return Promise.resolve(probe);
-        const clipboard = probe.readsClipboard ? Clipboard.ReadText().catch(() => "") : "";
-        const selection = probe.readsSelection ? Selection.Get().catch(() => "") : "";
-        return Promise.all([clipboard, selection]).then(([c, sel]) => place.expand(s, all, { now, clipboard: c, selection: sel }, args));
+        const encode = s.formatted ? formatted.escaped : undefined;
+        let e = place.expand(s, all, { now, values: {}, encode }, args);
+        if (e.missing.length) return e;
+        if (e.needs.length) e = place.expand(s, all, { now, values: await place.gather(e.needs, outside), encode }, args);
+        return s.formatted ? { ...formatted.render(e.text, e.at), missing: [] } : { text: e.text, cursor: e.cursor, missing: [] };
     }
+
+    /** What a snippet still asks for. @param {Snippet} s */
+    const owed = (s) => place.expand(s, load(), { now: new Date(), values: {} }, {}).missing;
 
     /**
      * The prompt for a snippet's arguments.
@@ -84,7 +90,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     async function paste(s, args) {
         const e = await prepare(s, args || {});
         if (e.missing.length) return ask(s, "paste");
-        await Paste.Text(e.text, { cursor: e.cursor });
+        await Paste.Text(e.text, { cursor: e.cursor, ...(e.html ? { rich: { html: e.html } } : {}) });
         return undefined;
     }
 
@@ -97,7 +103,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     async function copy(s, args) {
         const e = await prepare(s, args || {});
         if (e.missing.length) return ask(s, "copy");
-        await Clipboard.WriteText(e.text);
+        await (e.html ? Clipboard.WriteText(e.text, { html: e.html }) : Clipboard.WriteText(e.text));
         Toast.Show(`Copied “${s.name}”`);
         return { close: true };
     }
@@ -112,7 +118,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         const s = load().find((x) => x.id === id);
         if (!s) return undefined;
         const e = await prepare(s, {});
-        return e.missing.length ? ask(s, "paste") : { text: e.text, cursor: e.cursor };
+        return e.missing.length ? ask(s, "paste") : { text: e.text, cursor: e.cursor, ...(e.html ? { html: e.html } : {}) };
     }
 
     /** Hands the host every snippet: root-search rows and text triggers. */
@@ -138,7 +144,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         }
         for (const s of now) {
             const id = s.id;
-            if (place.has(s.text)) ctx.AddTextTrigger({ keyword: s.keyword, expand: () => expandKeyword(id) });
+            if (s.formatted || place.has(s.text)) ctx.AddTextTrigger({ keyword: s.keyword, expand: () => expandKeyword(id) });
             else ctx.AddTextTrigger({ keyword: s.keyword, text: s.text });
         }
         registered = now.map((s) => s.keyword);
@@ -221,7 +227,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (action === "paste") return paste(s);
             if (action === "copy") return copy(s);
             if (action === "edit") return { push: "edit", props: { id: s.id } };
-            if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text, tags: s.tags } };
+            if (action === "duplicate") return { push: "edit", props: { name: `${s.name} copy`, text: s.text, tags: s.tags, formatted: s.formatted } };
             if (action === "delete") {
                 save(all.filter((x) => x !== s));
                 Toast.Show(`Deleted “${s.name}”`);
@@ -241,11 +247,10 @@ module.exports = plugin.defineLauncher((ctx) => {
         render(props) {
             const s = load().find((x) => x.id === props.id);
             if (!s) return { kind: "detail", markdown: "This snippet is gone." };
-            const owed = place.expand(s, load(), { now: new Date(), clipboard: "", selection: "" }, {}).missing;
             return {
                 kind: "form",
                 title: s.name,
-                fields: owed.map((a, i) =>
+                fields: owed(s).map((a, i) =>
                     a.options.length
                         ? { id: `arg${i}`, title: a.name, type: "dropdown", options: a.options, value: a.options[0] }
                         : { id: `arg${i}`, title: a.name, type: "text", placeholder: a.name },
@@ -256,10 +261,9 @@ module.exports = plugin.defineLauncher((ctx) => {
         onSubmit(values, props) {
             const s = load().find((x) => x.id === props.id);
             if (!s) return { pop: true };
-            const owed = place.expand(s, load(), { now: new Date(), clipboard: "", selection: "" }, {}).missing;
             /** @type {Record<string, string>} */
             const args = {};
-            owed.forEach((a, i) => {
+            owed(s).forEach((a, i) => {
                 args[a.name] = String(values[`arg${i}`] ?? "");
             });
             return props.how === "copy" ? copy(s, args) : paste(s, args);
@@ -290,6 +294,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                     { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like ;sig", value: given.keyword || "", error: shown.keyword },
                     { id: "tags", title: "Tags", type: "text", placeholder: "Optional, like work, email", value: exchange.tags(given.tags).join(", "), info: allTags().length ? `In use: ${allTags().slice(0, 8).join(", ")}` : undefined },
                     { id: "text", title: "Snippet", type: "textarea", placeholder: "Text to paste. {date}, {clipboard}, {cursor}, {argument name=\"To\"} and more are filled in.", value: given.text || "", error: shown.text },
+                    { id: "formatted", title: "Formatted", type: "checkbox", placeholder: "Write it in Markdown, paste it with formatting", value: given.formatted === true, info: "**bold**, *italic*, [links](https://…), # headings, lists. Apps without formatting get the plain text." },
                 ],
                 actions: [{ id: "save", title: s ? "Save Snippet" : "Create Snippet" }],
             };
@@ -299,6 +304,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const keyword = String(values.keyword || "").trim();
             const text = String(values.text || "");
             const tags = exchange.tags(values.tags);
+            const rich = values.formatted === true ? { formatted: true } : {};
             const all = load();
             const editing = props && props.id ? all.find((x) => x.id === props.id) : undefined;
             const clash = keyword && all.find((x) => x.keyword === keyword && x !== editing);
@@ -312,8 +318,10 @@ module.exports = plugin.defineLauncher((ctx) => {
                 editing.keyword = keyword;
                 editing.text = text;
                 editing.tags = tags;
+                delete editing.formatted;
+                Object.assign(editing, rich);
             } else {
-                all.push({ id: `${Date.now().toString(36)}-${all.length}`, name, keyword, text, tags, at: Date.now() });
+                all.push({ id: `${Date.now().toString(36)}-${all.length}`, name, keyword, text, tags, at: Date.now(), ...rich });
             }
             save(all);
             Toast.Show(editing ? `Saved “${name}”` : `Created “${name}”${keyword ? ` · type ${keyword} anywhere` : ""}`);

@@ -1,0 +1,59 @@
+/// The words after `bloodtype ai` for branches, projects, memory and the chat window.
+namespace bloodtype.control
+
+priv fn chats(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } {
+    let n = w.len()
+    let one = given(w, 2)
+    match w[1] {
+        "window" if n < 4 => .Ai(.Window { chat: one, on_top: if f.top { .Some(.On) } else if f.no_top { .Some(.Off) } else { .None } })
+        "edit" if n > 3 => .Ai(.Edit { turn: counted(w[2])?, text: rest(w, 3) })
+        "branch" if n < 4 => .Ai(.Branch { turn: if n == 3 { .Some(counted(w[2])?) } else { .None } })
+        "unqueue" if n == 3 => .Ai(.Unqueue { n: counted(w[2])? })
+        "rename" if n > 3 => .Ai(.Rename { chat: w[2].clone(), title: rest(w, 3) })
+        "pin" | "unpin" if n == 3 => .Ai(.Pin { chat: w[2].clone(), on: w[1] == "pin" })
+        "export" if n < 4 => .Ai(.Export { chat: one })
+        "projects" if n == 2 => .Ai(.Projects)
+        "project" if n > 3 => project(w)?
+        "instructions" => .Ai(.Instructions { text: if n == 2 { .None } else if n == 3 && w[2] == "none" { .Some("") } else { .Some(rest(w, 2)) } })
+        "memory" => memory(w)?
+        "servers" if n == 4 && w[2] == "import" => .Ai(.ServersImport { file: absolute(w[3]), confirm: f.yes })
+        _ => unknown(w)?
+    }
+}
+
+priv fn project(w: [str]) -> Command needs { std.sys.Env } fails { Usage } {
+    let n = w.len()
+    let name = w[3].clone()
+    match w[2] {
+        "new" => .Ai(.ProjectNew { name: rest(w, 3) })
+        "set" if n > 4 => .Ai(.ProjectSet { project: name, key: w[4].clone(), value: rest(w, 5) })
+        "add" if n > 4 => .Ai(.ProjectAdd { project: name, files: [absolute(file) for file in w[4..n]] })
+        "remove" if n > 4 => .Ai(.ProjectRemove { project: name, file: rest(w, 4) })
+        "delete" if n == 4 => .Ai(.ProjectDelete { project: name })
+        "chat" if n == 4 => .Ai(.ProjectChat { project: name })
+        "move" if n == 5 => .Ai(.ProjectMove { chat: name, project: if w[4] == "none" { .None } else { .Some(w[4].clone()) } })
+        _ => unknown(w)?
+    }
+}
+
+priv fn memory(w: [str]) -> Command fails { Usage } {
+    let n = w.len()
+    if n == 2 { return .Ai(.Memory) }
+    match w[2] {
+        "list" if n == 3 => .Ai(.Memory)
+        "on" | "off" if n == 3 => .Ai(.MemorySwitch { on: w[2] == "on" })
+        "add" if n > 3 => .Ai(.MemoryAdd { fact: rest(w, 3) })
+        "edit" if n > 4 => .Ai(.MemoryEdit { n: counted(w[3])?, fact: rest(w, 4) })
+        "delete" if n == 4 => .Ai(.MemoryDelete { n: if w[3] == "all" { .None } else { .Some(counted(w[3])?) } })
+        "propose" if n > 3 => .Ai(.MemoryPropose { fact: rest(w, 3) })
+        "keep" | "drop" if n == 4 => .Ai(.MemoryDecide { n: counted(w[3])?, keep: w[2] == "keep" })
+        _ => unknown(w)?
+    }
+}
+
+/// A place in a list, from 1.
+priv fn counted(text: str) -> u64 fails { Usage } {
+    let n = number(text) ?? 0
+    if n == 0 { fail Usage { why: "not a number from 1: ${text}" } }
+    n
+}

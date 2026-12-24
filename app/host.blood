@@ -5,13 +5,19 @@ namespace bloodtype
 /// What they hear from the user and from their timers. A timer names the showing it was set for, so
 /// one that rings late finds something else and does nothing.
 pub enum HostMsg {
+    /// A chat's call of a plugin's tool, by its promise, waited long enough.
+    ToolSlow { ticket: u64 }
     /// A toast's button.
     PressToast { at: u64 }
     ToastOver { serial: u64 }
     HudOver { serial: u64 }
+    /// The hotkey recorder waited long enough for a second tap.
+    TapOver { serial: u64 }
     /// A banner's button, or `.None` for Cancel.
     PressBanner { at: Option<u64> }
     BannerOver { serial: u64 }
+    /// The grid over the screen (`region.blood`).
+    Region { does: RegionMsg }
     /// The question showing: yes or no.
     Answer { said: Said }
     /// Argument field `at` was typed in, or clicked; a key moved among the fields.
@@ -22,6 +28,8 @@ pub enum HostMsg {
     SearchDue { serial: u64 }
     /// Typing paused in root search since `query`.
     FilesDue { query: str }
+    /// Typing paused at a query a background task waits for.
+    QueryPaused { query: str }
     /// A form's text area; a date field's arrows; a path field's button.
     EditArea { at: u64, edit: kit.AreaEdit }
     StepDate { at: u64, days: i64 }
@@ -33,6 +41,8 @@ pub enum HostMsg {
     Armed
     /// Follow a link that came too early.
     Link { url: str }
+    /// Web pages (`browser.blood`).
+    Browser { does: BrowserMsg }
     /// A background task comes due.
     TasksDue { wake: u64 }
 }
@@ -52,6 +62,7 @@ pub struct Host {
     pub toasts: Toasts = Toasts {}
     pub hud: Hud = Hud {}
     pub banner: Banners = Banners {}
+    pub picking: Regions = Regions {}
     pub gate: Gate
     /// An app on its way out.
     pub removal: bloodtype.uninstall.Removal = bloodtype.uninstall.Removal {}
@@ -83,6 +94,7 @@ pub struct Host {
     pub tz: Option<str> = .None
     pub tasks: Tasks = Tasks {}
     pub watch: Watches = Watches {}
+    pub menu_bar: MenuBar = MenuBar {}
     /// Links opened and not followed yet (`links.blood`).
     pub links: Vec<str> = []
     pub promises: Promises = Promises {}
@@ -102,6 +114,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .HudOver(serial) => if s.host.hud.serial == serial { s.host.hud.text = .None }
         .PressBanner(at) => banner_event(mut s, .Press(at))
         .BannerOver(serial) => banner_event(mut s, .Over(serial))
+        .Region(does) => region_msg(mut s, does)
         .Answer(said) => answer_question(mut s, said, mut cmds)
         .TypeArgument { at, change } => type_argument(mut s, at, change, mut cmds)
         .PressArgument(at) => enter_argument(mut s, at, mut cmds)
@@ -112,9 +125,13 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
         .ChoosePaths(at) => choose_paths(mut s, at)
         .ClearPaths(at) => clear_paths(mut s, at)
         .TasksDue(wake) => tasks_due(mut s, wake)
+        .Browser(does) => browser_msg(mut s, does, mut cmds)
+        .ToolSlow(ticket) => tool_slow(mut s, ticket)
         .Armed => for a in mut s.host.gate.alerts { a.armed = true }
         .Link(url) => s.host.links.push(url.clone())
+        .TapOver(serial) => tap_over(mut s, serial)
         .FilesDue(query) => files_event(mut s, .Paused(query.clone()))
+        .QueryPaused(query) => query_paused(mut s, query)
         .SearchDue(serial) => if s.host.search == serial { render(mut s, .Search) }
     }
 }
@@ -123,6 +140,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
 fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
     for a in move std.mem.replace(mut s.host.gate.said, []) { set_grant(mut s, a.0, a.1, a.2, mut cmds) }
     if !s.host.links.is_empty() { follow_links(mut s, mut cmds) }
+    if !s.host.menu_bar.picked.is_empty() { follow_picks(mut s, mut cmds) }
     if s.host.reload { s.host.reload = false; reload_plugins(mut s, mut cmds) }
     if move std.mem.replace(mut s.toast, .None) is .Some(text) { toast_event(mut s, .Show(Toast { title: text.clone() })) }
     for l in move std.mem.replace(mut s.host.later, []) { cmds.after(std.time.millis(l.ms.to_i64()), .Host(l.msg)) }

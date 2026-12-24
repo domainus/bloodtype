@@ -27,7 +27,7 @@ function fromJson(json) {
     for (const x of all) {
         if (!x || typeof x.link !== "string") continue;
         const link = links.fromRaycast(x.link.trim());
-        if (!links.resolve(links.fill(link, "x"))) continue;
+        if (!links.opens(link)) continue;
         const keyword = String(x.keyword || "").trim();
         found.push({
             name: String(x.name || "").trim() || links.host(link) || link,

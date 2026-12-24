@@ -1,0 +1,271 @@
+/// The chat window as it is drawn, and what only its own thread may do for it. An ordinary window the
+/// desktop moves, sizes and stacks; on macOS a switch keeps it over the others. Its transcript is Quick
+/// AI's (`ai_view.blood`), scrolled on its own.
+namespace bloodtype
+
+priv const CHAT_W: f32 = 940.0
+priv const CHAT_H: f32 = 680.0
+priv const CHAT_MIN: ui.app.Size = ui.app.Size { w: 640.0, h: 420.0 }
+/// The widest its lines get, for reading.
+priv const LINES_MOST: f32 = 700.0
+/// The composer's text: one line to eight, then it scrolls.
+priv const TYPE_LEAST: f32 = 34.0
+priv const TYPE_MOST: f32 = 174.0
+/// The row of buttons under the text, and the room around the box.
+priv const TOOLS_H: f32 = 36.0
+priv const BOX_FOOT: f32 = 14.0
+priv const REWRITE_H: f32 = 28.0
+
+fn declare_chat(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let p = s.chat.place
+    sh.window_with(.Chat, "Blood Type Chat", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: if p.w >= CHAT_MIN.w && p.h >= CHAT_MIN.h { ui.app.Size { w: p.w, h: p.h } } else { ui.app.Size { w: CHAT_W, h: CHAT_H } }
+            min: .Some(CHAT_MIN)
+            toolbar: .Unified { sidebar_w: kit.SIDEBAR_W + 2.0 * kit.SIDEBAR_INSET }
+        }
+        theme: if s.theme.showing() is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    })
+    sh.on_close(.Chat(.Close))
+}
+
+/// Once a turn: dresses the window, uploads what it drew without, brings it forward and gives its
+/// composer the keyboard. True when it has to draw again.
+fn chat_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, mut worn: u64, resources: str) -> bool needs { ui.WindowHost } {
+    if !s.chat.show.is_up() || !r.is_open(.Chat) { return false }
+    let again = false
+    let _ = r.with_window(.Chat) { mut w =>
+        if s.chat.show is .Raising { w.set_visible(true); s.chat.show = s.chat.show.step(.Raised) }
+        if s.chat.level != .Some(s.chat.place.on_top) {
+            s.chat.level = .Some(s.chat.place.on_top)
+            if std.os.macos() { let _ = w.set_window_level(if s.chat.place.on_top { .Floating } else { .Normal }) }
+        }
+        if dress(s.theme, mut look, mut worn, resources, mut w) { again = true }
+        if look.icons.settle(mut w) { again = true }
+        if land_pictures(mut s, mut look, mut w) { again = true }
+    }
+    if settle_chat(mut s, mut look) { again = true }
+    if std.mem.replace(mut s.chat.pastes, false) {
+        if ui.engine.host_clipboard_read(r.window_handle(.Chat)) is .Some(text) { let _ = r.send(mut s, .Chat, .Chat(.About(.Pasted(text))), { mut s, move m, mut c => update(mut s, move m, mut c) }); again = true }
+    }
+    s.chat.show = s.chat.show.step(.Made)
+    if s.chat.show is .Reaching && !again {
+        // A command's focus goes to the window it was sent from.
+        s.chat.show = s.chat.show.step(.Reached)
+        let _ = r.send(mut s, .Chat, .Chat(.Focus), { mut s, move m, mut c => update(mut s, move m, mut c) })
+        again = true
+    } else if s.chat.show is .Reaching { r.wake_now() }
+    again
+}
+
+/// Pictures belong to the window they were uploaded to, so those this one asked for are kept from the
+/// launcher, which takes the rest.
+priv fn land_pictures(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let again = false
+    if !s.chat.pictures.is_empty() {
+        let rest: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)> = []
+        for pair in move std.mem.replace(mut s.decoded, []) {
+            let (key, picture) = move pair
+            let mine = s.chat.pictures.len()
+            for i in 0..s.chat.pictures.len() { if s.chat.pictures[i] == key { mine = i; break } }
+            if mine == s.chat.pictures.len() { rest.push((move key, move picture)); continue }
+            let _ = s.chat.pictures.try_remove(mine)
+            if picture is .Some(p) { look.pictures.landed(key, w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()), p.w, p.h) } else { look.pictures.missing(key) }
+            again = true
+        }
+        s.decoded = move rest
+    }
+    for key in move look.pictures.take_wanted() { s.chat.pictures.push(key.clone()); s.jobs.push(.Picture(key)) }
+    again
+}
+
+/// Takes in what the last draw measured, and keeps the newest line and the caret in view.
+fn settle_chat(mut s: State, mut look: kit.Look) -> bool {
+    let more = look.texts.settle()
+    let seen = look.area
+    if seen.window.w <= 0.0 { return more }
+    s.chat.place.w = seen.window.w
+    s.chat.place.h = seen.window.h
+    let before = (s.chat.reader.offset, s.chat.typing.offset, composer_h(s))
+    s.chat.typing.tall = seen.tall
+    s.chat.typing.view = typing_h(s)
+    if std.mem.replace(mut s.chat.follow, false) {
+        s.chat.typing.offset = std.num.min(std.num.max(s.chat.typing.offset, seen.caret + kit.LINE_H + 7.0 - s.chat.typing.view), std.num.max(seen.caret - 7.0, 0.0))
+    }
+    s.chat.typing.scroll(0.0)
+    if s.chat.page is .Talk {
+        s.chat.reader.tall = look.texts.tall
+        s.chat.reader.view = talk_view(s, seen.window.h)
+        s.chat.reader.scroll(if s.chat.tail is .AtNewest { look.texts.tall } else { 0.0 })
+    }
+    more || before != (s.chat.reader.offset, s.chat.typing.offset, composer_h(s))
+}
+
+priv fn typing_h(s: State) -> f32 { std.num.clamp(s.chat.typing.tall, TYPE_LEAST, TYPE_MOST) }
+
+/// The composer with everything around it.
+pub fn composer_h(s: State) -> f32 { typing_h(s) + TOOLS_H + BOX_FOOT + tray_h(s) + (if s.chat.composing is .Rewriting { .. } { REWRITE_H } else { 0.0 }) }
+
+priv fn talk_view(s: State, tall: f32) -> f32 { std.num.max(tall - kit.TOP_H - composer_h(s), 40.0) }
+
+/// Where what is beside the sidebar starts, and how wide it is.
+pub fn main_place(wide: f32) -> (f32, f32) { let x = kit.SIDEBAR_W + 2.0 * kit.SIDEBAR_INSET; (x, wide - x) }
+
+pub fn composer_id() -> ui.Id { ui.key("chat").child("page").child("main").child("composer").child("box").child("wheel").child("scrolled").child("text") }
+
+pub fn draw_chat(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    look.caret_on = s.aids.caret.shows()
+    let (wide, tall) = (v.width(), v.height())
+    chat_keys(s, mut v)
+    let p = look.palette
+    let ground = ui.Style { bg: .Some(p.ground().with_alpha(1.0)) }
+    if p.fades() { ground = ui.Style { gradient: .Some(ui.Gradient { from: p.of(.Background).with_alpha(1.0), to: p.of(.BackgroundEnd).with_alpha(1.0), vertical: true }) } }
+    v.stack("chat", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("page", ui.Box { style: v.style(ground), w: .Fill, h: .Fill }) { mut v =>
+            kit.sidebar(mut look, mut v) { mut look, mut v => chat_sidebar(s, mut look, mut v) }
+            let room = main_place(wide).1
+            v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                chat_bar(s, room, mut look, mut v)
+                match s.chat.page {
+                    .Talk => talk(s, room, tall, mut look, mut v)
+                    .Project { id } => if s.ai.engine.project(.Some(id.clone())) is .Some(project) { project_page(s, project, mut look, mut v) }
+                    .Personal => personal_page(s, mut look, mut v)
+                }
+            }
+        }
+        chat_float(s, wide, tall, mut look, mut v)
+        draw_tip(s, mut look, mut v, .Chat, wide, tall)
+    }
+    look.area.window = ui.Size { w: wide, h: tall }
+}
+
+priv fn chat_keys(s: State, mut v: ui.View<Msg>) {
+    let cmd = kit.primary()
+    v.key(.Escape, ui.Mods {}, .Chat(.Escape))
+    v.key(.Char('w'), cmd, .Chat(.Close))
+    v.key(.Char('n'), cmd, .Chat(.New))
+    v.key(.Char('f'), cmd, .Chat(.Search))
+    v.key(.Char('p'), cmd, .Chat(.Float(.Menu { of: .Models, at: .None, on: 0, reader: 0.0 })))
+    v.key(.Char(','), cmd, .Chat(.Page(.Personal)))
+    if s.ai.engine.live.busy() { v.key(.Char('.'), cmd, .Ai(.Tell(.Stop { chat: .None }))) }
+    if s.ai.engine.live.run is .Approving { .. } { v.key(.Enter, cmd, .Ai(.Decide(.Always))) }
+    if s.chat.float is .Nothing { return }
+    v.key(.Enter, ui.Mods {}, .Chat(.Go))
+    v.key(.Up, ui.Mods {}, .Chat(.Move(false)))
+    v.key(.Down, ui.Mods {}, .Chat(.Move(true)))
+}
+
+/// The chat's title, its project, and what can be done with it.
+priv fn chat_bar(s: State, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let e = s.ai.engine
+    let t = look.style.types
+    let (title, about): (str, str) = match s.chat.page {
+        .Personal => ("Personalization", "")
+        .Project { id } => ("Project", "")
+        .Talk => (if e.live.chat.title.is_empty() { "New Chat" } else { e.live.chat.title.clone() }, if e.project(e.live.chat.project.clone()) is .Some(p) { p.name.clone() } else { "" })
+    }
+    v.row("bar", ui.Box { h: .Fixed(kit.TOP_H), gap: 10.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        if !(s.chat.page is .Talk) { bar_button(s, "back", "bloodtype-settings-back", "Back to the Chat  esc", false, .Chat(.Page(.Talk)), mut look, mut v) }
+        let tag = look.texts.widths.cut(mut v, about, t.label, 160.0)
+        let words = look.texts.widths.cut(mut v, title, t.page_title, room - 130.0 - (if tag.is_empty() { 0.0 } else { 190.0 }))
+        kit.label(look, mut v, "title", words, t.page_title, .Text)
+        if !tag.is_empty() {
+            v.row("project", ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                look.icons.draw(mut v, "icon", "folder", 13.0, look.palette.rgba(.SecondaryText))
+                kit.label(look, mut v, "name", tag, t.label, .SecondaryText)
+            }
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        // Elsewhere the desktop's own window menu does this.
+        if std.os.macos() { bar_button(s, "top", if s.chat.place.on_top { "pin-off" } else { "pin" }, if s.chat.place.on_top { "Stop Keeping on Top" } else { "Keep on Top" }, s.chat.place.on_top, .Chat(.OnTop), mut look, mut v) }
+        if s.chat.page is .Talk && !e.live.chat.turns.is_empty() { bar_button(s, "more", "ellipsis", "More", false, .Chat(.Float(.Menu { of: .Chat { id: e.live.chat.id.clone() }, at: .None, on: 0, reader: 0.0 })), mut look, mut v) }
+    }
+}
+
+priv fn bar_button(s: State, key: str, icon: str, says: str, on: bool, move press: Msg, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = look.palette.ground()
+    let style = ui.Style { radius: look.style.rounder(28.0, 0.0), hover_bg: .Some(look.palette.over(ground, .Control, 1.6)) }
+    if on { style.bg = .Some(look.palette.over(ground, .Selection)) }
+    v.row(key, ui.Box { style: v.style(style), w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "icon", icon, 15.0, look.palette.rgba(if on { .Accent } else { .SecondaryText }))
+    }
+    tip(s, mut v, says, false, .Chat)
+}
+
+priv fn talk(s: State, room: f32, tall: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let lines = std.num.min(room - 48.0, LINES_MOST)
+    let side = std.f32.floor((room - lines) / 2.0)
+    let view = talk_view(s, tall)
+    v.stack("talk", ui.Box { w: .Fill, h: .Fixed(view) }) { mut v =>
+        if s.ai.engine.live.chat.turns.is_empty() { look.texts.tall = 0.0; blank(s, mut look, mut v) }
+        else { transcript(s, Sheet { home: .Chat, lines, side, view, offset: s.chat.reader.offset, foot: 20.0 }, mut look, mut v) }
+        v.row("foot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, 8.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+            if s.host.toasts.now is .Some(toast) && s.phase is .Hidden { said(toast.title, lines, mut look, mut v) }
+            else if s.chat.tail is .ScrolledUp { newest_button(s, .Chat(.ToNewest), .Chat, mut look, mut v) }
+        }
+    }
+    composer(s, lines, side, mut look, mut v)
+}
+
+/// A quiet word over the composer: "Answer copied".
+priv fn said(text: str, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let words = look.texts.widths.cut(mut v, text, look.style.types.label, room - 40.0)
+    v.row("said", ui.Box { style: kit.floating(look, mut v), w: .Hug, h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => kit.label(look, mut v, "text", words, look.style.types.label, .Text) }
+}
+
+/// Where the question is typed: its files over it, and the model, files and send under it.
+priv fn composer(s: State, lines: f32, side: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = look.palette.ground()
+    let e = s.ai.engine
+    let t = look.style.types
+    v.col("composer", ui.Box { h: .Fixed(composer_h(s)), pad: insets(side, 0.0, side, BOX_FOOT) }) { mut v =>
+        if !e.tray.is_empty() { tray(s, .Chat, mut look, mut v) }
+        if s.chat.composing is .Rewriting { turn, .. } {
+            v.row("rewriting", ui.Box { h: .Fixed(REWRITE_H), gap: 8.0, align: .Center }) { mut v =>
+                look.icons.draw(mut v, "icon", "git-branch", 13.0, look.palette.rgba(.Accent))
+                kit.label(look, mut v, "text", "Editing question ${turn + 1}. Sending makes a branch; this chat stays as it is.", t.label, .SecondaryText, .Fill)
+                small_button(s, Sheet { home: .Chat, lines, side, view: 0.0, offset: 0.0, foot: 0.0 }, "cancel", "x", "Cancel  esc", .Chat(.Escape), mut look, mut v)
+            }
+        }
+        let fill = look.palette.over(ground, .Control, 0.7)
+        let box = ui.Style { radius: 12.0, corners: look.style.corners.shape(), bg: .Some(fill), border_w: 1.0, border: .Some(look.palette.over(ground, if s.chat.area.focused { .Focus } else { .Border })) }
+        v.col("box", ui.Box { style: v.style(box), w: .Fill, h: .Fixed(typing_h(s) + TOOLS_H) }) { mut v =>
+            let hint = match e.live.run { .Asked { .. } => "Type your answer", .Idle => if e.live.chat.turns.is_empty() { "Ask anything" } else { "Reply" }, _ => "Ask next: it is sent when this answer is done" }
+            v.col("wheel", ui.Box { w: .Fill, h: .Fixed(typing_h(s)) }) { mut v =>
+                v.list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - s.chat.typing.offset, sticky: .None, count: 1 }) { mut v =>
+                    kit.plain_area(mut look, mut v, "text", hint, s.chat.area, lines - 2.0, (s.chat.typing.offset, typing_h(s)), { move edit => .Chat(.Edit(edit)) })
+                }
+                v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Chat(.WheelTyped(dy))), _ => .Pass } }
+            }
+            v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: 4.0, align: .Center, pad: insets(8.0, 0.0, 8.0, 4.0) }) { mut v => composer_tools(s, fill, mut look, mut v) }
+        }
+    }
+}
+
+priv fn composer_tools(s: State, fill: ui.Color, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let e = s.ai.engine
+    let t = look.style.types
+    bar_button(s, "files", "paperclip", "Add Files", false, .Chat(.AddFiles(.None)), mut look, mut v)
+    let name = match e.wanted() { .Some(m) => if e.models is .Loaded { catalog } { catalog.name_of(m) } else { m.text() }, .None => "Model" }
+    v.row("model", ui.Box { style: v.style(ui.Style { radius: 7.0, hover_bg: .Some(look.palette.over(fill, .Control, 1.4)) }), w: .Hug, h: .Fixed(26.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.on_click(.Chat(.Float(.Menu { of: .Models, at: .None, on: 0, reader: 0.0 })))
+        let shown = look.texts.widths.cut(mut v, name, t.label, 220.0)
+        kit.label(look, mut v, "name", shown, t.label, .SecondaryText)
+        look.icons.draw(mut v, "chevron", "bloodtype-chevron-down", 11.0, look.palette.rgba(.TertiaryText))
+    }
+    tip(s, mut v, "Model  ${std.text.join(kit.caps("cmd+p"), "")}", false, .Chat)
+    v.spacer("space", .Fill, .Fixed(1.0))
+    let ready = !s.chat.area.text.trim().is_empty() || !e.tray.is_empty()
+    if e.live.busy() { round_button(s, "stop", "square", "Stop  ${std.text.join(kit.caps("cmd+."), "")}", false, .Ai(.Tell(.Stop { chat: .None })), fill, mut look, mut v) }
+    if ready || !e.live.busy() { round_button(s, "send", "arrow-up", if s.chat.composing is .Asking { "Send  ↵" } else { "Send in a Branch  ↵" }, ready, .Chat(.Send), fill, mut look, mut v) }
+}
+
+priv fn round_button(s: State, key: str, icon: str, says: str, main: bool, move press: Msg, fill: ui.Color, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = if main { look.palette.of(.Accent).with_alpha(1.0) } else { look.palette.over(fill, .Control, 1.6) }
+    v.row(key, ui.Box { style: v.style(ui.Style { radius: 13.0, bg: .Some(ground), hover_bg: .Some(ground) }), w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "icon", icon, if icon == "square" { 11.0 } else { 15.0 }, if main { 0xffffffff } else { look.palette.rgba(.SecondaryText) })
+    }
+    tip(s, mut v, says, false, .Chat)
+}

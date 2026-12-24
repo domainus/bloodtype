@@ -4,4 +4,4 @@ name = "Quicklinks"
 version = "0.1.0"
 contract = "0.4"
 description = "Save links, folders and files to open by name; a link with {query} searches with what you type after its keyword."
-permissions = ["clipboard.write", "files.search", "process", "window.read"]
+permissions = ["clipboard.read", "clipboard.write", "files.search", "process", "selection", "window.read"]

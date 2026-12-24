@@ -1,0 +1,49 @@
+/// The system's settings pages as rows of root search.
+namespace bloodtype
+
+/// Everything the computer has to open, looked for again because the user asked. Opening the launcher
+/// looks only for apps: the settings pages change with the system.
+pub fn rescan_all(mut s: State) {
+    rescan(mut s)
+    s.jobs.push(.Pages)
+}
+
+pub fn page_items(pages: [bloodtype.os.SettingsPage]) -> Vec<bloodtype.catalog.Item> {
+    [bloodtype.catalog.Item {
+        key: "setting:${p.id}"
+        title: p.name.clone()
+        kind: .Setting
+        subtitle: .Some(p.within.clone() ?? "System Settings")
+        alternate_titles: p.alternate_names.clone()
+        keywords: p.keywords.clone()
+        icon: .File(p.icon.clone())
+        target: .Some(p.target.clone())
+    } for p in pages]
+}
+
+/// The actions plugins add to every app.
+fn app_extras(s: State) -> Vec<bloodtype.launcher.AppExtra> {
+    let out: Vec<bloodtype.launcher.AppExtra> = []
+    for i in 0..s.plugins.running.len() {
+        let p = s.plugins.running[i]
+        for a in p.adds.app_actions { out.push(bloodtype.launcher.AppExtra { title: a.title.clone(), icon: plugin_icon(a.icon), command: .PluginCommand { plugin: p.manifest.id.clone(), command: a.command.clone() } }) }
+    }
+    out
+}
+
+/// Runs one with the app `key`: the contract's `{ app: AppRef }`.
+fn run_app_extra(mut s: State, command: bloodtype.launcher.ActionId, key: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(item) = s.catalog.get(key) else { return }
+    let app = std.json.object()
+    app.push("action", .Str(key.clone()))
+    app.push("name", .Str(item.title.clone()))
+    app.push("path", text_or_null(item.target))
+    let context = std.json.object()
+    context.push("app", std.json.ObjectBuilder.finish(move app))
+    let props = std.json.ObjectBuilder.finish(move context)
+    // A hidden view has no command of its own, so it is pushed.
+    if command is .PluginCommand { plugin, command: view } {
+        if command_of(s, plugin, "${plugin}.${view}") is .None && s.plugins.view_info(plugin, view) is .Some(_) { push_view(mut s, plugin, view, props, mut cmds); return }
+    }
+    if run(mut s, command, Launch { context: props }, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
+}

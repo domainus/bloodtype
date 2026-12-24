@@ -74,6 +74,18 @@ function read(j) {
         time: clock(c.time),
         humidity: `${Math.round(c.relative_humidity_2m)}%`,
         wind: `${Math.round(c.wind_speed_10m)} ${u.wind_speed_10m === "mp/h" ? "mph" : u.wind_speed_10m || "km/h"}`,
+        /** For sums, in the units asked for. */
+        values: {
+            temperature: c.temperature_2m,
+            high: j.daily.temperature_2m_max[0],
+            low: j.daily.temperature_2m_min[0],
+            humidity: Math.round(c.relative_humidity_2m),
+            wind: c.wind_speed_10m,
+            rain: j.daily.precipitation_sum[0] || 0,
+            degree: u.temperature_2m || "°C",
+            speed: u.wind_speed_10m === "mp/h" ? "mph" : "km/h",
+            depth: (j.daily_units && j.daily_units.precipitation_sum) === "inch" ? "inch" : "mm",
+        },
         hours: j.hourly.time.map((t, i) => ({
             time: clock(t),
             temperature: degrees(j.hourly.temperature_2m[i]),

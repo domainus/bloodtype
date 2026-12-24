@@ -14,10 +14,14 @@ pub fn answer(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmd
 priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: ui.Cmds<Msg>, from: How) -> bloodtype.control.Reply {
     match command {
         .Panel { does } => panel_answer(mut s, does, from, mut cmds)
+        .Browser { does } => browser_answer(mut s, does, mut cmds)
+        .Tool { name, args } => chat_tool(mut s, name, args, mut cmds)
         .Items { does } => item_answer(mut s, does)
         .Plugins { does } => plugin_answer(mut s, does)
-        .App(.AppsRescan) => { rescan(mut s); .Done("scanning installed apps") }
+        .App(.AppsRescan) => { rescan_all(mut s); .Done("scanning installed apps") }
         .App(.AppsUninstall { action }) => match uninstall_app(mut s, action, mut cmds) { .Ok(told) => .Done(told), .Err(why) => .Error { code: .Failed, message: why } }
+        .App(.AppsDo { does, action }) => app_verb_answer(mut s, action, does)
+        .App(.AppsHotkeys { hide }) => set_hotkey_hides(mut s, hide)
         .App(.Link { url }) => follow_link(mut s, url, mut cmds)
         .App(.Quit) => { cmds.quit(); .Done("quitting") }
         .App(.CameraOpen) | .App(.CameraClose) | .App(.CameraPhoto) | .App(.CameraCopy) | .App(.CameraMirror) | .App(.CameraSwitch(_)) => {
@@ -27,7 +31,7 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
         .App(.DiagCapture { path }) => { let ticket = promise(mut s); capture(mut s, path, .Some(ticket)); .Done("saving") }
         .App(.WidgetsList) => widgets_answer(mut s, .None, mut cmds)
         .App(.WidgetsSet { ids }) => widgets_answer(mut s, .Some(ids.clone()), mut cmds)
-        .App(.NotesList { .. }) | .App(.NotesShow { .. }) | .App(.NotesNew { .. }) | .App(.NotesOpen { .. }) | .App(.NotesToggle) | .App(.NotesDelete { .. }) => {
+        .App(.NotesList { .. }) | .App(.NotesShow { .. }) | .App(.NotesNew { .. }) | .App(.NotesOpen { .. }) | .App(.NotesToggle) | .App(.NotesDaily) | .App(.NotesPin { .. }) | .App(.NotesDelete { .. }) => {
             let .App(does) = command else { return .Unchanged("") }
             notes_answer(mut s, does)
         }
@@ -222,7 +226,7 @@ priv fn status(s: State) -> bloodtype.control.StatusReport {
         items: s.catalog.len()
         plugins: s.plugins.running.len()
         plugin_errors: plugin_errors(s)
-        refused_hotkeys: ["${r.0}: ${r.1}" for r in s.native.hotkeys.refused]
+        refused_hotkeys: ["${r.0}: ${r.1}" for r in refused_hotkeys(s)]
         uptime_ms: s.now_ms.saturating_sub(s.started_ms)
     }
 }
@@ -239,8 +243,9 @@ priv fn info(s: State, item: bloodtype.catalog.Item) -> bloodtype.control.ItemIn
 /// What the panel shows, for a script or an agent that can't see it.
 priv fn report(s: State) -> bloodtype.control.LauncherReport {
     let hidden = s.phase is .Hidden
+    let private = shows_contacts(s)
     let actions: Vec<bloodtype.control.Row> = []
-    if s.phase is .Actions { .. } {
+    if s.phase is .Actions { .. } && private is .None {
         // As drawn: what the menu's search field leaves, numbered as `pick` takes them.
         for i in 0..s.actions.len() {
             let a = s.actions[i]
@@ -253,12 +258,12 @@ priv fn report(s: State) -> bloodtype.control.LauncherReport {
     bloodtype.control.LauncherReport {
         phase: phase_name(s.phase)
         picked: match s.phase { .Actions { picked, .. } | .Dropdown { picked, .. } => picked, other => other.widget() ?? other.row() }
-        query: s.query.value.clone()
+        query: if private.is_some() { "" } else { s.query.value.clone() }
         depth: s.stack.len()
-        screen: screen_of(s)
+        screen: if private.is_some() { .Some("private: it shows your contacts, which stay in the launcher") } else { screen_of(s) }
         asking: question_line(s)
-        view: if s.stack.is_empty() { .None } else { .Some(s.stack[s.stack.len() - 1].title.clone()) }
-        rows: if hidden { [] } else { [bloodtype.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
+        view: if private.is_some() { private.clone() } else if s.stack.is_empty() { .None } else { .Some(s.stack[s.stack.len() - 1].title.clone()) }
+        rows: if hidden || private.is_some() { [] } else { [bloodtype.control.Row { target: target(r.target), title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone() } for r in s.rows] }
         actions: move actions
     }
 }

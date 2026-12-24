@@ -8,22 +8,22 @@ namespace bloodtype.catalog
 /// What kind of thing an item is. Breaks a full ranking tie, apps first, as Tinycast's
 /// `rankPriority` does.
 @derive(Copy, Eq, Show)
-pub enum Kind { App, Command, PluginCommand, PluginItem }
+pub enum Kind { App, Command, PluginCommand, PluginItem, Setting }
 
 priv fn Kind.priority(k: Kind) -> i32 {
-    match k { .App => 4, .Command | .PluginCommand => 3, .PluginItem => 2 }
+    match k { .App => 4, .Command | .PluginCommand => 3, .PluginItem => 2, .Setting => 1 }
 }
 
 /// The quiet word a row shows for its kind.
 pub fn Kind.label(k: Kind) -> str {
-    match k { .App => "Application", .Command | .PluginCommand => "Command", .PluginItem => "Item" }
+    match k { .App => "Application", .Command | .PluginCommand => "Command", .PluginItem => "Item", .Setting => "System Settings" }
 }
 
 /// One launcher item.
 @derive(Eq)
 pub struct Item {
     /// The item's stable identity and also its action id: `app:<bundle id or path>`,
-    /// `cmd:<command id>`, `plugin:<plugin>.<command>`, `item:<plugin>/<group>/<item>`. Usage,
+    /// `cmd:<command id>`, `setting:<page>`, `plugin:<plugin>.<command>`, `item:<plugin>/<group>/<item>`. Usage,
     /// aliases and hotkeys are kept under it.
     pub key: str
     pub title: str
@@ -34,7 +34,7 @@ pub struct Item {
     /// Found by, never ranked by.
     pub keywords: Vec<str> = []
     pub icon: Icon = .None
-    /// The file it opens, for apps.
+    /// The file it opens, for apps; for a page of settings, what opens it.
     pub target: Option<str> = .None
     /// Names the text the item takes after its keyword (`Query`): "gh bloodtype" runs the quicklink
     /// whose keyword is `gh` with `bloodtype`.

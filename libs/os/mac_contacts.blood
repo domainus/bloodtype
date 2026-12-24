@@ -1,0 +1,217 @@
+/// The Contacts framework. Its asking for access works as EventKit's does.
+namespace bloodtype.os
+
+@target(os: "macos")
+pub shareable extern service ContactSys {
+    @objc_class("CNContactStore") fn store_class() -> Ref
+    @objc("new") fn new(class: Ref) -> Ref
+    @objc("authorizationStatusForEntityType:") fn access(class: Ref, kind: i64) -> i64
+    @objc("requestAccessForEntityType:completionHandler:") fn request(store: Ref, kind: i64, block: Ref)
+    @objc("containersMatchingPredicate:error:") fn containers(store: Ref, predicate: Option<Ref>, mut error: Option<Ref>) -> Option<Ref>
+    @objc_class("CNContact") fn contact_class() -> Ref
+    @objc("predicateForContactsInContainerWithIdentifier:") fn within(class: Ref, id: Ref) -> Ref
+    @objc("unifiedContactsMatchingPredicate:keysToFetch:error:") fn contacts(store: Ref, predicate: Ref, keys: Ref, mut error: Option<Ref>) -> Option<Ref>
+    @objc_class("NSMutableArray") fn array_class() -> Ref
+    @objc("array") fn array(class: Ref) -> Ref
+    @objc("addObject:") fn push(array: Ref, item: Ref)
+    @objc_class("CNContactFormatter") fn name_class() -> Ref
+    @objc("descriptorForRequiredKeysForStyle:") fn name_keys(class: Ref, style: i64) -> Ref
+    @objc("stringFromContact:style:") fn full_name(class: Ref, contact: Ref, style: i64) -> Option<Ref>
+    @objc("identifier") fn id(thing: Ref) -> Option<Ref>
+    @objc("nickname") fn nickname(contact: Ref) -> Option<Ref>
+    @objc("organizationName") fn company(contact: Ref) -> Option<Ref>
+    @objc("jobTitle") fn job(contact: Ref) -> Option<Ref>
+    @objc("phoneNumbers") fn phones(contact: Ref) -> Option<Ref>
+    @objc("emailAddresses") fn emails(contact: Ref) -> Option<Ref>
+    @objc("urlAddresses") fn urls(contact: Ref) -> Option<Ref>
+    @objc("postalAddresses") fn addresses(contact: Ref) -> Option<Ref>
+    @objc_class("CNLabeledValue") fn labelled_class() -> Ref
+    @objc("localizedStringForLabel:") fn shown_label(class: Ref, label: Ref) -> Option<Ref>
+    @objc("labeledValueWithLabel:value:") fn labelled(class: Ref, label: Ref, value: Ref) -> Ref
+    @objc("label") fn label(labelled: Ref) -> Option<Ref>
+    @objc("value") fn value(labelled: Ref) -> Option<Ref>
+    @objc_class("CNPhoneNumber") fn phone_class() -> Ref
+    @objc("phoneNumberWithStringValue:") fn phone(class: Ref, text: Ref) -> Option<Ref>
+    @objc("stringValue") fn phone_text(phone: Ref) -> Option<Ref>
+    @objc_class("CNPostalAddressFormatter") fn address_class() -> Ref
+    @objc("stringFromPostalAddress:style:") fn address_text(class: Ref, address: Ref, style: i64) -> Option<Ref>
+    @objc_class("CNMutableContact") fn draft_class() -> Ref
+    @objc_class("CNMutablePostalAddress") fn new_address_class() -> Ref
+    @objc("setGivenName:") fn set_first(contact: Ref, text: Ref)
+    @objc("setFamilyName:") fn set_last(contact: Ref, text: Ref)
+    @objc("setOrganizationName:") fn set_company(contact: Ref, text: Ref)
+    @objc("setJobTitle:") fn set_job(contact: Ref, text: Ref)
+    @objc("setContactType:") fn set_type(contact: Ref, kind: i64)
+    @objc("setPhoneNumbers:") fn set_phones(contact: Ref, list: Ref)
+    @objc("setEmailAddresses:") fn set_emails(contact: Ref, list: Ref)
+    @objc("setUrlAddresses:") fn set_urls(contact: Ref, list: Ref)
+    @objc("setPostalAddresses:") fn set_addresses(contact: Ref, list: Ref)
+    @objc("setStreet:") fn set_street(address: Ref, text: Ref)
+    @objc("setCity:") fn set_city(address: Ref, text: Ref)
+    @objc("setState:") fn set_state(address: Ref, text: Ref)
+    @objc("setPostalCode:") fn set_postcode(address: Ref, text: Ref)
+    @objc("setCountry:") fn set_country(address: Ref, text: Ref)
+    @objc_class("CNSaveRequest") fn save_class() -> Ref
+    @objc("addContact:toContainerWithIdentifier:") fn add(request: Ref, contact: Ref, container: Option<Ref>)
+    @objc("executeSaveRequest:error:") fn save(store: Ref, request: Ref, mut error: Option<Ref>) -> u8
+}
+
+/// `CNEntityTypeContacts`, `CNContactFormatterStyleFullName` and `CNPostalAddressFormatterStyleMailingAddress`.
+priv const PEOPLE: i64 = 0
+priv const FULL_NAME: i64 = 0
+priv const MAILING: i64 = 0
+/// The keys `read_contact` reads. Reading one that wasn't asked for stops the program.
+priv const CONTACT_KEYS: [str; 8] = ["contactType", "nickname", "organizationName", "jobTitle", "phoneNumbers", "emailAddresses", "urlAddresses", "postalAddresses"]
+
+fn mac_contacts_access() -> ContactsAccess needs { ContactSys } {
+    if !(std.os.target() is .MacOs) { return .Unsupported }
+    match ContactSys.access(ContactSys.store_class(), PEOPLE) { 0 => .NotDetermined, 1 | 2 => .Denied, _ => .Granted }
+}
+
+fn mac_contacts_request() -> ContactsAccess needs { Cf, ContactSys, CalendarSys, NetSys, std.os.Libc, std.sys.Net } {
+    let now = mac_contacts_access()
+    if !(std.os.target() is .MacOs) || !(now is .NotDetermined) { return now }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    // macOS stops a program that asks without saying why in its Info.plist.
+    if CalendarSys.info(CalendarSys.main_bundle(CalendarSys.bundle_class()), ns("NSContactsUsageDescription")) is .None { return .Denied }
+    let pipe = try { pipe_open()? } catch { Refused { .. } => return now }
+    let block = Cf.calloc(BLOCK_BYTES, 1)
+    write_block(block, NetSys.block_class().raw(), CalendarSys.answer_work().raw(), pipe.write)
+    let store = ContactSys.new(ContactSys.store_class())
+    ContactSys.request(store, PEOPLE, block)
+    let _ = pipe_next(pipe)
+    pipe_finish(pipe)
+    close_raw(pipe.read)
+    Cf.release(store)
+    mac_contacts_access()
+}
+
+priv fn allowed() needs { ContactSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { fail Refused { why: "There is no address book to read on Linux" } }
+    if !(mac_contacts_access() is .Granted) { fail Refused { why: "Blood Type can't read your contacts. Allow it in System Settings → Privacy & Security → Contacts." } }
+}
+
+fn mac_contacts() -> Vec<Contact> needs { Cf, ContactSys, FileSys } fails { Refused } {
+    allowed()?
+    let out: Vec<Contact> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let store = ContactSys.new(ContactSys.store_class())
+    defer Cf.release(store)
+    let keys = ContactSys.array(ContactSys.array_class())
+    for key in CONTACT_KEYS { ContactSys.push(keys, ns(key)) }
+    ContactSys.push(keys, ContactSys.name_keys(ContactSys.name_class(), FULL_NAME))
+    let error: Option<Ref> = .None
+    let .Some(containers) = ContactSys.containers(store, .None, mut error) else { fail Refused { why: error_text(error) ?? "Contacts didn't answer" } }
+    // Someone in two accounts comes from both, as one person.
+    let seen: Map<str, bool> = []
+    for i in 0..Cf.count(containers) {
+        let .Some(id) = ContactSys.id(Cf.at(containers, i)) else { continue }
+        let .Some(list) = ContactSys.contacts(store, ContactSys.within(ContactSys.contact_class(), id), keys, mut error) else { fail Refused { why: error_text(error) ?? "Contacts didn't answer" } }
+        for k in 0..Cf.count(list) {
+            let one = read_contact(Cf.at(list, k))
+            if one.name.is_empty() || seen.contains_str(one.id) { continue }
+            seen.insert(one.id.clone(), true)
+            out.push(one.clone())
+        }
+    }
+    out.sort_by_key { c => (c.name.lower(), c.id.clone()) }
+    out
+}
+
+priv fn plain(text: Option<Ref>) -> str needs { Cf } { (text_of(text) ?? "").trim().clone() }
+
+/// A list of `CNLabeledValue`, each value read by `text`.
+priv fn labelled(list: Option<Ref>, text: |Ref| -> Option<Ref>) -> Vec<Labelled> needs { Cf, ContactSys } {
+    let out: Vec<Labelled> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let .Some(all) = list else { return out }
+    for i in 0..Cf.count(all) {
+        let one = Cf.at(all, i)
+        let .Some(raw) = ContactSys.value(one) else { continue }
+        let value = plain(text(raw))
+        if value.is_empty() { continue }
+        let label = if ContactSys.label(one) is .Some(l) { plain(ContactSys.shown_label(ContactSys.labelled_class(), l)) } else { "" }
+        out.push(Labelled { label, value })
+    }
+    out
+}
+
+fn read_contact(c: Ref) -> Contact needs { Cf, ContactSys } {
+    if !(std.os.target() is .MacOs) { return Contact { id: "", name: "" } }
+    let out = Contact {
+        id: plain(ContactSys.id(c))
+        name: plain(ContactSys.full_name(ContactSys.name_class(), c, FULL_NAME))
+        nickname: plain(ContactSys.nickname(c))
+        company: plain(ContactSys.company(c))
+        job: plain(ContactSys.job(c))
+        phones: labelled(ContactSys.phones(c), { v => ContactSys.phone_text(v) })
+        emails: labelled(ContactSys.emails(c), { v => .Some(v) })
+        urls: labelled(ContactSys.urls(c), { v => .Some(v) })
+        addresses: labelled(ContactSys.addresses(c), { v => ContactSys.address_text(ContactSys.address_class(), v, MAILING) })
+    }
+    // Someone known only by a nickname or an address is still listed.
+    for other in [out.company.clone(), out.nickname.clone(), if out.emails.is_empty() { "" } else { out.emails[0].value.clone() }, if out.phones.is_empty() { "" } else { out.phones[0].value.clone() }] {
+        if out.name.is_empty() { out.name = other.clone() }
+    }
+    out
+}
+
+/// The label as Contacts keeps its own, so that it shows in the user's language.
+priv fn stored_label(label: str) -> str {
+    match label { "home" => "_$$!<Home>!$$_", "work" => "_$$!<Work>!$$_", "mobile" => "_$$!<Mobile>!$$_", "main" => "_$$!<Main>!$$_", "other" | "" => "_$$!<Other>!$$_", _ => label.clone() }
+}
+
+/// The draft as a contact in no account yet.
+fn new_contact(d: ContactDraft) -> Ref needs { Cf, ContactSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let c = ContactSys.new(ContactSys.draft_class())
+    ContactSys.set_first(c, ns(d.first.trim()))
+    ContactSys.set_last(c, ns(d.last.trim()))
+    ContactSys.set_company(c, ns(d.company.trim()))
+    ContactSys.set_job(c, ns(d.job.trim()))
+    // Listed by the company's name (`CNContactTypeOrganization`).
+    if d.first.trim().is_empty() && d.last.trim().is_empty() { ContactSys.set_type(c, 1) }
+    let wrap = ContactSys.labelled_class()
+    let (phones, emails, urls, places) = (new_list(), new_list(), new_list(), new_list())
+    for p in d.phones { if ContactSys.phone(ContactSys.phone_class(), ns(p.value)) is .Some(number) { ContactSys.push(phones, ContactSys.labelled(wrap, ns(stored_label(p.label)), number)) } }
+    for e in d.emails { ContactSys.push(emails, ContactSys.labelled(wrap, ns(stored_label(e.label)), ns(e.value))) }
+    for u in d.urls { ContactSys.push(urls, ContactSys.labelled(wrap, ns(stored_label(u.label)), ns(u.value))) }
+    for a in d.addresses {
+        let place = ContactSys.new(ContactSys.new_address_class())
+        ContactSys.set_street(place, ns(a.street))
+        ContactSys.set_city(place, ns(a.city))
+        ContactSys.set_state(place, ns(a.state))
+        ContactSys.set_postcode(place, ns(a.postcode))
+        ContactSys.set_country(place, ns(a.country))
+        ContactSys.push(places, ContactSys.labelled(wrap, ns(stored_label(a.label)), place))
+        Cf.release(place)
+    }
+    ContactSys.set_phones(c, phones)
+    ContactSys.set_emails(c, emails)
+    ContactSys.set_urls(c, urls)
+    ContactSys.set_addresses(c, places)
+    c
+}
+
+priv fn new_list() -> Ref needs { ContactSys } { if std.os.target() is .MacOs { ContactSys.array(ContactSys.array_class()) } else { NIL } }
+
+fn mac_contact_add(d: ContactDraft) -> str needs { Cf, ContactSys, FileSys } fails { Refused } {
+    if d.problem() is .Some(why) { fail Refused { why } }
+    allowed()?
+    if !(std.os.target() is .MacOs) { return "" }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let store = ContactSys.new(ContactSys.store_class())
+    defer Cf.release(store)
+    let contact = new_contact(d)
+    defer Cf.release(contact)
+    let request = ContactSys.new(ContactSys.save_class())
+    defer Cf.release(request)
+    ContactSys.add(request, contact, .None)
+    let error: Option<Ref> = .None
+    if ContactSys.save(store, request, mut error) == 0 { fail Refused { why: error_text(error) ?? "Contacts didn't take the contact" } }
+    plain(ContactSys.id(contact))
+}

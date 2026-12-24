@@ -23,6 +23,11 @@ pub enum Does {
     UninstallPlugin { plugin: str }
     /// Lists what the app `key` would leave behind, to uninstall it.
     UninstallApp { key: str }
+    /// Something for the running app `key`, or a plugin's command run with it.
+    App { verb: AppVerb, key: str }
+    AppExtra { command: ActionId, key: str }
+    /// Puts `text` in root search's field.
+    Retype { text: str }
     /// What that screen does.
     Removal { does: RemovalDoes }
     /// Something Quick AI does; `chat` is the one of Chat History it is about.
@@ -55,12 +60,14 @@ pub enum Pin { Add, Remove, Up, Down }
 
 /// Quick AI's own actions, on its chat or in Chat History.
 @derive(Copy, Eq, Show)
-pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, SaveAnswering, New, History, Open, Delete, DeleteAll }
+pub enum AiDoes { Stop, Switch, Paste, Copy, Regenerate, Save, SaveAnswering, New, History, Open, Delete, DeleteAll, Window, Branch, CopyChat }
 
 pub fn AiDoes.symbol(d: AiDoes) -> str {
     match d {
         .Paste => "clipboard-paste"
-        .Copy => "copy"
+        .Copy | .CopyChat => "copy"
+        .Window => "messages-square"
+        .Branch => "git-branch"
         .Regenerate => "rotate-ccw"
         .Delete | .DeleteAll => "trash-2"
         _ => ""
@@ -92,11 +99,13 @@ pub fn Does.symbol(d: Does) -> str {
         .Primary => "square-arrow-out-up-right"
         .Reveal(_) => "folder"
         .Copy(_) => "copy"
-        .Camera(_) | .Cameras { .. } => ""
+        .Camera(_) | .Cameras { .. } | .AppExtra { .. } => ""
+        .App { verb, .. } => match verb { .Hide => "eye-off", .Quit => "circle-x", .ForceQuit => "octagon-x", .Restart => "refresh-cw" }
         .Paste(_) => "clipboard-paste"
         .SetAlias(_) => "tag"
         .SetHotkey(_) => "command"
         .CopyDeepLink(_) => "link"
+        .Retype(_) => "text-cursor-input"
         .ResetRanking(_) => "rotate-ccw"
         .DisablePlugin(_) => "ban"
         .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
@@ -126,8 +135,9 @@ pub fn act(title: str, chord: str, move does: Does) -> Action {
     Action { title: title.clone(), shortcut: Chord.parse(chord), does }
 }
 
-/// The actions for `row`, the primary one first. `own` are the plugins the user installed.
-pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [str]) -> Vec<Action> {
+/// The actions for `row`, the primary one first. `own` are the plugins the user installed, `extras`
+/// what plugins add to apps.
+pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [str], extras: [AppExtra]) -> Vec<Action> {
     let groups: Vec<Vec<Action>> = []
     match row.target {
         .AskAi => groups.push([act("Ask AI", "enter", .Primary)])
@@ -135,7 +145,13 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
         .Mention(_) => groups.push([act("Complete", "enter", .Primary)])
         .Argument { .. } => groups.push([act("Run", "enter", .Primary)])
         .ViewItem(_) => {}
-        .Answer { copy, .. } => groups.push([act("Copy Answer", "enter", .Primary), act("Paste Answer", "cmd+enter", .View { does: .Paste(copy.clone()), item: .None })])
+        .Answer { text, copy, question, swapped, color, .. } => {
+            groups.push([act("Copy Answer", "enter", .Primary), act("Paste Answer", "cmd+enter", .View { does: .Paste(copy.clone()), item: .None })])
+            if color is .Some(c) { groups[0].push(on_file("Copy Color As…", "cmd+shift+c", .Submenu([bloodtype.views.ActionGroup { actions: [bloodtype.views.ActionSpec { title: "${f.0}: ${f.1}", does: .Copy(f.1.clone()) } for f in c.formats] }]))) }
+            let more: Vec<Action> = [on_file("Copy Question and Answer", "cmd+alt+shift+c", .Copy("${question} = ${text}")), act("Put Answer in Search Bar", "", .Retype(copy.clone()))]
+            if swapped is .Some(other) { more.push(act("Swap Units", "", .Retype(other.clone()))) }
+            groups.push(move more)
+        }
         .Action(.File(path)) => {
             groups.push([
                 act(if row.kind == "Folder" { "Open Folder" } else { "Open File" }, "enter", .Primary)
@@ -146,13 +162,17 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
             groups.push([on_file("Copy Path", "cmd+shift+c", .Copy(path.clone())), on_file("Copy Name", "cmd+alt+c", .Copy(row.title.clone()))])
             groups.push([Action { title: "Move to Trash", shortcut: Chord.parse("ctrl+x"), destructive: true, does: .View { does: .Trash([path.clone()]), item: .None } }])
         }
+        .Action(.Web(url)) => groups.push([act("Open in Browser", "enter", .Primary), act("Copy Address", "cmd+shift+c", .View { does: .Copy(url.clone()), item: .None })])
         .Action(.Fallback { .. }) => groups.push([act("Run", "enter", .Primary)])
         .Action(id) => {
             let key = id.text()
             let item = catalog.get(key)
-            let first: Vec<Action> = [act(if id is .App(_) { "Open Application" } else { "Open Command" }, "enter", .Primary)]
+            let first: Vec<Action> = [act(if id is .App(_) { "Open Application" } else if id is .Setting(_) { "Open in System Settings" } else { "Open Command" }, "enter", .Primary)]
             if id is .App(_) && item is .Some(it) {
-                if it.target is .Some(path) { first.push(act(reveal_label(macos), "cmd+enter", .Reveal(path.clone()))) }
+                if it.target is .Some(path) {
+                    first.push(act(reveal_label(macos), "cmd+enter", .Reveal(path.clone())))
+                    if macos { first.push(act("Show Package Contents", "cmd+alt+i", .View { does: .Open { target: "${path}/Contents", app: .None }, item: .None })) }
+                }
             }
             groups.push(move first)
             groups.push(favorite_actions(catalog, key))
@@ -167,6 +187,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                 if own.any({ o => o == plugin }) { manage.push(Action { title: "Uninstall Plugin…", destructive: true, does: .UninstallPlugin(plugin.clone()) }) }
                 groups.push(move manage)
             }
+            if id is .App(_) && item is .Some(it) { if it.target is .Some(path) { groups.append_move(app_groups(key, path, macos, extras)) } }
             // Tinycast's (`Tinycast/Features/Launcher/UI/AppActionsMenu.swift`): last, and in red.
             if id is .App(_) && macos { groups.push([Action { title: "Uninstall Application", destructive: true, does: .UninstallApp(key.clone()) }]) }
         }

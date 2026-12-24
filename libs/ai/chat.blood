@@ -14,6 +14,10 @@ pub struct Entry {
     pub title: str
     pub updated_ms: u64
     pub turns: u64 = 0
+    pub pinned: bool = false
+    /// The project it's in.
+    @std.Json(omit_empty: true) pub project: Option<str> = .None
+    @std.Json(omit_empty: true) pub parted: Option<Parting> = .None
 }
 
 @derive(std.Json, Eq, Show)
@@ -30,6 +34,14 @@ pub struct Chat {
     @std.Json(omit_empty: true) pub scope: Vec<str> = []
     pub turns: Vec<Turn>
     pub updated_ms: u64
+    /// The project it's in, whose instructions and files its session began with.
+    @std.Json(omit_empty: true) pub project: Option<str> = .None
+    /// The model picked for this chat alone, in a project that has a model of its own.
+    @std.Json(omit_empty: true) pub own_model: Option<ModelRef> = .None
+    /// The chat this one is a branch of.
+    @std.Json(omit_empty: true) pub parted: Option<Parting> = .None
+    /// The session its own will be forked from, until it has one.
+    @std.Json(omit_empty: true) pub fork: Option<str> = .None
 }
 
 /// One question and its answer.
@@ -41,6 +53,8 @@ pub struct Turn {
     pub reply: Reply
     /// When it was asked; 0 in chats saved before that was kept.
     pub asked_ms: u64 = 0
+    /// OpenCode's id of the question; empty in chats saved before it was kept.
+    @std.Json(omit_empty: true) pub message: str = ""
 }
 
 /// A file sent with a question. Blood Type keeps its own copy, so the chat still shows it after the
@@ -105,7 +119,7 @@ pub fn Chat.new(id: str, now_ms: u64) -> Chat { Chat { id: id.clone(), turns: []
 pub fn chat_blob(id: str) -> str { "${id}.json" }
 
 pub fn Chat.entry(c: Chat) -> Entry {
-    Entry { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len() }
+    Entry { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len(), project: c.project.clone(), parted: c.parted.clone() }
 }
 
 /// Starts a turn. The first question names the chat, or its first file when nothing was typed.

@@ -69,6 +69,8 @@ pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: 
             effects.append_move(step(mut ai, .Attach { files: files.map { path => Pasted.File { path: path.clone() } } }))
             bloodtype.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" })
         }
+        // Branches, projects and memory.
+        _ => { return more_commands(mut ai, c, ask, now_ms, mut effects) }
     }
     .Reply { reply }
 }

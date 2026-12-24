@@ -107,7 +107,7 @@ test "every id reads back as it was written" {
     let ids: Vec<ActionId> = [
         .Summon, .App("com.apple.Safari"), .Command("settings.open"), .File("/tmp/a b"), .Ask("linear"),
         .PluginCommand { plugin: "emoji", command: "search.all" }, .Fallback { plugin: "web", fallback: "google" },
-        .PluginItem { plugin: "q", group: "links", item: "a/b" },
+        .PluginItem { plugin: "q", group: "links", item: "a/b" }, .Setting("com.apple.Battery?x"), .Web("https://a.b/c?d=e:f"),
     ]
     for id in ids { assert(ActionId.parse(id.text()) == .Some(id.clone())) }
     for bad in ["", "app:", "file:relative", "item:a/b", "plugin:none", "nope:x"] { assert(ActionId.parse(bad) is .None) }
@@ -163,5 +163,17 @@ test "a favorite offers to move only where it can" {
     let c = sample()
     let _ = c.edit_favorites { mut f => f.add("app:safari") }
     let rows = root_rows(c, "", 0, [], [])
-    assert([a.title.clone() for a in for_row(c, rows[0], true, [])] == ["Open Application", "Show in Finder", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Copy Deeplink", "Uninstall Application"])
+    assert([a.title.clone() for a in for_row(c, rows[0], true, [], [])] == [
+        "Open Application", "Show in Finder", "Show Package Contents", "Remove from Favorites", "Set Alias…", "Set Hotkey…", "Copy Deeplink"
+        "Copy Bundle Identifier", "Copy Path", "Hide Application", "Quit Application", "Force Quit Application", "Restart Application", "Uninstall Application"
+    ])
+}
+
+test "a plugin's action is on every app, and off macOS what only a bundle has is left out" {
+    let c = sample()
+    let quit = AppExtra { title: "Auto Quit…", command: .PluginCommand { plugin: "auto-quit", command: "app" } }
+    let row = root_rows(c, "safari", 0, [], [])[0].clone()
+    let all = for_row(c, row, false, [], [quit])
+    assert(all[all.len() - 1].does == .AppExtra { command: .PluginCommand { plugin: "auto-quit", command: "app" }, key: "app:safari" })
+    assert(!all.any { a => a.title == "Copy Bundle Identifier" || a.title == "Show Package Contents" || a.title == "Uninstall Application" })
 }

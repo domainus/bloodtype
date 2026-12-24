@@ -39,6 +39,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ClickHint(at) => { let all = hints(s); if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) } }
         .Widget(does) => widget_step(mut s, does, mut cmds)
         .Note(does) => note_step(mut s, does, mut cmds)
+        .Chat(does) => chat_step(mut s, move does, mut cmds)
         .Shortcut(at) => {
             let list = row_actions(s)
             if at < list.len() { run_action(mut s, list[at].does.clone(), mut cmds) }
@@ -80,6 +81,7 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
                 refresh(mut s)
             }
         }
+        .Pages(slice) => if s.catalog.publish("settings", move slice) { refresh(mut s) }
         .Picture { key, picture } => s.decoded.push((key, picture))
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
@@ -234,7 +236,7 @@ pub fn rescan(mut s: State) {
 
 /// The rows again, for a new query, view or catalog, from the top.
 pub fn refresh(mut s: State) {
-    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { mention_rows(s.ai.engine.servers.list, s.ai.engine.tools.list, s.query.value) ?? root_list(s) }
+    let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { with_extensions(s, mention_rows(s.ai.engine.servers.list, s.ai.engine.tools.list, s.query.value)) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
     layout_rows(mut s)
@@ -284,7 +286,7 @@ pub fn row_actions(s: State) -> Vec<bloodtype.launcher.Action> {
         return bloodtype.launcher.view_actions(page.shows, .None)
     }
     if row >= s.rows.len() { return [] }
-    bloodtype.launcher.for_row(s.catalog, s.rows[row], std.os.macos(), own_plugins(s))
+    bloodtype.launcher.for_row(s.catalog, s.rows[row], std.os.macos(), own_plugins(s), app_extras(s))
 }
 
 priv fn layout_menu(mut s: State) {
@@ -365,19 +367,22 @@ pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cm
     }
     match id {
         .Summon => dispatch(mut s, .Summon, mut cmds)
-        .App(_) => {
+        .App(_) | .Setting(_) => {
             let path: Option<str> = .None
-            if s.catalog.get(id.text()) is .Some(item) { path = item.target.clone() }
-            let .Some(p) = path else { return .Err("That app isn't installed any more") }
-            s.jobs.push(.Launch(p.clone()))
+            let named = ""
+            if s.catalog.get(id.text()) is .Some(item) { path = item.target.clone(); named = item.title.clone() }
+            let .Some(p) = path else { return .Err("That isn't installed any more") }
+            if id is .App(_) && launch.how is .Hotkey && s.hotkey_hides { s.jobs.push(.Host(.App(AppJob { does: .Toggle, title: named.clone(), path: p.clone() }))) } else { s.jobs.push(.Launch(p.clone())) }
             dispatch(mut s, .Dismiss, mut cmds)
         }
         .Command(name) => match name {
             "shell.quit" => cmds.quit()
             "settings.open" => { dispatch(mut s, .Dismiss, mut cmds); open_settings(mut s, .General) }
-            "shell.rescan-apps" => { rescan(mut s); dispatch(mut s, .Dismiss, mut cmds) }
+            "shell.rescan-apps" => { rescan_all(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "shell.reload-plugins" => { ask_reload(mut s); dispatch(mut s, .Dismiss, mut cmds) }
             "ai.window" => return ask_window(mut s, launch)
+            "ai.chat" => open_chat(mut s, mut cmds)
+            "ai.page" => return ask_about_page(mut s, launch, mut cmds)
             "ai.quick" => open_ai(mut s, .None, mut cmds)
             "ai.history" => open_history(mut s, mut cmds)
             _ => return native_command(mut s, name, mut cmds) ?? .Err("There is no command `${name}`")
@@ -386,6 +391,7 @@ pub fn run(mut s: State, id: bloodtype.launcher.ActionId, launch: Launch, mut cm
         .PluginItem { plugin, group, item } => run_plugin_item(mut s, plugin, group, item, launch.text)
         .Fallback { plugin, fallback } => run_fallback(mut s, plugin, fallback, launch.query ?? launch.text ?? "")
         .File(path) => { own_service(mut s, .OpenPath, [.Str(path.clone())]); dispatch(mut s, .Dismiss, mut cmds) }
+        .Web(url) => { own_service(mut s, .OpenUrl, [.Str(url.clone())]); dispatch(mut s, .Dismiss, mut cmds) }
         .Ask(server) => ask_server(mut s, server, launch.text ?? "", mut cmds)
     }
     .Ok(())
@@ -400,6 +406,7 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
             let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
             push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
         }
+        .Retype(text) => { s.query.set(text); dispatch(mut s, .QueryEdited, mut cmds) }
         .CopyDeepLink(url) => { s.copied = .Some(url.clone()); toast_done(mut s, "Deeplink copied") }
         .SetHotkey(key) => { dispatch(mut s, .Dismiss, mut cmds); open_recorder(mut s, key) }
         // A form's own action submits it.
@@ -409,6 +416,8 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
         .Camera(act) => camera_act(mut s, act, .None)
         .DisablePlugin(plugin) => { let reply = enable_plugin(mut s, plugin, false); toast_reply(mut s, reply, true) }
         .UninstallPlugin(plugin) => ask_uninstall(mut s, plugin, mut cmds)
+        .App { verb, key } => { let went = app_verb(mut s, key, verb); dispatch(mut s, .Dismiss, mut cmds); if went is .Err(why) { s.toast = .Some(why.clone()) } }
+        .AppExtra { command, key } => run_app_extra(mut s, command, key, mut cmds)
         .UninstallApp(key) => if uninstall_app(mut s, key, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
         .Removal(act) => removal_act(mut s, act, mut cmds)
         .Ai { does, chat } => run_ai(mut s, does, chat, mut cmds)

@@ -1,0 +1,24 @@
+/// Quick AI's way to the tools plugins add (`ctx.AddTool`). Two tools stand for all of them, so the
+/// model's list stays the same however many plugins there are, and the app can check that the user
+/// named the plugin. As the web page tools they are no commands.
+namespace bloodtype.control
+
+pub fn extension_tools() -> Vec<Def> {
+    let extension: Param = Param { name: "extension", kind: .Text, required: true, about: "The word after the @." }
+    [
+        Def {
+            name: "extension_tools", usage: "", example: "", about: "", ai: .Read
+            tool: "What an extension of Blood Type can do, and how. Call it first when the user names one with an @ (@todo-list) that isn't an MCP server. Only extensions the user named in this chat answer."
+            params: [extension.clone()]
+        }
+        Def {
+            name: "extension_run", usage: "", example: "", about: "", ai: .Act
+            tool: "Run a tool of an extension the user named with an @. Take its name and input from extension_tools. The extension may have the user asked first; when they say no, stop."
+            params: [
+                extension.clone()
+                Param { name: "tool", kind: .Text, required: true, about: "The tool's `id`." }
+                Param { name: "input", kind: .Json, required: false, about: "An object that fits the tool's `input` schema." }
+            ]
+        }
+    ]
+}

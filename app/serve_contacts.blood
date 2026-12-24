@@ -1,0 +1,72 @@
+/// The `Contacts` service: the contract's shapes over `bloodtype.os`. What it reads goes to the plugin
+/// that asked and nowhere else; `shows_contacts` is what keeps it from the command line and Quick AI.
+namespace bloodtype
+
+fn contacts_call(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { bloodtype.os.Contacts } fails { bloodtype.os.Refused } {
+    match m {
+        .ContactsAccess => .Str(bloodtype.os.Contacts.access().name())
+        .ContactsRequestAccess => .Str(bloodtype.os.Contacts.request().name())
+        .ContactsCreate => .Str(bloodtype.os.Contacts.add(contact_draft(arg(call, 0)))?)
+        _ => listed([contact_json(c) for c in bloodtype.os.Contacts.all()?])
+    }
+}
+
+priv fn contact_json(c: bloodtype.os.Contact) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", .Str(c.id.clone()))
+    o.push("name", .Str(c.name.clone()))
+    o.push("nickname", .Str(c.nickname.clone()))
+    o.push("company", .Str(c.company.clone()))
+    o.push("jobTitle", .Str(c.job.clone()))
+    o.push("phones", labels_json(c.phones))
+    o.push("emails", labels_json(c.emails))
+    o.push("urls", labels_json(c.urls))
+    o.push("addresses", labels_json(c.addresses))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn labels_json(all: [bloodtype.os.Labelled]) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for one in all {
+        let o = std.json.object()
+        o.push("label", .Str(one.label.clone()))
+        o.push("value", .Str(one.value.clone()))
+        out.push(std.json.ObjectBuilder.finish(move o))
+    }
+    listed(move out)
+}
+
+fn contact_draft(v: std.json.Value) -> bloodtype.os.ContactDraft {
+    bloodtype.os.ContactDraft {
+        first: member(v, "firstName") ?? "", last: member(v, "lastName") ?? "", company: member(v, "company") ?? "", job: member(v, "jobTitle") ?? ""
+        phones: labels_of(v, "phones"), emails: labels_of(v, "emails"), urls: labels_of(v, "urls")
+        addresses: [bloodtype.os.PostalAddress {
+            label: member(a, "label") ?? "", street: member(a, "street") ?? "", city: member(a, "city") ?? "", state: member(a, "state") ?? ""
+            postcode: member(a, "postcode") ?? "", country: member(a, "country") ?? ""
+        } for a in members(v, "addresses")]
+    }
+}
+
+priv fn members(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(list) { if list is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } } }
+    out
+}
+
+priv fn labels_of(v: std.json.Value, key: str) -> Vec<bloodtype.os.Labelled> {
+    let out: Vec<bloodtype.os.Labelled> = []
+    for one in members(v, key) {
+        let value = (member(one, "value") ?? "").trim().clone()
+        if !value.is_empty() { out.push(bloodtype.os.Labelled { label: (member(one, "label") ?? "").trim().clone(), value }) }
+    }
+    out
+}
+
+/// The plugin of the view showing, when it may read contacts: its rows, actions and search stay out of
+/// what `bloodtype launcher`, a plugin or Quick AI is told.
+fn shows_contacts(s: State) -> Option<str> {
+    if s.stack.is_empty() { return .None }
+    let .Plugin { plugin, .. } = s.stack[s.stack.len() - 1].source else { return .None }
+    let .Some(p) = s.plugins.get(plugin) else { return .None }
+    if p.manifest.permissions.any({ name => name == "contacts" }) { .Some(p.manifest.name.clone()) } else { .None }
+}

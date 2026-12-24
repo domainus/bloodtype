@@ -62,6 +62,8 @@ pub struct Paper {
     pub sync: Sync = .Same
     /// Whether the file's name follows the first line: a name the user gave it stays.
     pub follows: bool = false
+    /// Its words and characters.
+    pub count: NoteCount = NoteCount {}
     /// Something to tell under the text, and whether it is bad.
     pub said: Option<(str, bool)> = .None
 }
@@ -79,6 +81,14 @@ pub enum NoteMsg {
     Search
     /// Give the text the keyboard.
     Focus
+    /// The format menu.
+    Menu { does: NoteMenuDoes }
+    Pin
+    Copy { form: NoteForm }
+    /// To the note shown before this one, or back from there.
+    Turn { back: bool }
+    /// Pinned note `at`, from 0.
+    Pinned { at: u64 }
     /// Typing paused in note `paper`.
     Due { paper: u64 }
 }
@@ -102,9 +112,14 @@ pub struct Notes {
     pub clip: Option<NoteClip> = .None
     /// Writes of notes closed since that failed: tried again with the next one.
     pub owed: Vec<NoteJob> = []
+    pub menu: Option<NoteMenu> = .None
+    pub book: NoteBook = NoteBook {}
+    pub trail: NoteTrail = NoteTrail {}
 }
 
-pub fn Notes.load(store: bloodtype.store.Store) -> Notes needs { std.sys.Fs } { Notes { place: store.read<NotePlace>("note-window") ?? NotePlace {} } }
+pub fn Notes.load(store: bloodtype.store.Store) -> Notes needs { std.sys.Fs } {
+    Notes { place: store.read<NotePlace>("note-window") ?? NotePlace {}, book: store.read<NoteBook>("notes") ?? NoteBook {} }
+}
 
 /// How long typing goes on before it is saved.
 priv const SAVE_MS: i64 = 500
@@ -135,18 +150,45 @@ pub fn note_step(mut s: State, msg: NoteMsg, mut cmds: ui.Cmds<Msg>) {
         .Close => close_note(mut s)
         .Search => { let _ = run(mut s, .Command("plugin:notes.search"), Launch { how: .Launcher }, mut cmds) }
         .Focus => cmds.focus(kit.area_caret(note_area()))
+        .Menu(does) => note_menu_step(mut s, does, mut cmds)
+        .Pin => pin_note(mut s)
+        .Copy(form) => { s.notes.clip = .Some(.Copy(form.of(s.notes.paper.area.text))); s.notes.paper.said = .Some(("Copied", false)) }
+        .Turn(back) => if s.notes.trail.beside(back) is .Some(name) { show_note(mut s, name) }
+        .Pinned(at) => if at < s.notes.book.pinned.len() { let name = s.notes.book.pinned[at].clone(); show_note(mut s, name) }
         .Due(paper) => if paper == s.notes.paper.id { sync_note(mut s, .Due, mut cmds) }
     }
 }
 
 priv fn edit_note(mut s: State, edit: kit.AreaEdit, mut cmds: ui.Cmds<Msg>) {
     let done = s.notes.paper.area.apply(edit)
-    if edit is .Place(_) { cmds.focus(kit.area_caret(note_area())) }
+    // What is typed goes in the text, and whatever covered it is done with.
+    if !(edit is .Focus(_) | .LetGo) { s.notes.menu = .None }
+    if edit is .Place(_) | .Tick(_) | .Follow(_) { cmds.focus(kit.area_caret(note_area())) }
     if !(edit is .Focus(_) | .LetGo) { s.notes.follow = true }
     if done.copied is .Some(text) { s.notes.clip = .Some(.Copy(text.clone())) }
     if done.pastes { s.notes.clip = .Some(.Paste) }
-    if done.changed { sync_note(mut s, .Typed, mut cmds) }
+    if done.follows is .Some(url) { if is_link(url) { own_service(mut s, .OpenUrl, [.Str(url.clone())]) } }
+    if done.changed {
+        s.notes.paper.count = note_count(s.notes.paper.area.text)
+        if s.notes.paper.said is .Some((_, bad)) { if !bad { s.notes.paper.said = .None } }
+        sync_note(mut s, .Typed, mut cmds)
+    }
 }
+
+/// Opens a note by name from the window itself. One that is gone stays closed.
+priv fn show_note(mut s: State, name: str) { note_job(mut s, .Open { folder: notes_folder(s), name: .Some(name.clone()), must: true, promise: .None }) }
+
+/// Pins the open note, or unpins it.
+priv fn pin_note(mut s: State) {
+    if s.notes.paper.is_blank() { return }
+    let name = s.notes.paper.name.clone()
+    let on = !s.notes.book.pinned.contains(name)
+    let _ = s.notes.book.pin(name, on)
+    s.notes.paper.said = .Some((if on { "Pinned to the top of Search Notes" } else { "Unpinned" }, false))
+    keep_book(mut s)
+}
+
+priv fn keep_book(mut s: State) { save(mut s, s.store.save("notes", s.notes.book)) }
 
 /// Steps the open note's machine and does what it asks.
 fn sync_note(mut s: State, event: SyncEvent, mut cmds: ui.Cmds<Msg>) {
@@ -163,6 +205,8 @@ fn sync_note(mut s: State, event: SyncEvent, mut cmds: ui.Cmds<Msg>) {
 priv fn reread_note(mut s: State) { note_job(mut s, .Reread { paper: s.notes.paper.id, folder: s.notes.paper.folder.clone(), name: s.notes.paper.name.clone() }) }
 
 /// A new note nothing was written in makes no file.
+fn Paper.is_empty(p: Paper) -> bool { p.area.text.trim_view().is_empty() }
+
 priv fn Paper.is_blank(p: Paper) -> bool { p.base is .None && p.area.text.trim().is_empty() }
 
 priv fn write_note(mut s: State, then: Option<str>) {
@@ -186,14 +230,23 @@ pub fn leave_note(mut s: State) {
 }
 
 priv fn put_note(mut s: State, folder: str, name: str, text: Option<str>) {
-    if s.notes.shown || s.notes.opens { leave_note(mut s) }
+    if s.notes.shown || s.notes.opens { leave_note(mut s); if s.notes.paper.is_blank() { s.notes.trail.forget(s.notes.paper.name.clone()) } }
     let id = s.notes.paper.id + 1
     let area = kit.TextArea.of(text ?? "")
-    s.notes.paper = Paper { id, folder: folder.clone(), name: name.clone(), area: move area, base: text.clone(), follows: is_stamp(name) || (if note_name(text ?? "") is .Some(n) { is_named(name, n) } else { false }) }
+    s.notes.paper = Paper { id, folder: folder.clone(), name: name.clone(), area: move area, base: text.clone(), count: note_count(text ?? ""), follows: is_stamp(name) || (if note_name(text ?? "") is .Some(n) { is_named(name, n) } else { false }) }
     s.notes.place.last = .Some(name.clone())
     s.notes.reader = Reader {}
     s.notes.follow = true
     s.notes.opens = true
+    s.notes.menu = .None
+    s.notes.trail.show(name)
+    if text is .Some(_) { s.notes.book.touch(name, s.now_ms); keep_book(mut s) }
+}
+
+/// Opens today's note, made the first time.
+fn daily_note_opens(mut s: State, promise: Option<u64>) {
+    let (name, text) = daily_note(s.host.clock.at(s.now_ms.to_i64()))
+    note_job(mut s, .Daily { folder: notes_folder(s), name, text, promise })
 }
 
 pub fn blank_note(mut s: State) {
@@ -205,6 +258,8 @@ pub fn blank_note(mut s: State) {
 pub fn close_note(mut s: State) {
     if !s.notes.shown && !s.notes.opens { return }
     leave_note(mut s)
+    if s.notes.paper.is_blank() { s.notes.trail.forget(s.notes.paper.name.clone()) }
+    s.notes.menu = .None
     s.notes.shown = false
     s.notes.opens = false
     s.notes.grab = .None
@@ -225,18 +280,16 @@ fn note_landed(mut s: State, move done: NoteDone, mut cmds: ui.Cmds<Msg>) {
             else { put_note(mut s, folder, name, text) }
             if promise is .Some(n) { keep_promise(mut s, n, .Done("opened ${s.notes.paper.name}")) }
         }
-        .Kept { promise, reply } => keep_promise(mut s, promise, reply)
+        // 0 is a note asked for in the window itself.
+        .Kept { promise, reply } => if promise > 0 { keep_promise(mut s, promise, reply) } else if reply is .Error { message, .. } { s.notes.paper.said = .Some((message.clone(), true)) }
         .Reread { paper, text } => if paper == s.notes.paper.id {
             let (_, does) = sync_step(s.notes.paper.sync, .Read)
             if does is .Some(.Take) { take_note(mut s, text) }
         }
-        .Wrote { paper, name, aside } => if paper == s.notes.paper.id {
-            s.notes.paper.name = name.clone()
-            // The first write makes the folder, which can be watched from then on.
-            s.host.watch.stale = true
-            s.notes.paper.said = if aside is .Some(other) { .Some(("Also changed elsewhere: see “${other}”", false)) } else { .None }
-            sync_note(mut s, .Wrote, mut cmds)
-        } else if aside is .Some(other) { show_hud(mut s, "Note changed elsewhere too: see “${other}”") }
+        .Wrote { paper, was, name, aside } => {
+            if was != name { s.notes.trail.rename(was, name); s.notes.book.rename(was, name); keep_book(mut s) }
+            note_wrote(mut s, paper, name, aside, mut cmds)
+        }
         .Failed { job, why } => {
             let .Write { paper, base, name, .. } = job else { return }
             if paper == s.notes.paper.id {
@@ -251,6 +304,21 @@ fn note_landed(mut s: State, move done: NoteDone, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+/// A write is through. `aside` is where another program's version went.
+priv fn note_wrote(mut s: State, paper: u64, name: str, aside: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    if paper != s.notes.paper.id {
+        if aside is .Some(other) { show_hud(mut s, "Note changed elsewhere too: see “${other}”") }
+        return
+    }
+    s.notes.paper.name = name.clone()
+    // The first write makes the folder, which can be watched from then on.
+    s.host.watch.stale = true
+    // What a key was told stays, but no trouble that is over.
+    let quiet = if s.notes.paper.said is .Some((_, bad)) { !bad } else { true }
+    if aside is .Some(other) { s.notes.paper.said = .Some(("Also changed elsewhere: see “${other}”", false)) } else if !quiet { s.notes.paper.said = .None }
+    sync_note(mut s, .Wrote, mut cmds)
+}
+
 /// The file changed under a note with nothing unsaved: shows what it holds, the caret where it was.
 priv fn take_note(mut s: State, text: Option<str>) {
     if text == s.notes.paper.base { return }
@@ -261,6 +329,7 @@ priv fn take_note(mut s: State, text: Option<str>) {
     s.notes.paper.base = .Some(now.clone())
     s.notes.paper.area = kit.TextArea.of(now)
     s.notes.paper.area.focused = focused
+    s.notes.paper.count = note_count(now)
     let _ = s.notes.paper.area.apply(.Place(kit.AreaPlace { anchor: was.anchor, caret: was.caret }))
 }
 
@@ -290,11 +359,19 @@ pub fn notes_answer(mut s: State, command: bloodtype.control.AppCommand) -> bloo
             let promise = promise(mut s)
             note_job(mut s, .Open { folder, name: if name is .Some(_) { name.clone() } else { s.notes.place.last.clone() }, must: name is .Some(_), promise: .Some(promise) })
         }
-        .NotesList { query } => { let promise = promise(mut s); note_job(mut s, .List { folder, query: query.clone() ?? "", promise }) }
-        .NotesShow { name } => {
+        .NotesList { query } => { let promise = promise(mut s); note_job(mut s, .List { folder, query: query.clone() ?? "", book: s.notes.book.clone(), promise }) }
+        .NotesDaily => { let promise = promise(mut s); daily_note_opens(mut s, .Some(promise)) }
+        .NotesPin { name, on } => {
             if !is_note_name(name) { return bad_note(name) }
+            if !s.notes.book.pin(name, on) { return .Unchanged(if on { "${name} was pinned" } else { "${name} wasn't pinned" }) }
+            keep_book(mut s)
+            return .Done(if on { "pinned ${name}" } else { "unpinned ${name}" })
+        }
+        .NotesShow { name, form } => {
+            if !is_note_name(name) { return bad_note(name) }
+            let form: NoteForm = match form ?? "markdown" { "markdown" => .Markdown, "html" => .Html, "plain" => .Plain, other => return .Error { code: .Invalid, message: "a note shows as markdown, html or plain, not `${other}`" } }
             let promise = promise(mut s)
-            note_job(mut s, .Show { folder, name: name.clone(), promise })
+            note_job(mut s, .Show { folder, name: name.clone(), form, promise })
         }
         .NotesDelete { name } => {
             if !is_note_name(name) { return bad_note(name) }
@@ -303,6 +380,9 @@ pub fn notes_answer(mut s: State, command: bloodtype.control.AppCommand) -> bloo
                 s.notes.paper = Paper { id: s.notes.paper.id }
                 close_note(mut s)
             }
+            s.notes.trail.forget(name)
+            s.notes.book.forget(name)
+            keep_book(mut s)
             let promise = promise(mut s)
             note_job(mut s, .Delete { folder, name: name.clone(), promise })
         }
@@ -317,11 +397,15 @@ priv fn bad_note(name: str) -> bloodtype.control.Reply { .Error { code: .Invalid
 
 /// The first line that says something, without Markdown's marks for a heading.
 pub fn note_title(text: str) -> Option<str> {
-    for line in text.lines() {
-        let words = line.trim().clone()
+    let from: u64 = 0
+    // Not `lines`: this runs on every draw, and a note may be long.
+    while from < text.len() {
+        let to = text.find_from("\n", from) ?? text.len()
+        let words = text[from..to].trim().clone()
         while words.starts_with("#") { words = words[1..words.len()].clone() }
         words = words.trim().clone()
         if !words.is_empty() { return .Some(kit.shorten(words, 120)) }
+        from = to + 1
     }
     .None
 }

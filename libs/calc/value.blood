@@ -28,8 +28,8 @@ pub fn Kind.parse(text: str) -> Option<Kind> {
     .None
 }
 
-/// Whether a hole of kind `wants` takes a value of kind `got`.
-pub fn Kind.takes(wants: Kind, got: Kind) -> bool { wants == .Any || wants == got || (wants == .Quantity && got == .Number) }
+/// Whether a hole of kind `wants` takes a value of kind `got`. A period is a quantity of time too.
+pub fn Kind.takes(wants: Kind, got: Kind) -> bool { wants == .Any || wants == got || (wants == .Quantity && (got == .Number || got == .Period)) }
 
 pub struct Quantity {
     pub num: Num
@@ -48,6 +48,8 @@ struct Shown {
     factor: Num
     /// Where zero of the unit sits, in base units (°C).
     zero: Option<Num>
+    /// A time in several units at once, `2 hours 30 min`; the rest doesn't count then.
+    spans: bool = false
 }
 
 /// How much of a moment's time matters for showing it: a date alone, or a clock time too.

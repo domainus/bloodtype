@@ -5,7 +5,7 @@ priv fn refusal(chord: str, macos: bool) -> str { try { let _ = Keys.parse(chord
 
 test "a chord is a place on the keyboard with what is held" {
     assert(Keys.parse("cmd+shift+space", true)? == Keys { code: 49, shift: true, logo: true })
-    assert(Keys.parse("cmd+shift+space", false)? == Keys { code: 57, shift: true, ctrl: true })
+    assert(Keys.parse("cmd+shift+space", false)? == Keys { code: 57, shift: true, logo: true })
     assert(Keys.parse("super+/", false)? == Keys { code: 53, logo: true })
     assert(Keys.parse("f5", true)? == Keys { code: 96 })
     assert(refusal("shift+a", true) == "shift+a needs ⌘, ⌃ or ⌥")
@@ -150,9 +150,12 @@ priv layer Quiet: Desktop {
     fn hide(_session: bloodtype.platform.Session, _pid: i64) fails { Refused } {}
     fn media(_session: bloodtype.platform.Session, _key: MediaKey) fails { Refused } {}
     fn instances(_path: str) -> Vec<Running> { [] }
+    fn unhide_all(_session: bloodtype.platform.Session) -> u64 fails { Refused } { 0 }
+    fn using_sound() -> Vec<str> fails { Refused } { [] }
     fn press_paste(_session: bloodtype.platform.Session) fails { Refused } { fail Refused { why: "paste" } }
     fn press_backspace(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
     fn press_left(_session: bloodtype.platform.Session, _count: u64) fails { Refused } {}
+    fn press_return(_session: bloodtype.platform.Session) fails { Refused } {}
     fn pointer() -> Option<(f64, f64)> { .None }
     fn stay_responsive() {}
 }
@@ -161,6 +164,8 @@ priv layer Empty: Clipboard {
     fn read(_session: bloodtype.platform.Session) -> Clip fails { Refused } { Clip {} }
     fn write_text(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
     fn write_transient(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn read_rich(_session: bloodtype.platform.Session) -> Rich fails { Refused } { Rich { html: [1, 2] } }
+    fn write_rich(_session: bloodtype.platform.Session, _text: str, _rich: Rich, _transient: bool) fails { Refused } {}
     fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
     fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
     fn save_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
@@ -172,6 +177,6 @@ test "a paste goes ahead when the app won't come forward, and says when it fails
     provide { Desktop = Quiet, Clipboard = Empty, std.sys.Clock = std.sys.Clock.Fixed } {
         let session = bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
         assert((try { paste_into(session, .Some(4), .Text("x"), 0)?; "" } catch { Refused { why } => why }) == "paste")
-        assert((try { replace_typed(session, 3, "x", 0)?; "" } catch { Refused { why } => why }) == "paste")
+        assert((try { replace_typed(session, 3, "x", Rich {}, 0)?; "" } catch { Refused { why } => why }) == "paste")
     }
 }

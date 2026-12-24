@@ -4,6 +4,7 @@
 
 const plugin = require("@bloodtype/plugin");
 const { RANGES, symbol, price, percent, check, quote, closes, chart } = require("./quote");
+const { cashtags, worth } = require("./cashtags");
 
 const ICON = { symbol: "chart-line" };
 const API = "https://api.twelvedata.com";
@@ -125,6 +126,33 @@ module.exports = plugin.defineLauncher((ctx) => {
             }
             publish();
             return { reload: true };
+        },
+    });
+
+    /** What each symbol is worth to the calculator, or null when it has no price. @type {Map<string, { at: number, price: string | null }>} */
+    let told = new Map();
+
+    // "25 $AAPL" in root search: priced once typing pauses, then answered by the calculator.
+    ctx.AddBackgroundTask({
+        id: "ask",
+        on: { typed: "$?*" },
+        async run(event) {
+            const fresh = new Map([...told].filter(([, t]) => Date.now() - t.at < FRESH));
+            const symbols = cashtags(event.text || "", 4).filter((s) => !fresh.has(s));
+            const key = symbols.length > 0 && (await Preferences.GetSecret("key"));
+            if (!key) return;
+            await Promise.all(symbols.map(async (s) => {
+                /** @type {string | null} */
+                let worthNow = null;
+                try {
+                    worthNow = worth(quote(await get(`/quote?${asked(s)}`, key)));
+                } catch {
+                    // Not a share, or the plan's limit: not asked again until a price would be stale.
+                }
+                fresh.set(s, { at: Date.now(), price: worthNow });
+            }));
+            told = fresh;
+            ctx.AddCalc({ id: "shares", asOf: new Date().toISOString().slice(0, 10), phrases: [...told].flatMap(([s, t]) => (t.price ? [{ pattern: `$${s}`, body: t.price }] : [])) });
         },
     });
 

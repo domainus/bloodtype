@@ -2,7 +2,7 @@
 namespace bloodtype.ai
 
 /// What a chat's transitions need of the rest.
-pub struct Core { pub server: Option<Server>, pub wanted: Option<ModelRef> }
+pub struct Core { pub server: Option<Server>, pub wanted: Option<ModelRef>, pub context: Option<Context> = .None }
 
 /// What a transition asks for. Chats to save are kept apart, so one that is deleted in the same
 /// step is never written.
@@ -30,6 +30,22 @@ priv fn Live.over(mut l: Live, core: Core, how: End, mut out: Out) {
     l.end(how, mut out)
 }
 
+/// Asks `question`, as number `ask`.
+fn Live.begin(mut l: Live, core: Core, ask: u64, question: Question, now_ms: u64, mut out: Out) {
+    // In a session that ran before, the earlier run may still have its end to announce.
+    l.stream = if l.chat.session.is_none() { .Whole } else { .Gapped }
+    l.chat.ask(question.text, question.files.clone(), now_ms)
+    l.ask = ask
+    l.send(core, question.clone(), mut out)
+    l.save(mut out)
+}
+
+/// OpenCode will know question `ask` as `message`.
+fn Live.numbered(mut l: Live, ask: u64, message: str) {
+    let n = l.chat.turns.len()
+    if l.ask == ask && n > 0 { l.chat.turns[n - 1].message = message.clone() }
+}
+
 /// Sends the last question, or holds it until the service is found.
 pub fn Live.send(mut l: Live, core: Core, move question: Question, mut out: Out) {
     let .Some(server) = core.server else { l.run = .Queued { question: move question }; return }
@@ -45,7 +61,18 @@ pub fn Live.send(mut l: Live, core: Core, move question: Question, mut out: Out)
         model
         scope: l.chat.scope.clone()
         question: move question
+        fork: l.forking()
+        context: if l.chat.session.is_none() && l.chat.fork.is_none() { core.context.clone() } else { .None }
     } })
+}
+
+/// What the chat's session is forked from, when it is to be.
+priv fn Live.forking(l: Live) -> Option<Fork> {
+    if l.chat.session.is_some() { return .None }
+    let from = l.chat.fork?
+    let turns = l.chat.turns.clone()
+    turns.truncate(turns.len() - 1)
+    .Some(Fork { session: from.clone(), kept: turns.map { t => Kept { message: t.message.clone(), text: t.prompt.clone() } } })
 }
 
 /// Sends what was asked before the service was found.
@@ -59,6 +86,7 @@ pub fn Live.session_created(mut l: Live, ask: u64, session: str, mut out: Out) {
     if l.chat.session.is_some() { return }
     if l.ask == ask || !l.busy() {
         l.chat.session = .Some(session.clone())
+        l.chat.fork = .None
         l.save(mut out)
     }
 }

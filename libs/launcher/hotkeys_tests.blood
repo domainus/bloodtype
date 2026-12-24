@@ -15,6 +15,10 @@ impl verify.Model<Recorder, RecorderEvent> for Recording {
         for a in ["a", "b"] { out.push(.Start(a.clone())) }
         out.push(.Pressed { chord: "alt+x", owner: .None })
         out.push(.Pressed { chord: "alt+y", owner: .Some("c") })
+        for serial in [1u64, 2] {
+            out.push(.Tapped { chord: "right-alt", serial })
+            out.push(.Settled { serial, owner: .None })
+        }
         out.push(.Replace)
         out.push(.Cancel)
     }
@@ -25,6 +29,10 @@ impl verify.Model<Recorder, RecorderEvent> for Recording {
         let done = record(mut r, .Cancel)
         if !(r is .Idle) || done is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("cancel gets out"))) }
         let again = s.clone()
+        // Only the tap still waited for is taken.
+        let late = s.clone()
+        let took = record(mut late, .Settled { serial: 1, owner: .None })
+        if took.is_some() != (s is .Tapped { serial: 1, .. }) { broken.push(verify.FailureId.invariant("recorder", .Custom("an old tap binds nothing"))) }
         if s is .Idle && record(mut again, .Pressed { chord: "alt+x", owner: .None }) is .Some(_) { broken.push(verify.FailureId.invariant("recorder", .Custom("idle binds nothing"))) }
     }
 }

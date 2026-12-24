@@ -1,0 +1,42 @@
+/// The calendar files' places, over a file system in memory.
+namespace bloodtype
+
+priv fn an_event(uid: str, more: str) -> str { "BEGIN:VCALENDAR\n${more}BEGIN:VEVENT\nUID:${uid}\nSUMMARY:${uid}\nDTSTART:20260105T090000Z\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@x.org\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@x.org\nEND:VEVENT\nEND:VCALENDAR\n" }
+
+test "folders, vdirsyncer's folders and single files are calendars" {
+    provide { std.sys.Host } { provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        for dir in ["/h/cal/work", "/h/other"] { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write_atomic("/h/cal/mine.ics", an_event("a", "X-WR-CALNAME:me@x.org\n"))?
+        std.sys.Fs.write_atomic("/h/cal/work/1.ics", an_event("b", ""))?
+        std.sys.Fs.write_atomic("/h/cal/work/2.ics", an_event("c", ""))?
+        std.sys.Fs.write_atomic("/h/cal/work/displayname", "Work\n")?
+        std.sys.Fs.write_atomic("/h/cal/work/color", "#112233FF")?
+        std.sys.Fs.write_atomic("/h/cal/notes.txt", "x")?
+        let f = CalendarFiles { from: ["~/cal", "~/gone.ics"], kept: "/h/kept", tz: .None }
+        let shelves = f.read("/h")
+        assert([(s.info.title.clone(), s.info.color.clone(), s.books.len()) for s in shelves] == [("me@x.org", "#6E8BFF", 1), ("Work", "#112233", 2), ("gone", "#FF9F5A", 0)])
+        let all = occurrences(.None, shelves, 0, 2_000_000_000_000)
+        assert([e.0.title.clone() for e in all].len() == 3)
+        for (e, guests) in all {
+            // Only a calendar named by its owner's address says which guest that is.
+            let mine = e.title == "a"
+            assert(e.status == (if mine { bloodtype.os.Attendance.Pending } else { .None }) && e.attendees == 2 && guests.any({ g => g.me }) == mine)
+        }
+    } }
+}
+
+test "links are told from paths" {
+    assert(link_of("webcal://x.org/a.ics") == .Some("https://x.org/a.ics") && link_of("https://x.org") == .Some("https://x.org") && link_of("~/a.ics") is .None)
+}
+
+test "a link that can't be read stays on the list, saying so and not what it is" {
+    provide { std.sys.Host } { provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        // Nothing listens there.
+        let link = "http://127.0.0.1:1/secret.ics"
+        let f = CalendarFiles { from: [link.clone()], kept: "/kept", tz: .None }
+        assert([(s.info.title.clone(), s.info.source.clone()) for s in f.read("/h")] == [("127.0.0.1", "This link can't be read")])
+        // The copy from before still does.
+        std.sys.Fs.write_atomic("/kept/${std.hash.xxh64(link, 0)}.ics", an_event("a", "X-WR-CALNAME:Team\n"))?
+        assert([s.info.title.clone() for s in f.read("/h")] == ["Team"])
+    } }
+}

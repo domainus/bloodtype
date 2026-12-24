@@ -131,3 +131,50 @@ priv fn quantities(op: BinOp, a: Quantity, b: Quantity) -> Quantity fails { Wron
         }
     }
 }
+
+/// A bare number typed after a moment: days for a date (`August 5 + 5`), hours for a clock time
+/// (`3:45pm + 5`), as Raycast reads them. Only as typed: in a definition it is still a mistake.
+fn bare_step(x: Value, n: Num) -> Option<Value> {
+    let .Moment(m) = x else { return .None }
+    if m.precision == .Day { if n.small() is .Some(days) { return .Some(.Period(Period { months: 0, days })) } }
+    let secs = try { n.mul(Num.int(if m.precision == .Day { DAY_SECONDS } else { 3600 }))? } catch { _ => return .None }
+    .Some(.Quantity(Quantity { num: secs, dims: Dims.of(TIME) }))
+}
+
+/// `13:24` before a unit of time is so many of it (`13:24 min` is 13.4 min), not a time of day.
+fn as_amount(hour: u8, minute: u8, second: u8, unit: Value) -> Option<Value> {
+    let .Quantity(q) = unit else { return .None }
+    if q.dims != Dims.of(TIME) { return .None }
+    try { .Some(Value.num(Num.int(hour.to_i64() * 3600 + minute.to_i64() * 60 + second.to_i64()).div(Num.int(3600))?)) } catch { _ => .None }
+}
+
+/// `2 hours 30 min` as one amount: the parts' sum, when each unit is smaller than the one before.
+/// Calendar units alone stay a period.
+fn World.joined(w: World, mut run: Run, parts: [u32], scope: u32, depth: u32) -> Value fails { Wrong } {
+    let sum: Option<Value> = .None
+    let last: Option<Quantity> = .None
+    for x in parts {
+        let .Beside { b, .. } = w.tree(x).nodes[x & (QUERY - 1)] else { fail Wrong.Said("not one amount") }
+        if w.offset(run, b, scope) is .Some(_) { fail Wrong.Said("not one amount") }
+        let unit = w.eval(mut run, b, scope, depth)?.as_quantity("an amount")?
+        if last is .Some(big) {
+            if big.dims != unit.dims { fail Wrong.Mismatch { doing: .Add, a: big.dims, b: unit.dims } }
+            if !(unit.num.cmp(big.num) is .Less) { fail Wrong.Said("the largest unit comes first") }
+        }
+        last = .Some(unit)
+        let part = w.eval(mut run, x, scope, depth)?
+        sum = .Some(if sum is .Some(so_far) { w.operate(.Add, so_far.clone(), move part)? } else { part })
+    }
+    sum ?? fail Wrong.Said("not one amount")
+}
+
+/// The function `e` names. A unit called like one (`min`, `sec`) means `min_of`, `sec_of` when it is
+/// called; `5 min (3)` isn't a call, so `min` wants more than one value.
+fn World.callee(w: World, mut run: Run, e: u32, count: u32, scope: u32, depth: u32) -> Func fails { Wrong } {
+    if w.eval(mut run, e, scope, depth)? is .Function(f) { return f }
+    if w.tree(e).nodes[e & (QUERY - 1)] is .Name { sym, .. } {
+        let n = w.g.find("${std.text.lower(w.text(sym))}_of")
+        if n != NOTHING { if w.name(mut run, n, depth)? is .Function(f) { if !(f is .Builtin(.Min) && count < 2) { return f } } }
+    }
+    fail Wrong.Said("only a function can be called")
+}

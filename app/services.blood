@@ -13,12 +13,12 @@ fn text_arg(call: bloodtype.plugins.Call, i: u64) -> str {
 }
 
 /// The permission a call needs: a host permission gets the URL's own host, and `BloodType.Run` needs
-/// `bloodtype` only for a command that changes something. Uninstalling a plugin is for Blood Type's
-/// own plugins (the Raycast store) alone.
+/// `bloodtype` only for a command that changes something. Uninstalling a plugin and
+/// connecting a browser are for Blood Type's own plugins (the Raycast store, Browser) alone.
 priv fn needed(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call, builtin: bool) -> Result<Option<str>, str> {
     if m is .BloodTypeRun {
         let name = text_arg(call, 0)
-        if builtin && name == "plugins.uninstall" { return .Ok(.Some("bloodtype")) }
+        if builtin && (name == "plugins.uninstall" || (name.starts_with("browser.") && bloodtype.control.def_of(name) is .Some(_))) { return .Ok(.Some("bloodtype")) }
         if bloodtype.control.def_of(name) is .Some(d) {
             return match d.plugin { .Act => .Ok(.Some("bloodtype")), .Read => .Ok(.None), _ => .Err("`${name}` isn't a command plugins may run") }
         }
@@ -86,6 +86,7 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             .Err(why) => refuse(mut s, plugin, call.id, why)
         }
         .BannerHide => { banner_event(mut s, .Hide { plugin: plugin.clone(), id: text_arg(call, 0) }); answer_call(mut s, plugin, call.id, .Null) }
+        .WindowsPickRegion => pick_region(mut s, plugin, call, mut cmds)
         .AlertConfirm => match read_alert(plugin, call) {
             .Ok(alert) => ask_user(mut s, alert, mut cmds)
             .Err(why) => refuse(mut s, plugin, call.id, why)
@@ -94,6 +95,7 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
         .LogInfo | .LogWarn | .StoreGet | .StoreSet | .StoreDelete | .StoreKeys | .PreferencesGet => {}
         // The sandbox knows the rest; the folder has to be there before the plugin uses it.
         .EnvironmentGet => {}
+        .ClipboardWriteText if arg(call, 1).is_object() => send_service(mut s, plugin, m, with_own(move call, 2, .Str(pictures_folder(s, plugin))), .None, .Nothing)
         .ClipboardWriteText => { s.copied = .Some(text_arg(call, 0)); answer_call(mut s, plugin, call.id, .Null) }
         .BloodTypeRun => run_for_plugin(mut s, plugin, call, mut cmds)
         .OpenWith => match app_path(s, text_arg(call, 1)) {
@@ -101,7 +103,8 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             .None => refuse(mut s, plugin, call.id, "no installed app is called ${text_arg(call, 1)}")
         }
         // Close the panel and hand focus back first, so the paste lands in the user's app.
-        .PasteText | .PasteFiles | .PasteImage => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
+        .PasteText => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, with_own(move call, 2, .Str(pictures_folder(s, plugin))), .None, .Nothing) }
+        .PasteFiles | .PasteImage => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
         .MenusList | .MenusPress if s.host.front is .None => refuse(mut s, plugin, call.id, "no app was frontmost when Blood Type opened")
         .MenusPress => { dispatch(mut s, .Dismiss, mut cmds); send_service(mut s, plugin, m, move call, .None, .Nothing) }
         .AppsFrontmost => frontmost(mut s, plugin, move call)
@@ -116,10 +119,11 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             note(mut s, plugin, .Notification, if body.is_empty() { title } else { "${title}: ${body}" })
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
-        .ClipboardKeepImages => {
-            while call.args.len() < 2 { call.args.push(.Null) }
-            call.args.push(.Str(pictures_folder(s, plugin)))
-            send_service(mut s, plugin, m, move call, .None, .Nothing)
+        .ClipboardKeepImages => send_service(mut s, plugin, m, with_own(move call, 2, .Str(pictures_folder(s, plugin))), .None, .Nothing)
+        .ClipboardReadKept => send_service(mut s, plugin, m, with_own(move call, 1, .Str(pictures_folder(s, plugin))), .None, .Nothing)
+        // Earlier copies are Clipboard History's, whoever asks.
+        .ClipboardReadText => if copies_back(arg(call, 0)) > 0 && s.plugins.get(HISTORY) is .None { refuse(mut s, plugin, call.id, "Earlier copies need Clipboard History, which is off") } else {
+            send_service(mut s, plugin, m, with_own(move call, 1, .Str("${data_folder(s)}/${HISTORY}/store.json")), .None, .Nothing)
         }
         // Where to look is the Files plugin's settings, whoever asks.
         .FilesSearch => {
@@ -129,13 +133,28 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             call.args.push(list_json(skip))
             send_service(mut s, plugin, m, move call, .None, .Nothing)
         }
-        .CalendarRequestAccess => send_service(mut s, plugin, m, move call, .None, .CalendarAsked)
+        .BrowserTabs | .BrowserContent | .BrowserFocus => page_service(mut s, plugin, m, call, mut cmds)
+        .CalendarRequestAccess => send_service(mut s, plugin, m, with_calendar_files(s, move call), .None, .CalendarAsked)
+        .CalendarAccess | .CalendarCalendars | .CalendarEvents | .CalendarAttendees => send_service(mut s, plugin, m, with_calendar_files(s, move call), .None, .Nothing)
+        .MenuBarShow => match show_bar(mut s, plugin, arg(call, 0)) { .Ok(_) => answer_call(mut s, plugin, call.id, .Null), .Err(why) => refuse(mut s, plugin, call.id, why) }
+        .MenuBarHide => { hide_bar(mut s, plugin, text_arg(call, 0)); answer_call(mut s, plugin, call.id, .Null) }
         .MCPTools => s.jobs.push(.Ai(.Tools { plugin: plugin.clone(), id: call.id }))
         .MCPEvents => s.jobs.push(.Ai(.EventTypes { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0) }))
         .MCPCall => s.jobs.push(.Ai(.Call { plugin: plugin.clone(), id: call.id, server: text_arg(call, 0), tool: text_arg(call, 1), args: if call.args.len() > 2 { call.args[2].clone() } else { std.json.ObjectBuilder.finish(std.json.object()) } }))
         .ProcessOpen | .ProcessWrite | .ProcessRead | .ProcessClose => s.jobs.push(.Program(.Call { plugin: plugin.clone(), does: m, call: move call }))
         _ => send_service(mut s, plugin, m, move call, .None, .Nothing)
     }
+}
+
+/// The plugin that keeps what is copied.
+priv const HISTORY: str = "clipboard-history"
+
+/// The call with what the app adds after the `given` arguments a plugin has, whatever else it sent.
+priv fn with_own(move call: bloodtype.plugins.Call, given: u64, move own: std.json.Value) -> bloodtype.plugins.Call {
+    call.args.truncate(given)
+    while call.args.len() < given { call.args.push(.Null) }
+    call.args.push(move own)
+    call
 }
 
 /// `Apps.Frontmost`: the app the launcher opened over.
@@ -236,7 +255,7 @@ priv fn out_of_sight(calls: Vec<bloodtype.plugins.Call>) -> bool {
     for c in calls {
         if method(c.method) is .Some(m) {
             match m {
-                .ToastShow | .ToastHide | .HUDShow | .BannerShow | .BannerHide | .AlertConfirm | .BloodTypeRun | .PasteText | .PasteFiles | .PasteImage | .MenusPress => return false
+                .ToastShow | .ToastHide | .HUDShow | .BannerShow | .BannerHide | .WindowsPickRegion | .AlertConfirm | .BloodTypeRun | .PasteText | .PasteFiles | .PasteImage | .MenusPress => return false
                 _ => {}
             }
         }

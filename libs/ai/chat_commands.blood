@@ -1,0 +1,113 @@
+/// `bloodtype ai …` for branches, projects and memory, with the same events the user interface sends.
+namespace bloodtype.ai
+
+/// Runs `c`, or gives `.App` for one the app has (the chat window, files to look at).
+priv fn more_commands(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: u64, mut effects: Vec<Effect>) -> Handled {
+    let reply = match c {
+        .Edit { turn, text } => if turn > ai.live.chat.turns.len() { missing("no question ${turn}") } else {
+            effects.append_move(step(mut ai, .Edit { turn: turn - 1, text: text.clone(), now_ms }))
+            done("asked in branch ${ai.live.chat.id}")
+        }
+        .Branch { turn } => {
+            let n = turn ?? ai.live.chat.turns.len()
+            if n == 0 || n > ai.live.chat.turns.len() { missing("no answer ${n}") }
+            else if ai.live.chat.turns[n - 1].reply.end is .Open { bloodtype.control.Reply.error(.Busy, BUSY) }
+            else { effects.append_move(step(mut ai, .Branch { turn: n - 1, now_ms })); done("branch ${ai.live.chat.id}") }
+        }
+        .Unqueue { n } => if n > ai.live.later.len() { missing("no waiting question ${n}") } else { effects.append_move(step(mut ai, .Unqueue { i: n - 1 })); done("taken out") }
+        .Rename { chat, title } => if !listed_chat(ai, chat) { missing("no chat ${chat}") } else { effects.append_move(step(mut ai, .Rename { chat: chat.clone(), title: title.clone() })); done("renamed") }
+        .Pin { chat, on } => if !listed_chat(ai, chat) { missing("no chat ${chat}") } else { effects.append_move(step(mut ai, .Pin { chat: chat.clone(), on })); done(if on { "pinned" } else { "unpinned" }) }
+        .Export { chat } => if chat is .Some(id) && id != ai.live.chat.id {
+            effects.push(.Store { task: .Read { ask, chat: id.clone(), markdown: true } })
+            return .Later
+        } else { bloodtype.control.Reply.Answer { text: ai.live.chat.markdown() } }
+        .Projects => bloodtype.control.Reply.Projects { projects: ai.projects.map { p => bloodtype.control.ProjectInfo {
+            id: p.id.clone(), name: p.name.clone(), chats: ai.project_chats(p.id), files: p.files.map { f => f.name.clone() }
+            model: if p.model is .Some(m) { .Some(m.text()) } else { .None }, instructions: p.instructions.clone()
+        } } }
+        .ProjectNew { name } => if ai.project_named(name).is_some() { bloodtype.control.Reply.error(.Invalid, "there is a project ${name}") } else {
+            let id = ai.project_id(now_ms)
+            effects.append_move(step(mut ai, .SaveProject { project: Project { id: id.clone(), name: name.trim().clone() } }))
+            done(id)
+        }
+        .ProjectSet { project, key, value } => set_project(mut ai, project, key, value, mut effects)
+        .ProjectRemove { project, file } => match ai.project_named(project) {
+            .None => no_project(project)
+            .Some(p) => match p.files.find({ f => f.name == file || f.path == file }) {
+                .None => missing("${p.name} has no file ${file}")
+                .Some(f) => { effects.append_move(step(mut ai, .TakeFromProject { id: p.id.clone(), path: f.path.clone() })); done("removed") }
+            }
+        }
+        .ProjectDelete { project } => match ai.project_named(project) {
+            .None => no_project(project)
+            .Some(p) => { effects.append_move(step(mut ai, .DeleteProject { id: p.id.clone() })); done("deleted ${p.name}; its chats stay") }
+        }
+        .ProjectChat { project } => match ai.project_named(project) {
+            .None => no_project(project)
+            .Some(p) => { effects.append_move(step(mut ai, .NewIn { id: .Some(p.id.clone()), now_ms })); done("new chat in ${p.name}") }
+        }
+        .ProjectMove { chat, project } => {
+            let to: Option<Project> = if project is .Some(name) { ai.project_named(name) } else { .None }
+            if !listed_chat(ai, chat) { missing("no chat ${chat}") }
+            else if project is .Some(name) && to is .None { no_project(name) }
+            else { effects.append_move(step(mut ai, .MoveTo { chat: chat.clone(), project: if to is .Some(p) { .Some(p.id.clone()) } else { .None } })); done("moved") }
+        }
+        .Instructions { text: .None } => bloodtype.control.Reply.Answer { text: ai.personal.instructions.clone() }
+        .Instructions { text: .Some(text) } => { effects.append_move(step(mut ai, .SetInstructions { text: text.clone() })); done(if text.trim().is_empty() { "cleared" } else { "saved" }) }
+        .Memory => bloodtype.control.Reply.Memory { on: ai.personal.memory, facts: ai.facts.clone(), proposed: ai.proposals.map { p => p.fact.clone() } }
+        .MemorySwitch { on } => if on == ai.personal.memory { bloodtype.control.Reply.unchanged(if on { "memory is on already" } else { "memory is off already" }) } else {
+            effects.append_move(step(mut ai, .SetMemory { on }))
+            done(if on { "memory is on: the facts go to the model you chose, with every question" } else { "memory is off; the facts stay in memory.md" })
+        }
+        .MemoryAdd { fact } => {
+            let line = fact_line(fact)
+            if line.is_empty() { bloodtype.control.Reply.error(.Invalid, "no fact given") } else if ai.facts.contains(line) { bloodtype.control.Reply.unchanged("it's there already") }
+            else { effects.append_move(step(mut ai, .Facts { change: .Add { fact: line } })); done("remembered") }
+        }
+        .MemoryEdit { n, fact } => {
+            let line = fact_line(fact)
+            if n > ai.facts.len() { missing("no fact ${n}") } else if line.is_empty() { bloodtype.control.Reply.error(.Invalid, "no fact given") }
+            else { effects.append_move(step(mut ai, .Facts { change: .Reword { was: ai.facts[n - 1].clone(), now: line } })); done("changed") }
+        }
+        .MemoryDelete { n: .None } => { effects.append_move(step(mut ai, .Facts { change: .Clear })); done("forgot everything") }
+        .MemoryDelete { n: .Some(n) } => if n == 0 || n > ai.facts.len() { missing("no fact ${n}") } else {
+            effects.append_move(step(mut ai, .Facts { change: .Forget { fact: ai.facts[n - 1].clone() } }))
+            done("forgotten")
+        }
+        .MemoryPropose { fact } => if !ai.personal.memory { bloodtype.control.Reply.error(.Invalid, "memory is off, so nothing is remembered; the user can switch it on in Blood Type's settings") } else if ai.facts.contains(fact_line(fact)) { bloodtype.control.Reply.unchanged("it's remembered already") } else {
+            effects.append_move(step(mut ai, .Propose { fact: fact.clone() }))
+            done("shown to the user, who decides whether to keep it")
+        }
+        .MemoryDecide { n, keep } => if n > ai.proposals.len() { missing("no proposal ${n}") } else {
+            effects.append_move(step(mut ai, .Judge { id: ai.proposals[n - 1].id, keep }))
+            done(if keep { "remembered" } else { "dropped" })
+        }
+        _ => { return .App }
+    }
+    .Reply { reply }
+}
+
+priv fn done(text: str) -> bloodtype.control.Reply { bloodtype.control.Reply.done(text) }
+priv fn missing(why: str) -> bloodtype.control.Reply { bloodtype.control.Reply.error(.NotFound, why) }
+priv fn no_project(name: str) -> bloodtype.control.Reply { missing("no project ${name}") }
+
+priv fn listed_chat(ai: Ai, id: str) -> bool { ai.chats.any { e => e.id == id } }
+
+priv fn set_project(mut ai: Ai, project: str, key: str, value: str, mut effects: Vec<Effect>) -> bloodtype.control.Reply {
+    let .Some(p) = ai.project_named(project) else { return no_project(project) }
+    match key {
+        "name" => if value.trim().is_empty() { return bloodtype.control.Reply.error(.Invalid, "a project needs a name") } else { p.name = value.trim().clone() }
+        "instructions" => p.instructions = value.trim().clone()
+        "model" => {
+            let want = value.trim().clone()
+            if want.is_empty() || want == "default" { p.model = .None } else {
+                let found: Option<ModelRef> = if ai.models is .Loaded { catalog } { catalog.named(want) } else { ModelRef.parse(want) }
+                if found is .None { return bloodtype.control.Reply.error(.NotFound, "OpenCode offers no model `${want}` (bloodtype ai models lists them)") }
+                p.model = found
+            }
+        }
+        _ => return bloodtype.control.Reply.error(.Invalid, "a project has a name, instructions and a model, not `${key}`")
+    }
+    effects.append_move(step(mut ai, .SaveProject { project: p }))
+    done("changed ${key}")
+}

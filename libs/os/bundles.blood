@@ -71,22 +71,28 @@ priv fn walk(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
 priv fn read_bundle(path: str) -> App needs { std.sys.Fs } {
     let file = std.path.file_name(path) ?? path.clone()
     let name = if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file.clone() }
-    let info = plist_strings(std.sys.Fs.read("${path}/Contents/Info.plist") ?? [])
+    let info = plist(std.sys.Fs.read("${path}/Contents/Info.plist") ?? [])
     let alternates: Vec<str> = []
-    for key in ["CFBundleDisplayName", "CFBundleName"] {
-        if info.get_view_str(key) is .Some(other) {
-            if !other.is_empty() && other != name && !alternates.any({ a => a == other }) { alternates.push(other.to_owned()) }
-        }
-    }
+    // Calendar is still found as "iCal", and System Settings as "Preferences".
+    let others: Vec<str> = [plist_text(info, "CFBundleDisplayName") ?? "", plist_text(info, "CFBundleName") ?? ""]
+    if info.get_view("CFBundleAlternateNames") is .Some(list) { for other in plist_texts(list) { others.push(other.clone()) } }
+    for other in others { if !other.is_empty() && other != name && !alternates.any({ a => a == other }) { alternates.push(other.clone()) } }
     App {
         path: path.clone()
         name
         alternate_names: move alternates
-        id: info_text(info, "CFBundleIdentifier")
-        version: info_text(info, "CFBundleShortVersionString")
+        keywords: comma_list(plist_text(info, "MDItemKeywords") ?? "")
+        id: plist_text(info, "CFBundleIdentifier")
+        version: plist_text(info, "CFBundleShortVersionString")
     }
 }
 
-priv fn info_text(info: Map<str, str>, key: str) -> Option<str> {
-    match info.get_view_str(key) { .Some(v) => .Some(v.to_owned()), .None => .None }
+fn plist_text(v: std.json.Value, key: str) -> Option<str> { match v.get_view(key) { .Some(x) => x.as_str(), .None => .None } }
+
+fn plist_texts(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(t) { out.push(t) } } }
+    out
 }
+
+fn comma_list(text: str) -> Vec<str> { [part.trim().clone() for part in text.split(",") if !part.trim().is_empty()] }

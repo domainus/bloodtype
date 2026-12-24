@@ -1,7 +1,7 @@
 // Snippets to and from files: Raycast's JSON (manual.raycast.com/snippets), Espanso's match files
 // and plain text files. Pure: text in, snippets out.
 
-/** @typedef {{ name: string, text: string, keyword: string, tags: string[] }} Given */
+/** @typedef {{ name: string, text: string, keyword: string, tags: string[], formatted?: boolean }} Given `formatted` is Blood Type's own: the text is Markdown. */
 /** @typedef {{ found: Given[], left: number }} Reading `left` counts what can't be a snippet here. */
 
 /** Tags as typed: separated by commas, each once. @param {unknown} text @returns {string[]} */
@@ -34,12 +34,12 @@ function fromJson(json) {
     try { all = JSON.parse(json); } catch { throw new Error("it isn't valid JSON"); }
     if (!Array.isArray(all)) throw new Error("it isn't a list of snippets");
     const good = all.filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text.trim());
-    return { found: good.map((x) => given(x.name, x.text, x.keyword, x.tags)), left: all.length - good.length };
+    return { found: good.map((x) => ({ ...given(x.name, x.text, x.keyword, x.tags), ...(x.formatted === true ? { formatted: true } : {}) })), left: all.length - good.length };
 }
 
 /** @param {Given[]} all */
 function toJson(all) {
-    return `${JSON.stringify(all.map((s) => ({ name: s.name, text: s.text, ...(s.keyword ? { keyword: s.keyword } : {}), ...(s.tags.length ? { tags: s.tags } : {}) })), null, 2)}\n`;
+    return `${JSON.stringify(all.map((s) => ({ name: s.name, text: s.text, ...(s.keyword ? { keyword: s.keyword } : {}), ...(s.tags.length ? { tags: s.tags } : {}), ...(s.formatted ? { formatted: true } : {}) })), null, 2)}\n`;
 }
 
 /** A one-line YAML value, or undefined for one this doesn't read. @param {string} raw @returns {string | undefined} */

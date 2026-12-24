@@ -15,9 +15,9 @@ const $bloodtype = (function () {
   let storeChanged = false;
 
   // ---- contributions, with their functions
-  let commands, groups, views, fallbacks, calcs, tasks, triggers, prefs, widgets;
+  let commands, groups, views, fallbacks, appActions, calcs, tasks, triggers, prefs, widgets, tools;
   function clear() {
-    commands = []; groups = []; views = []; fallbacks = []; calcs = []; tasks = []; triggers = []; prefs = []; widgets = [];
+    commands = []; groups = []; views = []; fallbacks = []; appActions = []; calcs = []; tasks = []; triggers = []; prefs = []; widgets = []; tools = [];
   }
   clear();
 
@@ -207,6 +207,9 @@ const $bloodtype = (function () {
       }
       views.push({ info: { id: id, title: title, hooks: hooks }, spec: spec });
     },
+    AddAppAction(spec) {
+      appActions = put(appActions, { info: { id: need(spec, "AddAppAction", "id"), title: need(spec, "AddAppAction", "title"), icon: icon(spec), command: need(spec, "AddAppAction", "command") } });
+    },
     AddFallback(spec) {
       fallbacks = put(fallbacks, { info: { id: need(spec, "AddFallback", "id"), title: need(spec, "AddFallback", "title"), icon: icon(spec) }, run: needFn(spec, "AddFallback", "run") });
     },
@@ -256,10 +259,20 @@ const $bloodtype = (function () {
       };
       widgets = put(widgets, { info: info, spec: spec });
     },
+    AddTool(spec) {
+      needFn(spec, "AddTool", "run");
+      const input = spec.input == null ? null : plain(spec.input);
+      if (input !== null && (typeof input !== "object" || Array.isArray(input))) throw new Error("AddTool: `input` must be a JSON Schema object");
+      const info = {
+        id: need(spec, "AddTool", "id"), title: need(spec, "AddTool", "title"), description: need(spec, "AddTool", "description"), input: input,
+        instructions: text(spec, "instructions"), asks: typeof spec.confirm === "function",
+      };
+      tools = put(tools, { info: info, spec: spec });
+    },
   };
 
   // ---- a background task's `on`
-  const NAMED = ["start", "clipboard", "calendar", "wake", "sleep", "lock", "unlock", "power", "network"];
+  const NAMED = ["start", "clipboard", "calendar", "wake", "sleep", "lock", "unlock", "power", "network", "preferences"];
   const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
   function seconds(t) {
     const m = /^\s*([0-9.]+)\s*([a-zA-Z]*)\s*$/.exec(t);
@@ -349,6 +362,12 @@ const $bloodtype = (function () {
       declares("mcp.events", "when " + t.mcp + " reports " + t.event);
       return { kind: "mcp", server: t.mcp, event: t.event, args: Object.keys(args).length === 0 ? null : sorted(plain(args)) };
     }
+    if ("typed" in t) {
+      const words = Array.isArray(t.typed) ? t.typed : [t.typed];
+      if (words.length === 0 || !words.every(function (w) { return typeof w === "string" && /[^\s*?]/.test(w) && !/\s/.test(w); })) throw new Error("`typed` must be a word or a list of them, such as \"weather\" or \"$?*\"");
+      declares("search.typed", "when you type " + words.join(" or "));
+      return { kind: "typed", words: words };
+    }
     if ("interval" in t) throw new Error("`interval` is gone: use `on: { every: \"10m\" }`");
     throw new Error("unknown trigger { " + Object.keys(t).join(", ") + " }");
   }
@@ -412,12 +431,14 @@ const $bloodtype = (function () {
   };
   function resolve(from, name) {
     if (name === "@bloodtype/plugin") return name;
+    // The built-in plugins' common modules, there only for a plugin that came with Blood Type.
+    if (name.startsWith("../shared/") && !from.includes("/")) return resolve("../shared/x", "./" + name.slice(10));
     let parts;
     if (name.startsWith("@self/")) parts = [];
     else if (name.startsWith("./") || name.startsWith("../")) parts = from.split("/").slice(0, -1);
     else throw new Error("can't require `" + name + "`: use `@bloodtype/plugin`, `@self/<path>` or `./<path>`");
     for (const p of name.replace(/^@self\//, "").split("/")) {
-      if (p === "..") { if (parts.length === 0) throw new Error("`" + name + "` leaves the plugin's folder"); parts.pop(); }
+      if (p === "..") { if (parts.length === 0 || parts[0] === "..") throw new Error("`" + name + "` leaves the plugin's folder"); parts.pop(); }
       else if (p !== "." && p !== "") parts.push(p);
     }
     const path = parts.join("/");
@@ -444,8 +465,9 @@ const $bloodtype = (function () {
       case "task": return by(tasks);
       case "trigger": { const t = triggers.find(function (x) { return x.info.keyword === target.id; }); return t && t.run; }
       case "widget":
+      case "tool":
       case "view": {
-        const v = (target.kind === "view" ? views : widgets).find(function (x) { return x.info.id === target.id; });
+        const v = ({ view: views, widget: widgets, tool: tools })[target.kind].find(function (x) { return x.info.id === target.id; });
         const f = v && v.spec[target.hook];
         return typeof f === "function" ? f : null;
       }
@@ -506,7 +528,7 @@ const $bloodtype = (function () {
     },
     take() {
       const out = {
-        contributions: changed ? { commands: infos(commands), groups: infos(groups), views: infos(views), fallbacks: infos(fallbacks), calcs: infos(calcs), tasks: infos(tasks), triggers: infos(triggers), prefs: infos(prefs), widgets: infos(widgets) } : null,
+        contributions: changed ? { commands: infos(commands), groups: infos(groups), views: infos(views), fallbacks: infos(fallbacks), app_actions: infos(appActions), calcs: infos(calcs), tasks: infos(tasks), triggers: infos(triggers), prefs: infos(prefs), widgets: infos(widgets), tools: infos(tools) } : null,
         results: results, calls: calls, logs: logs, store: storeChanged ? world.store : null,
         wake_in: timers.length === 0 ? null : Math.max(0, Math.min.apply(null, timers.map(function (t) { return t.at; })) - Date.now()),
       };

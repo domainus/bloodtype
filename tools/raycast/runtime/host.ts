@@ -10,9 +10,12 @@ export interface CommandConfig {
   name: string; title: string; subtitle?: string; mode: "view" | "no-view" | "menu-bar"; keywords: string[]; icon?: any;
   arguments: any[]; preferences: Pref[]; interval?: string;
 }
+/** An AI tool. `asks`: it may have a `confirmation`. */
+export interface ToolConfig { name: string; title: string; description: string; input?: any; instructions?: string; asks: boolean; preferences: Pref[] }
+export interface WidgetConfig { name: string; title: string; description: string; icon?: any; interval?: string; preferences: Pref[] }
 export interface Config {
   id: string; name: string; title: string; owner: string; version: string;
-  preferences: Pref[]; commands: CommandConfig[]; assets: string[];
+  preferences: Pref[]; commands: CommandConfig[]; tools?: ToolConfig[]; widgets?: WidgetConfig[]; assets: string[];
   /** The services it signs in to (src/signin.ts). */
   signIns?: SignIn[];
 }
@@ -95,8 +98,11 @@ export let launchType = "userInitiated";
 /** The launcher was closed by the code running now: a toast wouldn't be seen. */
 export let closed = false;
 
+/** `name` is a command's, or `tools/<name>` or `widgets/<name>`. */
 export function enter(name: string, type?: string): void {
-  command = config.commands.find((c) => c.name === name) || command;
+  const [folder, short] = name.split("/");
+  const other = short === undefined ? undefined : ((folder === "tools" ? config.tools : config.widgets) || []).find((c) => c.name === short);
+  command = config.commands.find((c) => c.name === name) || (other ? { arguments: [], keywords: [], mode: "no-view", ...other } : command);
   launchType = type || "userInitiated";
   closed = false;
 }

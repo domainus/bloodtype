@@ -1,0 +1,56 @@
+/// The tray's questions, answered from data as Plasma asks them.
+namespace bloodtype.os
+
+priv fn a_tray() -> Tray {
+    let item = StatusItem { title: "Standup in 5 min", tooltip: "09:00", rows: [
+        StatusRow { kind: .Header, title: "Today" }, StatusRow { kind: .Pick, title: "snake_case" }, StatusRow { kind: .Separator }
+    ] }
+    Tray { number: 7, serial: 3, item, icon: .Some(Picture { w: 1, h: 1, pixels: [1, 2, 3, 4] }), bus: Bus { fd: -1 } }
+}
+priv fn tray_ask(path: str, iface: str, member: str, args: [BusValue]) -> (Option<Vec<BusValue>>, Option<StatusPick>) {
+    tray_answer(a_tray(), BusMessage { kind: 1, path: path.clone(), iface: iface.clone(), member: member.clone(), args: args.to_vec() })
+}
+priv fn tray_says(name: str) -> str {
+    let (all, _) = tray_ask("/StatusNotifierItem", "org.freedesktop.DBus.Properties", "Get", [bus_text("org.kde.StatusNotifierItem"), bus_text(name)])
+    "${all}"
+}
+
+test "a tray item says what it shows" {
+    assert(tray_says("Title").contains("Standup in 5 min") && tray_says("Menu").contains("/MenuBar") && tray_says("ItemIsMenu").contains("n: 1"))
+    // Alpha comes first.
+    assert(tray_says("IconPixmap").contains("${BusValue.List { of: "y", items: [BusValue.Num { sig: 'y', n: n } for n in [4u64, 1, 2, 3]] }}"))
+    assert(tray_says("Nothing") == "Option.None")
+    let (none, _) = tray_ask("/StatusNotifierItem", "org.kde.StatusNotifierItem", "Nonsense", [])
+    assert(none is .None)
+}
+
+test "its menu is laid out, and a click names the row and the showing" {
+    let (said, _) = tray_ask("/MenuBar", "com.canonical.dbusmenu", "GetLayout", [bus_i32(0), bus_i32(0xFFFFFFFF), .List { of: "s", items: [] }])
+    let layout = "${said}"
+    assert(layout.contains("Today") && layout.contains("snake__case") && layout.contains("separator"))
+    let row = status_tag(3, 1)
+    let (_, pick) = tray_ask("/MenuBar", "com.canonical.dbusmenu", "Event", [bus_i32(row.to_u32()), bus_text("clicked"), bus_i32(0), bus_u32(0)])
+    assert(pick == .Some(StatusPick { serial: 3, row: 1 }))
+    let (_, hovered) = tray_ask("/MenuBar", "com.canonical.dbusmenu", "Event", [bus_i32(row.to_u32()), bus_text("hovered"), bus_i32(0), bus_u32(0)])
+    assert(hovered is .None)
+}
+
+/// The body starts on a multiple of 8 after the header's fields, whose length is at 12.
+priv fn reread(bytes: [u8]) -> BusMessage fails { Refused } { bus_message(bytes, 16 + (bytes[12].to_u64() + 7) / 8 * 8)? }
+
+test "a reply goes back to who asked, and can be read again" {
+    let asked = BusMessage { kind: 1, serial: 9, sender: ":1.5", member: "Get", args: [] }
+    let read = reread(bus_reply_bytes(4, asked, .Some([bus_text("hello"), bus_u32(5)])))?
+    assert(read.kind == 2 && read.reply_to == 9 && read.args.len() == 2 && read.args[0].text() == "hello" && read.args[1].number() == 5)
+    let refused = reread(bus_reply_bytes(5, asked, .None))?
+    assert(refused.kind == 3 && refused.reply_to == 9)
+}
+
+test "a draft says why it can't be saved" {
+    let good = CalendarDraft { title: .Some("Lunch"), calendar: .Some("c"), start: .Some(1), end: .Some(2) }
+    assert(good.problem() is .None && CalendarDraft { id: .Some("e"), title: .Some("Lunch") }.problem() is .None)
+    assert(CalendarDraft { title: .Some("Lunch") }.problem().is_some())
+    assert(CalendarDraft { id: .Some("e"), start: .Some(1) }.problem().is_some())
+    assert(CalendarDraft { id: .Some("e"), start: .Some(2), end: .Some(1) }.problem().is_some())
+    assert(CalendarDraft { id: .Some("e"), reminder: .Some(.Some(-5.0)) }.problem().is_some())
+}

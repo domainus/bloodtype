@@ -4,4 +4,4 @@ name = "Stocks"
 version = "0.1.0"
 contract = "0.4"
 description = "Share prices with a small chart, from Twelve Data with your own free key."
-permissions = ["net:api.twelvedata.com", "clipboard.write"]
+permissions = ["net:api.twelvedata.com", "clipboard.write", "search.typed"]

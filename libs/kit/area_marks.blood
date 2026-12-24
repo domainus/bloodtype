@@ -1,0 +1,408 @@
+/// How a note's Markdown looks while it is edited: every sign stays in the text, quieter than what
+/// it marks. A line at a time, so that a key in a long note reads one line again. It covers what the
+/// format menu writes and what people type (CommonMark's headings, quotes, lists, fences, emphasis,
+/// code and links, GFM's tasks and strikethrough), not all of CommonMark: `doc.blood` draws that.
+namespace bloodtype.kit
+
+/// What a stretch of a line is coloured by.
+@derive(Copy, Eq, Show)
+pub enum DabInk { Text, Soft, Sign, Marker, Link }
+
+/// A stretch of a line in one style, `from..to` in the line's bytes.
+@derive(Copy, Eq, Show)
+pub struct Dab {
+    pub from: u64
+    pub to: u64
+    pub strong: bool = false
+    pub slanted: bool = false
+    pub struck: bool = false
+    pub code: bool = false
+    pub ink: DabInk = .Text
+}
+
+@derive(Copy, Eq, Show)
+pub enum LineKind {
+    Plain
+    Heading { level: u64 }
+    /// A line that opens or closes a code block.
+    Fence
+    Code
+    Rule
+}
+
+/// The code block a line is in: its fence's character, and how many of them. None when `count` is 0.
+@derive(Copy, Eq, Show)
+pub struct Fenced { pub mark: u8 = 0, pub count: u64 = 0 }
+
+pub fn Fenced.open(f: Fenced) -> bool { f.count > 0 }
+
+/// What leads a line before its words.
+@derive(Copy, Eq, Show)
+pub enum LineLead {
+    None
+    Heading { level: u64 }
+    /// `sign` is `-`, `*` or `+`.
+    Bullet { sign: u8 }
+    /// `sign` is `.` or `)`.
+    Number { n: u64, sign: u8 }
+    /// `box` is where its `[` is.
+    Task { sign: u8, box: u64, done: bool }
+}
+
+/// A line's start: `quotes` ends its quote signs, `indent` the spaces after them, and `body` the
+/// lead, where the words begin.
+@derive(Copy, Eq, Show)
+pub struct Leading { pub quotes: u64, pub indent: u64, pub body: u64, pub lead: LineLead }
+
+/// A link in a line: what shows of it, and its address.
+@derive(Copy, Eq, Show)
+pub struct Linked { pub from: u64, pub to: u64, pub url_from: u64, pub url_to: u64 }
+
+/// A line, read.
+pub struct LineLook {
+    pub kind: LineKind = .Plain
+    pub leading: Leading = Leading { quotes: 0, indent: 0, body: 0, lead: .None }
+    /// All of the line, in order.
+    pub dabs: Vec<Dab> = []
+    pub links: Vec<Linked> = []
+    /// The code block the next line is in.
+    pub after: Fenced = Fenced {}
+}
+
+/// A longer line is shown plain: nobody typed it, and each key would read all of it.
+priv const MOST_STYLED: u64 = 8_000
+/// How deep emphasis nests.
+priv const DEEPEST: u64 = 6
+
+priv fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' }
+
+priv fn run_end(line: str, at: u64, to: u64) -> u64 {
+    let k = at
+    while k < to && line.byte(k) == line.byte(at) { k += 1 }
+    k
+}
+
+/// What leads `line`.
+pub fn read_leading(line: str) -> Leading {
+    let n = line.len()
+    let quotes: u64 = 0
+    let k: u64 = 0
+    loop {
+        let s = k
+        while s < n && is_blank(line.byte(s)) { s += 1 }
+        if s < n && line.byte(s) == '>' { k = s + 1; if k < n && line.byte(k) == ' ' { k += 1 }; quotes = k } else { break }
+    }
+    let indent = quotes
+    while indent < n && is_blank(line.byte(indent)) { indent += 1 }
+    let none = Leading { quotes, indent, body: indent, lead: .None }
+    if indent == n { return none }
+    let b = line.byte(indent)
+    let ends = run_end(line, indent, n)
+    if b == '#' && ends - indent <= 6 && (ends == n || line.byte(ends) == ' ') { return Leading { body: std.num.min(ends + 1, n), lead: .Heading(ends - indent), ..none } }
+    if b == '-' || b == '*' || b == '+' {
+        if indent + 1 >= n || line.byte(indent + 1) != ' ' { return none }
+        return boxed_lead(line, none, b, indent + 2, .Bullet(b))
+    }
+    let d = indent
+    let value: u64 = 0
+    while d < n && d - indent < 9 && line.byte(d) >= '0' && line.byte(d) <= '9' { value = value * 10 + (line.byte(d) - '0').to_u64(); d += 1 }
+    if d > indent && d + 1 < n && (line.byte(d) == '.' || line.byte(d) == ')') && line.byte(d + 1) == ' ' { return boxed_lead(line, none, line.byte(d), d + 2, .Number { n: value, sign: line.byte(d) }) }
+    none
+}
+
+/// A list's lead up to `at`, or a task's if a box follows.
+priv fn boxed_lead(line: str, none: Leading, sign: u8, at: u64, plain: LineLead) -> Leading {
+    if plain is .Bullet(_) && at + 3 <= line.len() && line.byte(at) == '[' && line.byte(at + 2) == ']' && (at + 3 == line.len() || line.byte(at + 3) == ' ') {
+        let c = line.byte(at + 1)
+        if c == ' ' || c == 'x' || c == 'X' { return Leading { body: std.num.min(at + 4, line.len()), lead: .Task { sign, box: at, done: c != ' ' }, ..none } }
+    }
+    Leading { body: at, lead: plain, ..none }
+}
+
+/// Whether `line` is three or more `-`, `*` or `_` and nothing else.
+priv fn is_rule(line: str) -> bool {
+    let sign: u8 = 0
+    let n: u64 = 0
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if is_blank(b) { continue }
+        if (b != '-' && b != '*' && b != '_') || (n > 0 && b != sign) { return false }
+        sign = b
+        n += 1
+    }
+    n >= 3
+}
+
+/// The fence `line` opens, or closes when in `now`.
+priv fn fence_of(line: str, now: Fenced) -> Option<Fenced> {
+    let at: u64 = 0
+    while at < line.len() && is_blank(line.byte(at)) { at += 1 }
+    if at == line.len() || (line.byte(at) != '`' && line.byte(at) != '~') { return .None }
+    let end = run_end(line, at, line.len())
+    let it = Fenced { mark: line.byte(at), count: end - at }
+    if it.count < 3 { return .None }
+    let rest: view str = line[end..line.len()]
+    if now.open() { return if it.mark == now.mark && it.count >= now.count && rest.trim_view().is_empty() { .Some(it) } else { .None } }
+    if it.mark == '`' && rest.contains("`") { .None } else { .Some(it) }
+}
+
+/// The code block the line after `line` is in.
+pub fn Fenced.past(f: Fenced, line: str) -> Fenced {
+    match fence_of(line, f) { .Some(it) => if f.open() { Fenced {} } else { it }, .None => f }
+}
+
+/// Reads `line`, which starts inside `now`.
+pub fn read_md_line(line: str, now: Fenced) -> LineLook {
+    let n = line.len()
+    let after = now.past(line)
+    let all = Dab { from: 0, to: n }
+    if after != now { return LineLook { kind: .Fence, dabs: [Dab { code: true, ink: .Sign, ..all }], after } }
+    if now.open() { return LineLook { kind: .Code, dabs: [Dab { code: true, ..all }], after } }
+    if is_rule(line) { return LineLook { kind: .Rule, dabs: [Dab { ink: .Sign, ..all }], after } }
+    let leading = read_leading(line)
+    let out = LineLook { leading, after }
+    let base = Dab { from: 0, to: 0 }
+    if leading.quotes > 0 { base.ink = .Soft }
+    out.put(Dab { from: 0, to: leading.indent, ink: .Sign, ..base })
+    match leading.lead {
+        .None => {}
+        .Heading(level) => { out.kind = .Heading(level); base.strong = true; out.put(Dab { from: leading.indent, to: leading.body, ink: .Sign, ..base }) }
+        .Bullet(_) | .Number { .. } => out.put(Dab { from: leading.indent, to: leading.body, ink: .Marker, ..base })
+        .Task { box, done, .. } => {
+            out.put(Dab { from: leading.indent, to: box, ink: .Sign, ..base })
+            out.put(Dab { from: box, to: leading.body, ink: .Marker, ..base })
+            if done { base.ink = .Soft }
+        }
+    }
+    if n > MOST_STYLED { out.put(Dab { from: leading.body, to: n, ..base }) } else { let seek = Seek {}; inline(mut out, mut seek, line, leading.body, n, base, 0) }
+    out
+}
+
+/// Adds `d`, joined to the last if it looks the same.
+priv fn LineLook.put(mut l: LineLook, d: Dab) {
+    if d.from >= d.to { return }
+    let last = l.dabs.len()
+    if last > 0 {
+        let was = l.dabs[last - 1]
+        if (Dab { from: d.from, to: d.to, ..was }) == d { l.dabs[last - 1] = Dab { to: d.to, ..was }; return }
+    }
+    l.dabs.push(d)
+}
+
+/// Where looking for the end of an emphasis found none: past there it needn't be looked for again,
+/// which keeps a line of loose signs from being read once for each. By sign and length.
+priv struct Seek { none: [u64; 9] = [std.u64.MAX; 9] }
+
+priv fn seek_ix(sign: u8, n: u64) -> u64 { (if sign == '*' { 0u64 } else if sign == '_' { 3u64 } else { 6u64 }) + n - 1 }
+
+/// Reads `line[from..to]`, inside a style `base`.
+priv fn inline(mut out: LineLook, mut seek: Seek, line: str, from: u64, to: u64, base: Dab, depth: u64) {
+    let at = from
+    let plain = from
+    while at < to {
+        let b = line.byte(at)
+        if b == '\\' && at + 1 < to && is_sign(line.byte(at + 1)) {
+            out.put(Dab { from: plain, to: at, ..base })
+            out.put(Dab { from: at, to: at + 1, ink: .Sign, ..base })
+            plain = at + 1
+            at += 2
+            continue
+        }
+        if b == '`' {
+            let end = run_end(line, at, to)
+            let close = code_close(line, end, to, end - at)
+            if close is .Some(c) {
+                out.put(Dab { from: plain, to: at, ..base })
+                out.put(Dab { from: at, to: end, code: true, ink: .Sign, ..base })
+                out.put(Dab { from: end, to: c, code: true, ..base })
+                out.put(Dab { from: c, to: c + end - at, code: true, ink: .Sign, ..base })
+                at = c + end - at
+                plain = at
+            } else { at = end }
+            continue
+        }
+        if b == '[' && depth < DEEPEST {
+            if link_at(line, at, to) is .Some(l) {
+                out.put(Dab { from: plain, to: at, ..base })
+                out.put(Dab { from: at, to: at + 1, ink: .Sign, ..base })
+                inline(mut out, mut Seek {}, line, l.from, l.to, Dab { ink: .Link, ..base }, depth + 1)
+                out.put(Dab { from: l.to, to: l.url_to + 1, ink: .Sign, ..base })
+                out.links.push(l)
+                at = l.url_to + 1
+                plain = at
+                continue
+            }
+        }
+        if (b == 'h' || b == 'H') && (at == from || !is_word(line.byte(at - 1))) {
+            let end = address_end(line, at, to)
+            if end > at {
+                out.put(Dab { from: plain, to: at, ..base })
+                out.put(Dab { from: at, to: end, ink: .Link, ..base })
+                out.links.push(Linked { from: at, to: end, url_from: at, url_to: end })
+                at = end
+                plain = end
+                continue
+            }
+        }
+        if (b == '*' || b == '_' || b == '~') && depth < DEEPEST {
+            let end = run_end(line, at, to)
+            let n = std.num.min(end - at, 3)
+            // A sign before a space, or `_` inside a word, starts nothing.
+            let opens = end < to && !is_blank(line.byte(end)) && !(b == '_' && at > from && is_word(line.byte(at - 1))) && end - at <= 3 && (b != '~' || end - at == 2)
+            let found: Option<u64> = .None
+            while opens && n > 0 {
+                found = emphasis_close(line, end, to, b, n, mut seek)
+                if !(found is .None) || b == '~' { break }
+                n -= 1
+            }
+            if found is .Some(c) {
+                let start = end - n
+                out.put(Dab { from: plain, to: start, ..base })
+                let inner = if b == '~' { Dab { struck: true, ..base } } else { Dab { strong: base.strong || n >= 2, slanted: base.slanted || n != 2, ..base } }
+                out.put(Dab { from: start, to: end, ink: .Sign, ..inner })
+                inline(mut out, mut Seek {}, line, end, c, inner, depth + 1)
+                out.put(Dab { from: c, to: c + n, ink: .Sign, ..inner })
+                at = c + n
+                plain = at
+            } else { at = end }
+            continue
+        }
+        at += 1
+    }
+    out.put(Dab { from: plain, to, ..base })
+}
+
+priv fn is_sign(b: u8) -> bool { (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~') }
+
+fn is_word(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 0x80 }
+
+/// The run of `count` backticks that ends the code starting at `at`.
+priv fn code_close(line: str, at: u64, to: u64, count: u64) -> Option<u64> {
+    let k = at
+    while k < to {
+        if line.byte(k) != '`' { k += 1; continue }
+        let end = run_end(line, k, to)
+        if end - k == count { return .Some(k) }
+        k = end
+    }
+    .None
+}
+
+/// Where the `n` signs that end an emphasis begin.
+priv fn emphasis_close(line: str, at: u64, to: u64, sign: u8, n: u64, mut seek: Seek) -> Option<u64> {
+    let ix = seek_ix(sign, n)
+    if at >= seek.none[ix] { return .None }
+    let k = at
+    while k < to {
+        let b = line.byte(k)
+        if b == '\\' { k += 2; continue }
+        if b == '`' {
+            let end = run_end(line, k, to)
+            k = if code_close(line, end, to, end - k) is .Some(c) { c + end - k } else { end }
+            continue
+        }
+        if b != sign { k += 1; continue }
+        let end = run_end(line, k, to)
+        let count = end - k
+        let fits = if n == 1 { count == 1 || count == 3 } else if sign == '~' { count == 2 } else { count >= n }
+        if fits && k > at && !is_blank(line.byte(k - 1)) && !(sign == '_' && end < to && is_word(line.byte(end))) { return .Some(end - n) }
+        k = end
+    }
+    seek.none[ix] = at
+    .None
+}
+
+/// The link `[words](address)` at `at`.
+priv fn link_at(line: str, at: u64, to: u64) -> Option<Linked> {
+    let depth: u64 = 0
+    let k = at
+    while k < to {
+        let b = line.byte(k)
+        if b == '\\' { k += 2; continue }
+        if b == '[' { depth += 1 }
+        if b == ']' { depth -= 1; if depth == 0 { break } }
+        k += 1
+    }
+    if k + 1 >= to || line.byte(k + 1) != '(' { return .None }
+    let open: u64 = 0
+    let end = k + 1
+    while end < to {
+        let b = line.byte(end)
+        if is_blank(b) { return .None }
+        if b == '(' { open += 1 }
+        if b == ')' { open -= 1; if open == 0 { return .Some(Linked { from: at + 1, to: k, url_from: k + 2, url_to: end }) } }
+        end += 1
+    }
+    .None
+}
+
+/// The end of the bare web address at `at`, or `at`. What ends a sentence isn't part of it.
+priv fn address_end(line: str, at: u64, to: u64) -> u64 {
+    let rest: view str = line[at..to]
+    let skip: u64 = if rest.starts_with("https://") { 8 } else if rest.starts_with("http://") { 7 } else { return at }
+    let end = at + skip
+    while end < to && !is_blank(line.byte(end)) && line.byte(end) != '<' && line.byte(end) != '>' && line.byte(end) != '`' { end += 1 }
+    while end > at + skip {
+        let b = line.byte(end - 1)
+        if b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?' || b == '\'' || b == '"' || b == '*' || b == '_' || b == '~' || (b == ')' && !line[at..end].contains("(")) { end -= 1 } else { break }
+    }
+    if end > at + skip { end } else { at }
+}
+
+/// Each dab as its text, with a letter for what it is.
+priv fn told(line: str, now: Fenced = Fenced {}) -> str {
+    let parts: Vec<str> = []
+    for d in read_md_line(line, now).dabs {
+        let how = ""
+        if d.strong { how.push("b") }
+        if d.slanted { how.push("i") }
+        if d.struck { how.push("s") }
+        if d.code { how.push("c") }
+        how.push(match d.ink { .Text => "", .Soft => "~", .Sign => "'", .Marker => "-", .Link => "@" })
+        parts.push("${how}:${line[d.from..d.to]}")
+    }
+    std.text.join(parts, "|")
+}
+
+test "signs stay, quiet, around what they mark" {
+    assert(told("a **b** c") == ":a |b':**|b:b|b':**|: c")
+    assert(told("*a **b***") == "i':*|i:a |bi':**|bi:b|bi':**|i':*")
+    assert(told("***x***") == "bi':***|bi:x|bi':***")
+    assert(told("~~no~~ `a*b*`") == "s':~~|s:no|s':~~|: |c':`|c:a*b*|c':`")
+    assert(told("[a *b*](http://x.y/(z)) .") == "':[|@:a |i':*|i@:b|i':*|':](http://x.y/(z))|: .")
+    assert(told("see https://x.y/a_b_c.") == ":see |@:https://x.y/a_b_c|:.")
+}
+
+test "loose signs are only text" {
+    for t in ["2 * 3 * 4", "snake_case_name", "a ** b", "**open", "`open", "[a] (b)", "~one~", "*a", ""] { assert(read_md_line(t, Fenced {}).dabs.len() <= 1) }
+    assert(told("\\*a\\*") == "':\\|:*a|':\\|:*")
+}
+
+test "a line's lead is told from its words" {
+    assert(told("## Two") == "b':## |b:Two" && read_md_line("## Two", Fenced {}).kind == .Heading(2))
+    assert(told("- [x] done") == "':- |-:[x] |~:done")
+    assert(told("  12. twelve") == "':  |-:12. |:twelve")
+    assert(told("> - q") == "':> |-:- |~:q")
+    assert(read_leading("- [ ]").lead == .Task { sign: '-', box: 2, done: false } && read_leading("- [y] a").lead == .Bullet('-'))
+    assert(read_leading("#tag").lead is .None && read_leading("-5").lead is .None && read_leading("1.5").lead is .None)
+    assert(read_md_line("* * *", Fenced {}).kind is .Rule && read_md_line("---", Fenced {}).kind is .Rule)
+}
+
+test "a fence holds until one like it" {
+    let open = Fenced {}.past("```js")
+    assert(open == Fenced { mark: '`', count: 3 } && !Fenced {}.past("```a`b").open())
+    assert(told("**x**", open) == "c:**x**" && open.past("~~~") == open && open.past("``` x") == open)
+    assert(!open.past("  ````").open())
+}
+
+test "every line's stretches cover it, whatever is in it" {
+    let pieces = ["*", "**", "_", "~~", "`", "[", "](", ")", "a", " ", "é", "\\", "- ", "#", "> ", "http://a", "1. ", "[ ] "]
+    let state: u64 = 7
+    for _i in 0..4000 {
+        let line = ""
+        for _k in 0..12 { state = std.hash.mix64(state + 1); line.push(pieces[state % pieces.len()]) }
+        let at: u64 = 0
+        for d in read_md_line(line, Fenced {}).dabs { assert(d.from == at && d.to > at && line.is_char_boundary(d.to)); at = d.to }
+        assert(at == line.len())
+    }
+}

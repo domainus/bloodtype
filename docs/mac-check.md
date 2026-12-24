@@ -53,6 +53,12 @@ First of all, that it links: the build names several frameworks and one undocume
 - A window with a smallest size (System Settings) ends up inside the screen.
 - `/tmp/probe menus PID` lists shortcuts as the menus draw them; `menu PID File "New Window"` runs one.
 
+- Sixths, fourths, Resize Window (1280, 720), Move Window (100,100), and Minimize on This Display with two displays.
+- Toggle Grid Overlay: the grid covers the window's display and the app stays in front. A drag fills that part, with the
+  gap; Restore goes back. Cancel, the command again and half a minute each close it. With another window brought
+  forward meanwhile, nothing moves and it says "Focused window changed". On a second display, above and beside the main one.
+- A layout whose window opens a folder, a link and a quicklink; Other Windows set to minimize, then to close: it asks first.
+
 ## Added in December 2026
 
 Seen to work on macOS 26.5.2 in a virtual machine, December 24, 2026:
@@ -68,15 +74,27 @@ Still to try:
 
 
 - Copy a picture, then files in Finder: Clipboard History shows both, and pastes them back as what they were.
+- Copy bold text and a link from Safari, and from TextEdit (RTF): Clipboard History pastes them into Notes and
+  Mail with their formatting, Paste as Plain Text without, Paste as Markdown (HTML only) as Markdown. With "Prefer
+  pasting as plain text" on, ↵ pastes plain.
+- Copy a password from the password manager: nothing of it appears, and no new file in the plugin's `clipboard` folder.
+- Paste Sequentially with a hotkey, three times after three copies: newest first, each on its own line, and the HUD
+  names the next one. The line break after RTF text. A new copy, a minute's wait and Reset Paste Sequence start over.
+- A formatted snippet, pasted and by its keyword, in Mail and in Terminal; what was on the clipboard before,
+  formatting included, is there again after the keyword.
+- A quicklink with `{selection}` and one with `{clipboard offset=1}`, opened over Safari.
+- Copy a screenshot of a QR code: Copy Text from QR Code copies its address.
 - Switch Windows: focus, minimize, close and fullscreen a window. Play/pause, volume, and the Bluetooth prompt.
 - Focus: block a site in Safari and in Chrome (macOS asks once for each), then Allow for 5 Minutes; let a session
   finish; sleep the Mac during one.
 - Dictation: the microphone prompt, a model download, and the words landing in the app you were in.
-- My Schedule: Block Time and Delete Event ask once to control Calendar (the machine above had that allowed beforehand).
 - Search Bookmarks with and without Full Disk Access; Search Open Tabs in each browser.
 - Paste Screenshot. An AI command on selected text, pasted back.
 - Export, then Import, quit and reopen: settings are back.
 - Floating notes: the glass in dark and light.
+- A styled note, typed in: the caret's height and place in a heading, in bold and in code; an accent from a held key; Japanese input (the candidate window under the words, the words composed inside bold); ⇧⌘S with Speech's own shortcut on.
+- In a note: a click on a task's box, ⌘-click on a link, ⌘K with the arrows, ↵ and esc, ⌘[ and ⌘] between notes.
+- Dictation with a real microphone and Whisper: the style of Mail and of Slack, a word from the vocabulary, Press Return in a chat, Dictate to Note, Dictate to Quick AI.
 - The Now Playing widget with Music and Spotify: macOS asks once for each.
 - Floating notes over a full-screen app, and a `bloodtype://` link from a web page.
 - From the Raycast Store: one extension with a Swift part, and one that signs in, with a real token.
@@ -116,6 +134,23 @@ Still to try:
 - `/tmp/probe folders ~/some/folder 30`, then save, rename and delete files in it: each path is said once.
 - With the launcher hidden for ten minutes, a shortcut still answers at once (`stay_responsive`).
 
+- Hotkeys of modifiers alone, with Input Monitoring on. In Settings, Hotkeys, record a double tap of ⌥, Right ⌘
+  alone, both ⇧ and ⌥⌘ together; each shows as key caps. Each runs from any app. None runs while you type fast, use
+  ⌘C or ⌥-click, hold the key longer than about a third of a second, or type in a password field.
+- With Input Monitoring off, the recorder's "Modifiers on their own" row has Grant; after granting it works
+  without a restart. Nothing asks for the permission before.
+- A double tap of ⌥ beside Right ⌥ alone is refused with a reason; so is the Hyper Key's own key.
+- With Caps Lock as the Hyper Key, the other hotkeys of modifiers still work. Caps Lock tapped alone counts as
+  ⌃⌥⇧⌘ together.
+
+## Menu bar agenda
+
+- My Schedule → "Show events in the menu bar": the item shows its icon, title and menu, in light and dark; the
+  countdown changes with the minute; nothing runs in between (Activity Monitor).
+- Its rows with the launcher closed: Join, Dismiss, an event, Open My Schedule, Open Calendar.
+- "Never", switching the plugin off and quitting each take the item away.
+- macOS 26 may hide it until System Settings → Menu Bar allows Blood Type.
+
 ## Calendar and camera
 
 These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFullAccessUsageDescription`,
@@ -123,8 +158,36 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 
 - Calendar: the question comes once; the events match Calendar's, repeating and all-day ones too; an
   edit in Calendar shows by itself; the attendees' answers and the account are right.
+- Writing to a calendar made for the test, with no second question: Create Event (timed, all-day of two days,
+  link, notes, reminder), Block Time, Edit Event (move it to another calendar, clear the location, change the
+  reminder), and Delete. Of a repeating event, only the one picked changes or goes.
+- "Join without asking" joins as the meeting starts; "Browser for Google Meet" opens that browser.
 - Camera: the question comes once; the preview starts with video, not black; another camera can be picked;
   the light goes out when the preview closes; a photo has the right colours and way round.
+
+## Root search, contacts and app rows
+
+- `github.com` typed in root search and Enter opens it in the default browser.
+- System Settings results (`full disk`, `displays`) open their page, those under Privacy & Security too; a
+  third-party pane in `/Library/PreferencePanes` opens.
+- Search Contacts asks for Contacts when it is first opened, never before. After Don't Allow it says where to turn it
+  on. Call, message, email and Open in Contacts
+  reach the right app and person. Create Contact makes a card Contacts shows.
+- An app's row, with an app that has nothing to lose: Hide, Quit, Force Quit, Restart (it comes back once
+  it has quit), Show Package Contents, Copy Bundle Identifier. An app that asks to save stays, and Restart says so.
+- The hotkey of an app in front hides it, and shows it when pressed again; with "App hotkeys hide too" off
+  in Settings, General it stays.
+- Unhide All Hidden Apps, Toggle Stage Manager (at once, without logging out), Dismiss Notifications. Quit
+  All Apps skips the ones named in System's settings.
+- Auto Quit leaves an app that plays sound or records open: Music, a video in Safari, a call. macOS 14.2 on.
+
+## Calculator, colours, shares and weather
+
+- `#12F999`: a swatch beside the answer; ⌘K, Copy Color As…, a format: the clipboard has it.
+- `10 ft in m`, ⌘K: Copy Question and Answer, Put Answer in Search Bar and Swap Units do that.
+- `humidity in paris`: the answer comes about half a second after typing stops. Offline, no row.
+- With a Twelve Data key in Settings → Extensions → Stocks: `25 $AAPL`, `$AAPL in EUR`.
+- Settings → Extensions → Units: 1 rem as 20 pixels, then `2rem in px` is 40 px without a restart.
 
 ## The app itself
 
@@ -158,8 +221,34 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - On macOS 15 it crashed as it drew its first picture (`scripts/smoke-app.sh`, December 23, 2026): macOS threw an
   exception on a worker's call. The same build is fine on 26, so 26 is what the README and the cask ask for.
 
+## The chat window
+
+- AI Chat Window opens in front with the keyboard in its field, a Dock icon and the traffic lights in the
+  sidebar. ⌘O in Quick AI does the same, closes the launcher, and takes along what was typed.
+- It reopens at the size it was closed with. Asked for again while it is behind another app, it comes forward.
+- The pin keeps it over other apps' windows, and lets go again; the state is kept after a restart.
+- ⇧↵ starts a line, ↵ sends, and an input method composes in place. ⌘V takes files and pictures.
+- Right-clicking a chat opens its menu beside it. The paperclip and Add Files… open the system's dialog.
+- An answer comes in at the same time here and in Quick AI. ⌥Space over the window keeps its chat.
+- A picture sent with a question shows in both.
+
 ## Theme shaders and effects
 
 - Dead Air: the tape effect and red glow, in the launcher and Settings.
 - A theme with its own `.wgsl` file, and one with a shader on `search`, `picked` or `bar` alone.
 - The window's corners and shadow stay as they are with a shader on.
+
+## Web pages (docs/browser.md)
+
+Seen with a headless Chrome and a played app; nothing here has been seen with a real browser and desktop.
+
+- Connect a Browser: ↵ on Chrome, load the extension from the folder shown, and the row says Connected. Its button in
+  the browser says so too. Disconnect ends the link after the browser restarts.
+- Turn On… asks. Then "What does this page say?" in Quick AI: the question names the site and comes in front, though the
+  browser had the keyboard. ↵ pressed in the first moment does nothing.
+- The bar on the page: it is there while the tab is used, and Stop ends it.
+- "Send this message" on a mail page asks a second time, with the button's name.
+- Ask About This Page with a hotkey over the browser; `{browser-tab}` in an AI command.
+- Firefox: the same, with the add-on loaded in about:debugging. Search Open Tabs lists its tabs.
+- A Raycast extension with tools: `@its-id` in root search and in a chat, and the question of a tool that asks.
+- A Raycast `menu-bar` command with its setting on: the icon, the rows, and a pick.

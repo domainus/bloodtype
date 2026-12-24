@@ -1,0 +1,107 @@
+/// The chat window over the one engine: what is typed is never lost, and each thing it asks of the
+/// engine reaches it.
+namespace bloodtype
+
+priv fn window_state() -> State {
+    let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/nowhere/bloodtype-chat-test", mode: .ReadOnly }, "resources", "/nowhere", 1_700_000_000_000, 1) }
+    chat_scene(mut s, "chat")
+    s
+}
+
+priv fn did(mut s: State, move msg: ChatMsg) {
+    let cmds = ui.Cmds.new<Msg>()
+    chat_step(mut s, move msg, mut cmds)
+}
+
+test "the window is made, raised and given the keyboard in turn, and closes from anywhere" {
+    let made = ChatShow.Closed.step(.Ask)
+    assert(made == .Opening)
+    assert(made.step(.Raised) == .Opening && made.step(.Reached) == .Opening)
+    assert(made.step(.Made) == .Reaching)
+    assert(made.step(.Made).step(.Reached) == .Open)
+    assert(ChatShow.Open.step(.Made) == .Open)
+    assert(ChatShow.Open.step(.Ask) == .Raising && ChatShow.Reaching.step(.Ask) == .Raising)
+    assert(ChatShow.Raising.step(.Raised) == .Reaching)
+    for now in [ChatShow.Closed, .Opening, .Raising, .Reaching, .Open] { assert(now.step(.Close) == .Closed) }
+}
+
+test "asking in other words makes a branch, and gives back what was typed" {
+    let s = window_state()
+    let typed = s.chat.area.text.clone()
+    did(mut s, .Rewrite(1))
+    assert(s.chat.area.text == "And one that climbs?")
+    // Another question of the same chat: the draft from before is still the one kept.
+    did(mut s, .Rewrite(0))
+    did(mut s, .Escape)
+    assert(s.chat.area.text == typed && s.chat.composing is .Asking)
+    did(mut s, .Rewrite(1))
+    let was = s.ai.engine.live.chat.id.clone()
+    did(mut s, .Edit(.Break))
+    assert(s.ai.engine.live.chat.id != was)
+    assert(s.ai.engine.live.chat.parted is .Some(_))
+    assert(s.chat.area.text == typed && s.chat.composing is .Asking)
+}
+
+test "another chat takes the composer back from a rewrite" {
+    let s = window_state()
+    let typed = s.chat.area.text.clone()
+    did(mut s, .Rewrite(0))
+    did(mut s, .New)
+    assert(s.ai.engine.live.chat.turns.is_empty())
+    assert(s.chat.area.text == typed && s.chat.composing is .Asking)
+}
+
+test "a question asked while an answer comes in waits, and leaves the composer empty" {
+    let s = window_state()
+    did(mut s, .Send)
+    assert(s.chat.area.text.is_empty() && s.ai.engine.live.busy())
+    let _ = s.chat.area.apply(.Pasted("And then?"))
+    did(mut s, .Send)
+    assert(s.chat.area.text.is_empty())
+    assert(s.ai.engine.live.later.len() == 1)
+}
+
+test "↵ breaks a line only with ⇧" {
+    let s = window_state()
+    let turns = s.ai.engine.live.chat.turns.len()
+    did(mut s, .Edit(.SoftBreak))
+    assert(s.chat.area.text.ends_with("\n") && s.ai.engine.live.chat.turns.len() == turns)
+    did(mut s, .Edit(.Break))
+    assert(s.ai.engine.live.chat.turns.len() == turns + 1)
+}
+
+test "a page's words are saved when it is left, and a project keeps its name" {
+    let s = window_state()
+    did(mut s, .Page(.Personal))
+    let _ = s.chat.about.apply(.Pasted(" In English."))
+    did(mut s, .Page(.Project { id: "p1" }))
+    assert(s.ai.engine.personal.instructions == "Short answers. Metric units. In English.")
+    s.chat.name.set("  ")
+    let _ = s.chat.about.apply(.Pasted(" Raised beds."))
+    did(mut s, .Close)
+    let .Some(p) = s.ai.engine.project(.Some("p1")) else { assert(false); return }
+    assert(p.name == "Garden" && p.instructions.ends_with("Raised beds."))
+}
+
+test "menus narrow to what is typed, and a pick reaches the engine" {
+    let s = window_state()
+    did(mut s, .Float(.Menu { of: .Move { id: "c3" }, at: .None, on: 0, reader: 0.0 }))
+    s.chat.field.set("gard")
+    assert(menu_picks(s).len() == 1)
+    did(mut s, .Go)
+    assert(s.chat.float is .Nothing)
+    assert(s.ai.engine.chats.any({ e => e.id == "c3" && e.project == .Some("p1") }))
+    did(mut s, .Float(.Dialog { ask: .DeleteChat { id: "c3" } }))
+    did(mut s, .Escape)
+    assert(s.ai.engine.chats.any({ e => e.id == "c3" }))
+    did(mut s, .Float(.Dialog { ask: .DeleteChat { id: "c3" } }))
+    did(mut s, .Go)
+    assert(!s.ai.engine.chats.any({ e => e.id == "c3" }))
+}
+
+test "a new chat begun in a project is in it" {
+    let s = window_state()
+    did(mut s, .Filter(.Some("p2")))
+    did(mut s, .New)
+    assert(s.ai.engine.live.chat.project == .Some("p2"))
+}

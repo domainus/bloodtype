@@ -35,7 +35,7 @@
 /// `Lookout.resolve()`, as only the main task can read the environment.
 ///
 /// **Files**, all under `<data>/ai/`: `chats.json` (the list),
-/// `<chat>.json`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
+/// `<chat>.json`, `projects.json`, `personal.json`, `memory.md`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
 /// and the folders OpenCode works in, `workspace/` and `asks/`.
 namespace bloodtype.ai
 
@@ -50,6 +50,9 @@ pub fn Ai.load(store: bloodtype.store.Store, now_ms: u64) -> Ai needs { std.sys.
     ai.chats = store.read<Vec<Entry>>("chats") ?? []
     ai.pick = store.read<Pick>("model") ?? .Default
     ai.servers.list = store.read<Vec<McpServer>>("mcp-servers") ?? []
+    ai.projects = store.read<Vec<Project>>("projects") ?? []
+    ai.personal = store.read<Personal>("personal") ?? Personal {}
+    ai.facts = read_facts(store.dir)
     ai.programs = store.read<Vec<Program>>("saved-programs") ?? []
     ai
 }

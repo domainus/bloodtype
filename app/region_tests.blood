@@ -1,0 +1,33 @@
+namespace bloodtype
+
+struct GridHand {}
+enum GridMove { At { kind: ui.DragKind, cell: GridCell } }
+
+impl verify.Model<GridDrag, GridMove> for GridHand {
+    fn init(_m: Self, mut out: Vec<GridDrag>) { out.push(.Waiting) }
+    fn actions(_m: Self, _s: GridDrag, mut out: Vec<GridMove>) {
+        for col in 0..3 { for row in 0..2 { for kind in [ui.DragKind.Start, .Move, .End, .Cancel] { out.push(.At { kind, cell: GridCell { col, row } }) } } }
+    }
+    fn step(_m: Self, s: GridDrag, e: GridMove) -> Option<GridDrag> { let d = s; let .At { kind, cell } = e; let _ = grid_drag(mut d, kind, cell); .Some(d) }
+    fn check(_m: Self, s: GridDrag, mut broken: Vec<verify.FailureId>) {
+        for col in 0..3 { for row in 0..2 {
+            let d = s
+            let picked = grid_drag(mut d, .End, GridCell { col, row })
+            // Letting go picks what was dragged over, both ends included, and only after a press.
+            let right = match (s, picked) {
+                (.From { start, .. }, .Some(a)) => a.has(start.col, start.row) && a.has(col, row) && a.x + a.w <= 3 && a.y + a.h <= 2
+                (.Waiting, .None) => true
+                _ => false
+            }
+            if !right || !(d is .Waiting) { broken.push(verify.FailureId.invariant("grid", .Custom("a drag picks what it went over"))) }
+        } }
+    }
+}
+
+test "every drag on the grid picks what it went over" {
+    let _ = verify.spec<GridHand, GridDrag, GridMove>(GridHand {}).explore(name: "grid")
+}
+
+test "a drag past the grid's edge stays in its last cell" {
+    assert(cell_at(-0.2, 6) == 0 && cell_at(0.0, 6) == 0 && cell_at(0.5, 6) == 3 && cell_at(1.0, 6) == 5 && cell_at(1.7, 6) == 5)
+}

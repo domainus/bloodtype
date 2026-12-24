@@ -42,7 +42,7 @@ fn paste(session: bloodtype.platform.Session, front: Option<i64>, what: bloodtyp
 }
 
 fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, done: std.sync.Sink<Landed>, quit: || -> bool) -> std.json.Value
-    needs { bloodtype.control.Poke, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets }
+    needs { bloodtype.control.Poke, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets }
     fails { bloodtype.os.Refused } {
     let call = a.call
     let front: Option<i64> = if a.front is .Some(f) { .Some(f.pid) } else { .None }
@@ -78,22 +78,14 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .SecretsDelete => { bloodtype.os.Secrets.delete(secret_key(a.plugin, "secret", text_arg(call, 0)))?; .Null }
         .OAuthSignOut => { bloodtype.os.Secrets.delete(secret_key(a.plugin, "oauth", text_arg(call, 0)))?; .Null }
         .OAuthSignIn => signed_in(a.plugin, arg(call, 0), quit)?
-        .ClipboardReadText => {
-            let clip = bloodtype.os.Clipboard.read(session)?
-            .Str(clip.readable() ?? "")
-        }
-        .PasteText => {
-            let back = if arg(call, 1).get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
-            if text_arg(call, 0).is_empty() { return .Null }
-            paste(session, front, .Text(text_arg(call, 0)), back, done)?
-            .Null
-        }
+        .ClipboardReadText | .ClipboardReadKept | .ClipboardWriteText | .PasteText => clipboard_call(session, a, front, done)?
         .PasteFiles => { paste(session, front, .Files(files_there(session, call)?), 0, done)?; .Null }
         .PasteImage => { paste(session, front, .Image(files_there(session, call)?[0].clone()), 0, done)?; .Null }
         .ClipboardWriteFiles => { bloodtype.os.Clipboard.write_files(session, files_there(session, call)?)?; .Null }
         .ClipboardWriteImage => { bloodtype.os.Clipboard.write_image(session, files_there(session, call)?[0])?; .Null }
         .ClipboardKeepImages => { bloodtype.os.drop_pictures(text_arg(call, 2), texts(arg(call, 0)), texts(arg(call, 1))); .Null }
         .ImagesText => .Str(bloodtype.os.image_text(expand_home(session, text_arg(call, 0)))?)
+        .ImagesCodes => list_of_text(bloodtype.os.image_codes(expand_home(session, text_arg(call, 0)))?)
         .SelectionGet => .Str(bloodtype.os.Accessibility.selected_text(session)?)
         .SelectionFiles => list_of_text(bloodtype.os.finder_selection()?)
         .SystemRun => {
@@ -105,7 +97,7 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         // Where the OS has no such switch (Linux), there is nothing to grant.
         .AccessibilityGranted => .Bool(!std.os.macos() || bloodtype.os.Accessibility.trusted(false))
         .AccessibilityRequest => { bloodtype.os.open_accessibility_settings()?; .Null }
-        .WindowsList | .WindowsFocused | .WindowsFocus | .WindowsMinimize | .WindowsClose | .WindowsMove | .WindowsSetFullscreen | .WindowsScreens => windows_call(session, a.does, call, front)?
+        .WindowsList | .WindowsFocused | .WindowsFocus | .WindowsMinimize | .WindowsClose | .WindowsMove | .WindowsSetFullscreen | .WindowsScreens | .WindowsMoveToDesktop => windows_call(session, a.does, call, front)?
         .MenusList => {
             let out: Vec<std.json.Value> = []
             for m in bloodtype.os.Accessibility.menus(front ?? 0)? {
@@ -125,9 +117,12 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         }
         .AppsQuit => { bloodtype.os.Desktop.quit(number(arg(call, 0)).to_i64(), arg(call, 1).as_bool() ?? false)?; .Null }
         .AppsHide => { bloodtype.os.Desktop.hide(session, number(arg(call, 0)).to_i64())?; .Null }
+        .ContactsAccess | .ContactsRequestAccess | .ContactsList | .ContactsCreate => contacts_call(a.does, call)?
+        .AppsUsingSound => list_of_text(bloodtype.os.Desktop.using_sound()?)
+        .CalendarAccess | .CalendarRequestAccess | .CalendarCalendars | .CalendarEvents | .CalendarAttendees | .CalendarSave | .CalendarDelete if calendars_are_files() => calendar_files_call(session, a.does, call)?
         .CalendarAccess => .Str(bloodtype.os.Calendars.access().name())
         .CalendarRequestAccess => .Str(bloodtype.os.Calendars.request().name())
-        .CalendarCalendars | .CalendarEvents | .CalendarAttendees => calendar_call(a.does, call)?
+        .CalendarCalendars | .CalendarEvents | .CalendarAttendees | .CalendarSave | .CalendarDelete => calendar_call(a.does, call)?
         _ => fail bloodtype.os.Refused { why: "${call.method} isn't in the Blood version yet" }
     }
 }

@@ -33,7 +33,7 @@ struct Parser {
     /// The first of the tokens read, and how many there are.
     base: u64
     n: u64
-    /// The phrases whose words all occur, in the grammar's order.
+    /// The phrases whose words all occur, those with the most words first.
     phrases: Vec<u32>
     /// For each span, the first of its rules' entries in `memo`, or `UNREAD`.
     spans: Vec<u32>
@@ -45,10 +45,12 @@ struct Parser {
 }
 
 /// Every reading of the tokens of `tree` from `base` on as one expression, best first: most phrase
-/// words, then fewest phrases, then first found.
+/// words, then fewest phrases, then one that converts the whole (`half of 5 km to mi`), then first found.
 priv fn readings(mut tree: Tree, base: u64, patterns: view [Phrase], move phrases: Vec<u32>) -> Vec<u32> {
     let n = tree.tokens.len() - base
     if n == 0 || n > LONGEST { return [] }
+    // The most words first (the sort is stable): they rank first, and a full span keeps the first found.
+    phrases.sort_by { a, b => patterns[b].words().cmp(patterns[a].words()) }
     let p = Parser {
         tree: std.mem.replace(mut tree, Tree {}), base, n, phrases, spans: Vec.filled((n + 1) * (n + 1), UNREAD),
         memo: Vec.with_capacity(n * n * RULES), found: Vec.with_capacity(n * n * 2), open: Vec.with_capacity(CAP * 4),
@@ -70,7 +72,8 @@ priv fn readings(mut tree: Tree, base: u64, patterns: view [Phrase], move phrase
 
 fn Tree.outranks(t: Tree, a: u32, b: u32) -> bool {
     let (x, y) = (t.score(a), t.score(b))
-    x.words > y.words || (x.words == y.words && x.phrases < y.phrases)
+    if x.words != y.words || x.phrases != y.phrases { return x.words > y.words || (x.words == y.words && x.phrases < y.phrases) }
+    t.nodes[a & (QUERY - 1)] is .To { .. } && !(t.nodes[b & (QUERY - 1)] is .To { .. })
 }
 
 @inline
@@ -135,9 +138,10 @@ fn Parser.work_out(mut p: Parser, patterns: view [Phrase], rule: Rule, i: u64, j
             p.also(patterns, .Convert, i, j)
         }
         .Phrase => {
+            p.named_first(patterns, i, j, start)
             for k in 0..p.phrases.len() {
                 let id = p.phrases[k]
-                if may_match(p, patterns[id], i, j) { p.fit(patterns, id, 0, i, j, [], start) }
+                if !patterns[id].fixed && may_match(p, patterns[id], i, j) { p.fit(patterns, id, 0, i, j, [], start) }
             }
         }
         .Convert => p.conversions(patterns, i, j, start)
@@ -158,6 +162,7 @@ fn Parser.work_out(mut p: Parser, patterns: view [Phrase], rule: Rule, i: u64, j
         .Product => p.binary(patterns, .Beside, .Product, .Beside, i, j, start)
         .Beside => {
             p.also(patterns, .Unary, i, j)
+            p.joined(patterns, i, j)
             // A name follows (`5 m`, `2 cups`, `3 kg m`).
             for k in i + 1..j {
                 if !p.is_name(k) { continue }
@@ -225,6 +230,21 @@ fn Parser.binary(mut p: Parser, patterns: view [Phrase], first: Rule, lo: Rule, 
                 let (a, b) = (p.nth(left, x), p.nth(right, y))
                 p.add(.Binary { op, a, b }, p.tree.score(a).and(p.tree.score(b)))
             }
+        }
+    }
+}
+
+/// A phrase with no holes at the start of a larger one (`wind in new york` of `{x} in {unit}`).
+/// First of all, since a long name with `in` inside reads in more other ways than are kept.
+fn Parser.named_first(mut p: Parser, patterns: view [Phrase], i: u64, j: u64, start: u64) {
+    for named in p.phrases.clone() {
+        let k = i + patterns[named].parts.len()
+        if !patterns[named].fixed || k - i < 3 || k >= j || !may_match(p, patterns[named], i, k) { continue }
+        let left = p.read(patterns, .Atom, i, k)
+        if left.len == 0 { continue }
+        let span = p.span(i, k)
+        for id in p.phrases.clone() {
+            if patterns[id].parts[0] is .Hole { .. } && patterns[id].parts.len() > 1 { p.fit(patterns, id, 1, k, j, [p.nth(left, 0), span.from, span.to], start) }
         }
     }
 }
@@ -413,8 +433,33 @@ fn Parser.parameters(mut p: Parser, i: u64) -> Option<(Found, u64)> {
     .Some((Found { from, len: names.len().to_u32() }, after + 1))
 }
 
+/// `2 hours 30 min`: amounts side by side, each a number and a unit.
+fn Parser.joined(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) {
+    if j - i < 4 || (j - i) % 2 == 1 { return }
+    for k in i..j { if (k - i) % 2 == 0 { if !(p.tree.tokens[p.base + k].tok is .Num(_)) { return } } else if !p.is_name(k) { return } }
+    let parts: Vec<u32> = []
+    for k in i..j {
+        if (k - i) % 2 == 1 { continue }
+        let f = p.read(patterns, .Beside, k, k + 2)
+        if f.len == 0 { return }
+        parts.push(p.nth(f, 0))
+    }
+    let items = Found { from: p.tree.kids.len().to_u32(), len: parts.len().to_u32() }
+    p.tree.kids.append_copy(parts)
+    p.add(.Joined { from: items.from, len: items.len }, p.scored(items))
+}
+
+/// Phrases with no holes that are exactly these tokens.
+fn Parser.fixed(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) {
+    for k in 0..p.phrases.len() {
+        let id = p.phrases[k]
+        if patterns[id].fixed && patterns[id].parts.len() == j - i && may_match(p, patterns[id], i, j) { p.fit(patterns, id, 0, i, j, [], p.open.len()) }
+    }
+}
+
 fn Parser.atoms(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) {
     let none = Score {}
+    p.fixed(patterns, i, j)
     if j - i == 1 {
         let t = p.base + i
         match p.tree.tokens[t].tok {
@@ -422,6 +467,7 @@ fn Parser.atoms(mut p: Parser, patterns: view [Phrase], i: u64, j: u64) {
             .Text(n) => p.add(.Text(n), none)
             .Date { year, month, day } => p.add(.Date { year, month, day }, none)
             .Clock { hour, minute, second } => p.add(.Clock { hour, minute, second }, none)
+            .Stamp(n) => p.add(.Stamp(n), none)
             .Word => match p.mark(i) {
                 .True => p.add(.Bool(true), none)
                 .False => p.add(.Bool(false), none)
@@ -478,6 +524,13 @@ priv fn month_named(low: str) -> u8 {
         if MONTHS[k].starts_with(low) && (low.len() == 3 || low.len() == MONTHS[k].len()) { return k.to_u8() + 1 }
     }
     0
+}
+
+/// How many words its pattern has.
+fn Phrase.words(p: Phrase) -> u64 {
+    let n: u64 = 0
+    for part in p.parts { if part is .Word(_) { n += 1 } }
+    n
 }
 
 /// Whether tokens `i..j` can be this phrase: enough of them, and its outer words where they belong.

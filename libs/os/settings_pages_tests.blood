@@ -1,0 +1,34 @@
+/// Pages of the system's settings, from made-up files.
+namespace bloodtype.os
+
+priv const SOUND: str = "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>com.x.Sound</string><key>EXAppExtensionAttributes</key><dict><key>EXExtensionPointIdentifier</key><string>com.apple.Settings.extension.ui</string><key>SettingsExtensionAttributes</key><dict><key>allowsXAppleSystemPreferencesURLScheme</key><true/><key>searchTermsFileName</key><string>Terms</string></dict></dict></dict></plist>"
+priv const NAMES: str = "<plist version=\"1.0\"><dict><key>en</key><dict><key>CFBundleDisplayName</key><string>Sound</string></dict><key>nl</key><dict><key>CFBundleDisplayName</key><string>Geluid</string></dict></dict></plist>"
+priv const TERMS: str = "<plist version=\"1.0\"><dict><key>output</key><dict><key>localizableStrings</key><array><dict><key>index</key><string>speaker</string><key>title</key><string>Output volume</string></dict></array></dict><key>Privacy_SpeechRecognition</key><dict><key>localizableStrings</key><array><dict><key>index</key><string>talk, voice</string><key>title</key><string>Allow applications to listen</string></dict></array></dict></dict></plist>"
+
+test "macOS settings pages come from their extensions, in the user's language" {
+    provide { std.sys.MemFs } {
+        let ext = "/System/Library/ExtensionKit/Extensions"
+        for dir in ["${ext}/Sound.appex/Contents/Resources/en.lproj", "${ext}/Other.appex/Contents", "/u/Library/Preferences", "/u/Library/PreferencePanes/Old.prefPane"] { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.write_text("${ext}/Sound.appex/Contents/Info.plist", SOUND)?
+        std.sys.write_text("${ext}/Sound.appex/Contents/Resources/InfoPlist.loctable", NAMES)?
+        std.sys.write_text("${ext}/Sound.appex/Contents/Resources/en.lproj/Terms.searchTerms", TERMS)?
+        std.sys.write_text("${ext}/Other.appex/Contents/Info.plist", "<plist><dict><key>CFBundleIdentifier</key><string>com.x.Other</string></dict></plist>")?
+        let found = mac_pages("/u")
+        assert([p.name.clone() for p in found] == ["Speech Recognition", "Sound", "Old"])
+        assert(found[0].target == "x-apple.systempreferences:com.x.Sound?Privacy_SpeechRecognition" && found[0].within == .Some("Sound"))
+        assert(found[0].keywords == ["talk", "voice", "Allow applications to listen"])
+        assert(found[1].keywords == ["Output volume"] && found[2].target == "/u/Library/PreferencePanes/Old.prefPane")
+        std.sys.write_text("/u/Library/Preferences/.GlobalPreferences.plist", "<plist><dict><key>AppleLanguages</key><array><string>nl-NL</string><string>de</string></array></dict></plist>")?
+        let dutch = mac_pages("/u")
+        assert(dutch[1].name == "Geluid" && dutch[1].alternate_names == ["Sound"])
+    }
+}
+
+test "a desktop file is a page only when it opens the settings at one" {
+    let kcm = "[Desktop Entry]\nType=Application\nNoDisplay=true\nExec=systemsettings kcm_kscreen\nName=Display Configuration\nX-KDE-Keywords=display,monitor, scale\n"
+    let page = read_page("/usr/share/applications/kcm_kscreen.desktop", "kcm_kscreen.desktop", kcm) ?? SettingsPage { id: "", name: "", target: "", icon: "" }
+    assert(page.id == "kcm_kscreen" && page.name == "Display Configuration" && page.keywords == ["display", "monitor", "scale"])
+    assert(read_page("/a.desktop", "a.desktop", "[Desktop Entry]\nExec=systemsettings\nName=System Settings\n") is .None)
+    assert(read_page("/a.desktop", "a.desktop", "[Desktop Entry]\nExec=dolphin %u\nName=Files\n") is .None)
+    assert(read_page("/a.desktop", "a.desktop", "[Desktop Entry]\nExec=/usr/bin/gnome-control-center wifi\nName=Wi-Fi\n").is_some())
+}

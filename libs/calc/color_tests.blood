@@ -1,0 +1,74 @@
+/// Colours: each input space, each format, and what stays an ordinary search.
+namespace bloodtype.calc
+
+priv fn colored(query: str) -> str { if Calculator.new(Zones.utc()).answer(NOW, query) is .Some(a) { a.text.clone() } else { "nothing" } }
+
+priv const COLORS: [(str, str); 41] = [
+    // Inputs. The Lab, LCH and Oklch pairs are CSS Color 4's own.
+    ("#f638", "rgba(255, 102, 51, 0.53)"),
+    ("#ff636380", "rgba(255, 99, 99, 0.5)"),
+    ("hsla(0, 100%, 69%, 0.5)", "#FF616180"),
+    ("hsl(0.5turn 100% 50%)", "#00FFFF"),
+    ("hwb(0 39% 0%)", "#FF6363"),
+    ("lab(44.36 36.05 -58.99)", "#7654CD"),
+    ("lch(44.36% 69.13 301.43deg)", "#7654CD"),
+    ("oklch(44.03% 0.1603 303.37)", "#663399"),
+    ("oklab(1 0 0)", "#FFFFFF"),
+    ("color(srgb 1 0.5 0)", "#FF8000"),
+    ("color(prophoto-rgb 1 1 1)", "#FFFFFF"),
+    ("color(a98-rgb 1 1 1)", "#FFFFFF"),
+    ("color(rec2020 1 1 1)", "#FFFFFF"),
+    ("color(xyz-d50 0.9643 1 0.8251)", "#FFFFFF"),
+    // Formats.
+    ("#7654cd as lab", "lab(44.36 36.05 -58.99)"),
+    ("#7654cd in lch", "lch(44.36 69.13 301.43)"),
+    ("rebeccapurple to oklch", "oklch(0.4403 0.1603 303.37)"),
+    ("#12F999 as oklab", "oklab(0.8648 -0.1884 0.0815)"),
+    ("#12F999 as hex with alpha", "#12F999FF"),
+    ("#12F999 as rgba", "rgba(18, 249, 153, 1)"),
+    ("#12F999 as hsl", "hsl(155.06, 95.06%, 52.35%)"),
+    ("#12F999 as hsla", "hsla(155.06, 95.06%, 52.35%, 1)"),
+    ("#12F999 as hwb", "hwb(155.06 7.06% 2.35%)"),
+    ("#12F999 as hsv", "hsv(155.06, 92.77%, 97.65%)"),
+    ("#12F999 as hsb", "hsb(155.06, 92.77%, 97.65%)"),
+    ("black as cmyk", "cmyk(0%, 0%, 0%, 100%)"),
+    ("white as oklch", "oklch(1 0 0)"),
+    ("#12F999 as nscolor", "NSColor(red: 0.071, green: 0.976, blue: 0.6, alpha: 1)"),
+    ("tomato at 50% as uicolor", "UIColor(red: 1, green: 0.388, blue: 0.278, alpha: 0.5)"),
+    // Changes.
+    ("tomato at 50% at 100%", "#FF6347"),
+    ("darken #12F999", "#05D37D"),
+    ("desaturate tomato by 10", "#F66950"),
+    ("saturate white", "#FFFFFF"),
+    ("contrast black on white", "21:1 AAA"),
+    // Values.
+    ("saturation of tomato", "100%"),
+    ("red of tomato", "255"),
+    ("alpha of tomato at 50%", "0.5"),
+    ("opacity of (tomato at 50%)", "50%"),
+    ("luminance of white", "1"),
+    ("hue of red - hue of blue", "-240°"),
+    ("hue of red + opacity of blue", "100"),
+]
+
+test "colours read, change and convert" {
+    for p in COLORS { assert("${p.0} is ${colored(p.0)}" == "${p.0} is ${p.1}") }
+}
+
+test "a colour's name, a half-typed value and ordinary words get no colour" {
+    for q in ["red", "tomato", "transparent", "light blue", "red and blue", "lime to green", "orange in", "#tag", "#12", "#12345", "# notes", "rgb(1,2", "rgb(1, 2)", "rgb", "mix", "mix red", "mix tape and paper", "contrast", "contrast red", "invert", "lighten", "lighten up", "hue of", "hue of firefox", "king of tokyo", "3 of #fff", "tomato + 1", "color(nope 1 1 1)", "tomato as color"] {
+        assert("${q} is ${colored(q)}" == "${q} is nothing")
+    }
+}
+
+test "a colour answer has a swatch, its name and every copy format" {
+    let .Some(a) = Calculator.new(Zones.utc()).answer(NOW, "tomato at 50%") else { assert(false); return }
+    assert(a.note() == .Some("Tomato"))
+    let .Some(c) = a.color else { assert(false); return }
+    assert(c.packed() == 0xFF634780)
+    let all = c.formats()
+    assert(all.len() == 15)
+    assert(all[3] == ("RGBA (Percentage)", "rgba(100%, 38.82%, 27.84%, 0.5)"))
+    assert(all[4] == ("RGB (CSS4)", "rgb(255 99 71 / 50%)"))
+    assert(all[7] == ("HSL (CSS4)", "hsl(9.13 100% 63.92% / 50%)"))
+}

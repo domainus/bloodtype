@@ -1,0 +1,75 @@
+/// The user's address book: on macOS the Contacts framework, with every account set up in Contacts. Read
+/// only when a plugin that may asks, all at once, and never kept. Every call can wait: call them on a
+/// worker. Linux has no address book that every desktop keeps in one place, so there it says so.
+namespace bloodtype.os
+
+@derive(Copy, Eq, Show)
+pub enum ContactsAccess {
+    Granted
+    Denied
+    /// Never asked.
+    NotDetermined
+    Unsupported
+}
+
+/// The names plugins see.
+pub fn ContactsAccess.name(a: ContactsAccess) -> str { match a { .Granted => "granted", .Denied => "denied", .NotDetermined => "notDetermined", .Unsupported => "unsupported" } }
+
+/// One of a person's numbers, addresses or links, and what they call it ("work").
+@derive(Eq, Show)
+pub struct Labelled { pub label: str, pub value: str }
+
+@derive(Eq, Show)
+pub struct Contact {
+    /// What Contacts opens it by.
+    pub id: str
+    /// As the user's language writes it; the company, for a company.
+    pub name: str
+    pub nickname: str = ""
+    pub company: str = ""
+    pub job: str = ""
+    pub phones: Vec<Labelled> = []
+    pub emails: Vec<Labelled> = []
+    pub urls: Vec<Labelled> = []
+    /// Lines and all.
+    pub addresses: Vec<Labelled> = []
+}
+
+@derive(Eq, Show)
+pub struct PostalAddress { pub label: str, pub street: str = "", pub city: str = "", pub state: str = "", pub postcode: str = "", pub country: str = "" }
+
+/// A person to add. A label is `home`, `work`, `mobile`, `main` or `other`; anything else is the user's own.
+@derive(Eq, Show)
+pub struct ContactDraft {
+    pub first: str = ""
+    pub last: str = ""
+    pub company: str = ""
+    pub job: str = ""
+    pub phones: Vec<Labelled> = []
+    pub emails: Vec<Labelled> = []
+    pub urls: Vec<Labelled> = []
+    pub addresses: Vec<PostalAddress> = []
+}
+
+/// Why it can't be saved.
+pub fn ContactDraft.problem(d: ContactDraft) -> Option<str> {
+    if d.first.trim().is_empty() && d.last.trim().is_empty() && d.company.trim().is_empty() { .Some("A contact needs a name or a company") } else { .None }
+}
+
+pub shareable service Contacts {
+    /// Whether Blood Type may read contacts. Never asks.
+    fn access() -> ContactsAccess
+    /// Asks the user, if nobody has, and waits for the answer.
+    fn request() -> ContactsAccess
+    /// Everyone, by name.
+    fn all() -> Vec<Contact> fails { Refused }
+    /// Adds a person to the default account; gives their id.
+    fn add(draft: ContactDraft) -> str fails { Refused }
+}
+
+pub layer Contacts.Native: Contacts needs { Cf, ContactSys, CalendarSys, FileSys, NetSys, std.os.Libc, std.sys.Net } {
+    fn access() -> ContactsAccess { mac_contacts_access() }
+    fn request() -> ContactsAccess { mac_contacts_request() }
+    fn all() -> Vec<Contact> fails { Refused } { mac_contacts()? }
+    fn add(draft: ContactDraft) -> str fails { Refused } { mac_contact_add(draft)? }
+}

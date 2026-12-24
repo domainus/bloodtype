@@ -9,12 +9,16 @@ pub enum Heard {
     Files { paths: Vec<str> }
     Calendar
     Change { change: bloodtype.os.Change }
+    /// Hotkeys of modifiers alone are listened for, or can't be.
+    Gestures { on: Result<bloodtype.os.GesturePort, str> }
     /// The keyboard is listened to for `keywords`, or can't be.
     Keys { keywords: Vec<str>, on: Result<bloodtype.os.KeyPort, str> }
     /// Keyword `keyword`, `chars` characters long, was just typed.
     Typed { keyword: str, chars: u64 }
     /// A `bloodtype://` link was opened.
     Link { url: str }
+    /// A row of a menu bar item was picked.
+    Picked { pick: bloodtype.os.StatusPick }
     /// These folders couldn't be watched.
     Lost { folders: Vec<str> }
 }
@@ -24,8 +28,11 @@ pub enum Ear {
     Changes { port: bloodtype.os.ChangePort }
     Calendar { watch: bloodtype.os.CalendarWatch }
     Links { port: bloodtype.os.LinkPort }
+    Menu { port: bloodtype.os.StatusPort }
     /// Starts the key monitor too: that waits. What is typed stays on the worker.
     Keys { keywords: Vec<str> }
+    /// Starts it too, as for the keys.
+    Gestures { session: bloodtype.platform.Session }
 }
 
 /// What stops one.
@@ -80,7 +87,7 @@ fn pictures_folder(s: State, plugin: str) -> str { "${data_folder(s)}/${plugin}/
 
 /// Starts and stops the watchers to match what needs them. On the main thread, where macOS wants its
 /// observers made.
-fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
+fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     if !s.host.watch.stale { return }
     s.host.watch.stale = false
     let clips = ClipOrder { on: wants(s, ["clipboard"]) }
@@ -92,6 +99,7 @@ fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloo
 
     let folders: Vec<str> = [own_folder(s), data_folder(s)]
     for t in s.host.tasks.list { if !t.is_off() { for g in t.triggers { if g.kind == "files" { let f = expand(s.home, g.folder); if !folders.contains(f) { folders.push(f) } } } } }
+    if wants(s, ["calendar"]) { for f in calendar_folders(s) { if !folders.contains(f) { folders.push(f.clone()) } } }
     // Once the note's folder is there to be watched.
     if s.notes.shown && s.notes.paper.base is .Some(_) && !folders.contains(s.notes.paper.folder) { folders.push(s.notes.paper.folder.clone()) }
     if folders != s.host.watch.folders { s.host.watch.folders = folders.clone(); let _ = orders.folders.send(move folders) }
@@ -107,6 +115,7 @@ fn tend_watches(mut s: State, orders: Orders) needs { bloodtype.os.Changes, bloo
     if !network { s.host.watch.last_network = .None }
     tend_calendar(mut s.host.watch.calendar, wants(s, ["calendar"]), orders.ears)
     tend_keys(mut s, orders.ears)
+    tend_gestures(mut s, orders.ears)
     want_events(mut s)
 }
 
@@ -125,6 +134,8 @@ priv fn tend_changes(mut w: Watcher, wanted: bool, kind: bloodtype.os.ChangeKind
 /// Watching the calendar needs access. Asking is the plugin's job, from something the user did, so
 /// until then the watch waits: a later look, after a grant, starts it.
 priv fn tend_calendar(mut w: Watcher, wanted: bool, ears: std.sync.Sink<Ear>) needs { bloodtype.os.Calendars } {
+    // Files are watched with the other folders.
+    if calendars_are_files() { return }
     if wanted && w is .Off && bloodtype.os.Calendars.access() is .Granted {
         w = try {
             let port = bloodtype.os.Calendars.open()?
@@ -153,13 +164,14 @@ priv fn tend_keys(mut s: State, ears: std.sync.Sink<Ear>) needs { bloodtype.os.K
 }
 
 /// Stops every watcher, as Blood Type quits.
-fn end_watches(mut s: State) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
+fn end_watches(mut s: State) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     for w in [move std.mem.replace(mut s.host.watch.system, .Off), move std.mem.replace(mut s.host.watch.power, .Off), move std.mem.replace(mut s.host.watch.network, .Off)] {
         if w is .On(.Changes(port)) { bloodtype.os.Changes.stop(port) }
     }
     stop_calendar(mut s.host.watch.calendar)
     if s.host.watch.keys is .On(.Keys(port)) { bloodtype.os.KeyMonitor.stop(port) }
     s.host.watch.keys = .Off
+    end_gestures(mut s)
 }
 
 /// Each watcher in use and how it is, for Settings → Extensions: `.None` runs, or why it doesn't.
@@ -206,7 +218,7 @@ priv fn read_copy(session: bloodtype.platform.Session, clip: bloodtype.os.Clip, 
     let from: Option<str> = if bloodtype.os.Desktop.frontmost(session) is .Some(f) { if f.name.is_empty() { .None } else { .Some(f.name) } } else { .None }
     let picture: Option<bloodtype.os.KeptPicture> = .None
     if clip.image is .Some(_) { picture = try { .Some(bloodtype.os.keep_picture(session, clip, folders)?) } catch { bloodtype.os.Refused { .. } => return .None } }
-    .Some(Copied { text: clip.text.clone(), files: clip.files.clone(), picture, from })
+    .Some(Copied { text: clip.text.clone(), files: clip.files.clone(), picture, rich: bloodtype.os.keep_rich(session, clip, folders), from })
 }
 
 /// Tells what changes in the folders last ordered, until the orders end.
@@ -234,12 +246,17 @@ fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>
 }
 
 /// Waits on one watcher at a time, until the orders end. As many run as there are kinds.
-fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Links, bloodtype.control.Poke } {
+fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session) needs { bloodtype.os.StatusItems, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, bloodtype.os.Links, bloodtype.control.Poke } {
     loop {
         match try { ears.recv()? } catch { std.sync.ChannelClosed {} => return } {
             .Changes(port) => while bloodtype.os.Changes.next(port) is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); bloodtype.control.Poke.poke() }
             .Links(port) => while bloodtype.os.Links.next(port) is .Some(url) { let _ = done.send(.Host(.Heard(.Link(url)))); bloodtype.control.Poke.poke() }
+            .Menu(port) => {
+                let watch = bloodtype.os.StatusWatch.new()
+                while bloodtype.os.StatusItems.next(session, port, mut watch) is .Some(pick) { let _ = done.send(.Host(.Heard(.Picked(pick)))); bloodtype.control.Poke.poke() }
+            }
             .Calendar(watch) => while bloodtype.os.Calendars.changed(watch) { let _ = done.send(.Host(.Heard(.Calendar))); bloodtype.control.Poke.poke() }
+            .Gestures(session) => hear_gestures(session, done)
             .Keys(keywords) => {
                 let on: Result<bloodtype.os.KeyPort, str> = try { .Ok(bloodtype.os.KeyMonitor.start()?) } catch { bloodtype.os.Refused { why } => .Err(why) }
                 let _ = done.send(.Host(.Heard(.Keys { keywords: keywords.clone(), on: on.clone() })))

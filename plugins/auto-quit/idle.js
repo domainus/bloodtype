@@ -46,10 +46,17 @@ function look(w, rules, running, now) {
     return [{ ...next, front: w.front && running.has(w.front) ? w.front : null, seen }, due];
 }
 
+/** Programs that make another app's sound: any app that shows web pages could be the one, but it is nearly always Safari. */
+const FOR = /** @type {{ [id: string]: string }} */ ({ "com.apple.WebKit.GPU": "com.apple.Safari", "com.apple.WebKit.WebContent": "com.apple.Safari" });
+
+/** Whether the app `key` is one of the programs `sounding`, or one of them is its helper (`com.google.Chrome.helper`).
+ * @param {string} key @param {string[]} sounding */
+const uses = (key, sounding) => sounding.some((id) => (FOR[id] || id) === key || id.startsWith(`${key}.`));
+
 /** `30 Minutes`, `1 Hour`. @param {number} minutes */
 function span(minutes) {
     const h = minutes / 60;
     return minutes < 60 ? `${minutes} Minutes` : `${h} Hour${h === 1 ? "" : "s"}`;
 }
 
-module.exports = { begin, front, look, span, MINUTE };
+module.exports = { begin, front, look, uses, span, MINUTE };

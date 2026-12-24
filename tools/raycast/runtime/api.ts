@@ -17,6 +17,7 @@ export { confirmAlert, showHUD, showToast } from "./feedback";
 export { Cache } from "./storage";
 export { Alert, LocalStorage, Toast };
 export { MenuBarExtra } from "./menubar";
+export { Widget } from "./widget";
 export { OAuth } from "./oauth";
 export { WindowManagement } from "./windows";
 export { AI, BrowserExtension };
@@ -139,7 +140,7 @@ export const environment = {
   textSize: "medium",
   isDevelopment: false,
   supportsANSI: false,
-  canAccess: (api: any): boolean => !!api && api !== BrowserExtension,
+  canAccess: (api: any): boolean => !!api,
 };
 
 export async function launchCommand(options: any): Promise<void> {

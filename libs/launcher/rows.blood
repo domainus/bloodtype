@@ -14,11 +14,16 @@ pub enum Target {
     Mention { server: str }
     /// A tool of an MCP server, run with no model.
     Tool { server: str, tool: str }
-    /// The calculator's answer: `text` as shown, `copy` as copied.
-    Answer { text: str, copy: str, note: Option<str> }
+    /// The calculator's answer to `question`: `text` as shown, `copy` as copied. `swapped` is the
+    /// question with its two units the other way round.
+    Answer { text: str, copy: str, note: Option<str>, question: str, swapped: Option<str>, color: Option<Swatch> }
     /// Item `index` of the top view.
     ViewItem { index: u64 }
 }
+
+/// The colour an answer is, as `0xRRGGBBAA`, and written in each format under its name.
+@derive(Eq, Show)
+pub struct Swatch { pub rgba: u32, pub formats: Vec<(str, str)> }
 
 /// Root search's groups, each under its heading (after Raycast's root search).
 @derive(Copy, Eq, Show)
@@ -31,6 +36,7 @@ pub enum Group {
     Applications
     Commands
     Items
+    Settings
     /// The calculator's answer, above everything (as Raycast and Tinycast put it).
     Calculator
     /// The matches for what is typed.
@@ -53,6 +59,7 @@ pub fn Group.heading(g: Group, query: str) -> str {
         .Applications => "Applications"
         .Commands => "Commands"
         .Items => "Items"
+        .Settings => "System Settings"
         .Calculator => "Calculator"
         .Results => "Results"
         .Files => "Files"
@@ -101,7 +108,9 @@ pub fn root_rows(catalog: bloodtype.catalog.Catalog, query: str, now_ms: u64, of
             if mine { by_alias.push(move row) } else { by_keyword.push(move row) }
         }
     }
-    let rows = move by_alias
+    let rows: Vec<Row> = []
+    if web_address(query) is .Some(url) { rows.push(Row { target: .Action(.Web(url.clone())), title: query.trim().clone(), detail: "Open in Browser", icon: bloodtype.catalog.Icon.symbol("globe"), group: .Results, kind: "Web Address" }) }
+    rows.append_move(move by_alias)
     // A favorite whose item is gone (an uninstalled app) waits unseen until it returns. Typed, a
     // favorite ranks like anything else.
     let favorites = catalog.favorites()
@@ -116,7 +125,7 @@ pub fn root_rows(catalog: bloodtype.catalog.Catalog, query: str, now_ms: u64, of
         let item = catalog.items()[i]
         if !typed && favorites.position(item.key).is_some() { continue }
         let group: Group = if typed { .Results } else if catalog.visits().contains(item.key) { .Suggestions } else {
-            match item.kind { .App => .Applications, .PluginItem => .Items, _ => .Commands }
+            match item.kind { .App => .Applications, .PluginItem => .Items, .Setting => .Settings, _ => .Commands }
         }
         // The keyword rows go after the leading run of titles that start with what was typed.
         if titled && !item.title.lower().starts_with(low) {

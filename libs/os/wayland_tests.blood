@@ -6,25 +6,25 @@ priv fn session(move desktops: Vec<str>) -> bloodtype.platform.Session {
 }
 
 test "shortcuts map to Qt key codes with modifier masks" {
-    assert(qt_shortcut(Keys.parse("cmd+shift+e", false)?) == .Some(0x06000045))
+    assert(qt_shortcut(Keys.parse("ctrl+shift+e", false)?) == .Some(0x06000045))
     assert(qt_shortcut(Keys.parse("super+shift+space", false)?) == .Some(0x12000020))
     assert(qt_shortcut(Keys.parse("super+/", false)?) == .Some(0x1000002f))
-    assert(qt_shortcut(Keys.parse("cmd+1", false)?) == .Some(0x04000031))
+    assert(qt_shortcut(Keys.parse("ctrl+1", false)?) == .Some(0x04000031))
     assert(qt_shortcut(Keys.parse("f5", false)?) == .Some(0x01000034))
     assert(qt_shortcut(Keys.parse("f21", false)?) == .Some(0x01000044))
     assert(qt_shortcut(Keys.parse("printscreen", false)?) == .Some(0x01000009))
-    assert(qt_shortcut(Keys.parse("cmd+return", false)?) == .Some(0x05000004))
+    assert(qt_shortcut(Keys.parse("ctrl+return", false)?) == .Some(0x05000004))
     assert(qt_shortcut(Keys.parse("alt+comma", false)?) == .Some(0x0800002c))
     assert(qt_shortcut(Keys { code: 65535 }) is .None)
 }
 
 test "Shift with digits and punctuation also binds the shifted symbol KWin reports" {
-    assert(qt_shifted(Keys.parse("cmd+shift+1", false)?) == .Some(0x04000021))
-    assert(qt_shifted(Keys.parse("cmd+shift+slash", false)?) == .Some(0x0400003f))
+    assert(qt_shifted(Keys.parse("ctrl+shift+1", false)?) == .Some(0x04000021))
+    assert(qt_shifted(Keys.parse("ctrl+shift+slash", false)?) == .Some(0x0400003f))
     assert(qt_shifted(Keys.parse("alt+shift+comma", false)?) == .Some(0x0800003c))
-    assert(qt_shifted(Keys.parse("cmd+shift+a", false)?) is .None)
-    assert(qt_shifted(Keys.parse("cmd+shift+f5", false)?) is .None)
-    assert(qt_shifted(Keys.parse("cmd+1", false)?) is .None)
+    assert(qt_shifted(Keys.parse("ctrl+shift+a", false)?) is .None)
+    assert(qt_shifted(Keys.parse("ctrl+shift+f5", false)?) is .None)
+    assert(qt_shifted(Keys.parse("ctrl+1", false)?) is .None)
 }
 
 test "GVariant strings escape quotes, slashes and newlines" {

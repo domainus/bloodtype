@@ -106,7 +106,9 @@ function describe(e) {
   return e && e.message ? String(e.message) : String(e);
 }
 function enter(name, type) {
-  command = config.commands.find((c) => c.name === name) || command;
+  const [folder, short] = name.split("/");
+  const other = short === undefined ? undefined : ((folder === "tools" ? config.tools : config.widgets) || []).find((c) => c.name === short);
+  command = config.commands.find((c) => c.name === name) || (other ? { arguments: [], keywords: [], mode: "no-view", ...other } : command);
   launchType = type || "userInitiated";
   closed = false;
 }
@@ -1683,6 +1685,76 @@ var init_actions = __esm(() => {
   MODIFIERS = { cmd: "cmd", ctrl: "ctrl", opt: "alt", alt: "alt", shift: "shift", windows: "cmd" };
 });
 
+function latest(points) {
+  const all = (Array.isArray(points) ? points : []).map((p) => p && typeof p === "object" ? p.value : p).filter((v) => typeof v === "number");
+  return all.length ? String(Math.round(all[all.length - 1] * 100) / 100) : "";
+}
+function told(kind, p) {
+  if (kind === "Charts")
+    return { name: words2(p.title), value: accessories(p) || latest(p.points) };
+  if (kind === "List")
+    return { name: words2(p.title), value: line(p.subtitle, accessories(p)) };
+  const fraction = part(p.fraction);
+  return { name: line(p.title, p.subtitle), value: words2(p.value) || (fraction === undefined ? "" : Math.round(fraction * 100) + "%"), fraction };
+}
+function items(kind, all) {
+  const found = all.filter((n) => n.kind === `Widget.${kind}.Item`).map((n) => ({ ...told(kind, n.props), icon: n.props.icon }));
+  if (!found.length)
+    return;
+  if (found.length > 1)
+    return { lines: found.slice(0, MOST_LINES).map((i) => kind === "List" ? line(i.name, i.value) : i.value ? `${i.name}: ${i.value}` : i.name) };
+  const [one] = found;
+  return kind === "List" ? { value: one.name, subtitle: one.value || undefined, image: toImage(one.icon) } : { value: one.value || one.name, subtitle: one.value ? one.name : undefined, progress: one.fraction };
+}
+function media(p) {
+  const m = p.media;
+  if (!m)
+    return;
+  const at = m.position + (m.isPlaying ? Math.max(0, Date.now() - ms(m.observedAt)) / 1000 : 0);
+  return { value: words2(m.title), subtitle: words2(m.artist) || undefined, image: toImage(m.artwork) || toImage(m.appIcon), progress: m.duration ? part(at / m.duration) : undefined };
+}
+function timer(p) {
+  const ends = ms(p.endsAt), started = ms(p.startedAt), paused = ms(p.pausedAt);
+  if (ends === undefined && started === undefined)
+    return;
+  const now = paused === undefined ? Date.now() : paused;
+  const subtitle = line(p.subtitle, paused === undefined ? "" : "Paused") || undefined;
+  if (ends === undefined)
+    return { value: words2(p.title), subtitle, date: paused === undefined ? started : undefined };
+  const length = typeof p.duration === "number" && p.duration > 0 ? p.duration : undefined;
+  return { value: words2(p.title), subtitle, date: paused === undefined ? ends : undefined, progress: length ? part(1 - (ends - now) / length) : undefined };
+}
+function toCard(node, panel) {
+  const p = node.props, kind = node.kind.slice("Widget.".length);
+  const empty = node.children.find((n) => n.kind === "Widget.EmptyState");
+  const shows = kind === "Status" ? { value: words2(p.title), subtitle: words2(p.subtitle) || undefined } : kind === "Media" ? media(p) : kind === "Timer" ? timer(p) : items(kind, node.children);
+  const data = shows || (empty ? { value: words2(empty.props.title), subtitle: words2(empty.props.subtitle) || undefined } : {});
+  const first = node.children.find((n) => n.props.actions);
+  const actions = (flatten(toActions(p.actions, panel)) || flatten(toActions(first && first.props.actions, panel)) || []).filter((a) => !["Submenu", "PickDate", "ToggleQuickLook"].includes(a.kind)).slice(0, MOST_ACTIONS);
+  if (kind === "Media" && p.media && typeof p.onTogglePlayback === "function") {
+    panel.handlers.set(`
+toggle-playback`, () => p.onTogglePlayback());
+    actions.unshift({ kind: "Plugin", id: "toggle-playback", title: p.media.isPlaying ? "Pause" : "Play", icon: { symbol: p.media.isPlaying ? "pause" : "play" } });
+  }
+  return { ...data, actions: actions.length ? actions.slice(0, MOST_ACTIONS) : undefined };
+}
+var template = (name, statics) => component("Widget." + name, { Item: component(`Widget.${name}.Item`), ...statics }), Widget, MOST_LINES = 3, MOST_ACTIONS = 3, words2 = (v) => v === null || v === undefined ? "" : typeof v === "object" && ("value" in v) ? words2(v.value) : String(v), ms = (v) => v instanceof Date ? v.getTime() : typeof v === "number" ? v : undefined, part = (v) => typeof v === "number" && isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined, line = (...all) => all.map(words2).filter(Boolean).join(" · "), accessories = (p) => line(...(Array.isArray(p.accessories) ? p.accessories : []).map((a) => a && a.text));
+var init_widget = __esm(() => {
+  init_react();
+  init_actions();
+  init_images();
+  Widget = {
+    EmptyState: component("Widget.EmptyState"),
+    Charts: template("Charts"),
+    Gauges: template("Gauges", { Variant: { Ring: "ring", Dial: "dial" } }),
+    List: template("List", { Layout: { Tiles: "tiles", Rows: "rows" } }),
+    Stats: template("Stats"),
+    Media: component("Widget.Media"),
+    Status: component("Widget.Status"),
+    Timer: component("Widget.Timer")
+  };
+});
+
 function day(d) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
@@ -1777,11 +1849,13 @@ var init_form = __esm(() => {
 
 function toView(nodes, root) {
   const view = { data: null, loading: false, handlers: new Map, dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map };
-  const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form");
+  const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form" || n.kind.startsWith("Widget."));
   if (!node)
     view.data = { kind: "detail", markdown: "" };
   else if (node.kind === "Detail")
     view.data = detail(node, root, view);
+  else if (node.kind.startsWith("Widget."))
+    view.data = toCard(node, panel(root, view, null));
   else if (node.kind === "Form")
     view.data = form(node, root, view);
   else
@@ -1949,6 +2023,7 @@ var text2 = (v) => v === null || v === undefined || v === "" ? undefined : Strin
 var init_view = __esm(() => {
   init_actions();
   init_images();
+  init_widget();
   init_form();
   RATIOS = ["1", "3/2", "2/3", "4/3", "3/4", "16/9", "9/16"];
   SIZES = { small: 8, medium: 5, large: 3 };
@@ -2167,6 +2242,13 @@ function addPreferences(ctx, config) {
   for (const c of config.commands)
     for (const p of c.preferences)
       add(p, c.title + ": ");
+  for (const c of [...config.tools || [], ...config.widgets || []])
+    for (const p of c.preferences)
+      add(p, c.title + ": ");
+  for (const c of config.commands) {
+    if (c.mode === "menu-bar")
+      ctx.AddPreference({ id: `menubar.${c.name}`, title: `${c.title}: show in the menu bar`, type: "checkbox", description: "On Linux, in the system tray.", default: false });
+  }
 }
 function register(ctx, config, does) {
   addPreferences(ctx, config);
@@ -2185,10 +2267,25 @@ function register(ctx, config, does) {
     } else
       ctx.AddView(Object.assign({}, shown, does.hooks(name, name)));
   }
-  if (config.commands.some((c) => c.mode === "view"))
+  const bars = config.commands.filter((c) => c.mode === "menu-bar");
+  for (const command of bars) {
+    const on = ["start", "preferences"];
+    if (command.interval)
+      on.push({ every: command.interval });
+    ctx.AddBackgroundTask({ id: command.name, on, run: () => does.task(command) });
+  }
+  if (bars.length)
+    ctx.AddCommand({ id: MENU, title: config.title, hidden: true, run: (props) => does.menu(props || {}) });
+  for (const { name, title, description, input, instructions, asks } of config.tools || []) {
+    ctx.AddTool({ id: name, title, description, input, instructions, confirm: asks ? (given) => does.tool(name, "confirm", given) : undefined, run: (given) => does.tool(name, "run", given) });
+  }
+  for (const { name, title, description, icon, interval } of config.widgets || []) {
+    ctx.AddWidget({ id: name, title, description, icon, every: interval || "1m", render: () => does.widget(name, "render"), onAction: (action) => does.widget(name, "onAction", action) });
+  }
+  if (bars.length || (config.widgets || []).length || config.commands.some((c) => c.mode === "view"))
     ctx.AddView(Object.assign({ id: PUSHED, title: config.title, hidden: true }, does.hooks(PUSHED, null)));
 }
-var PUSHED = "raycast-pushed";
+var PUSHED = "raycast-pushed", MENU = "raycast-menu";
 var init_register = () => {};
 
 function draw(root, expand) {
@@ -2276,11 +2373,88 @@ var init_screens = __esm(() => {
   targets = new Map;
 });
 
+function Item(props) {
+  const { submenu } = useContext(Place);
+  const act = (item, title) => createElement(Action, { title, icon: item.icon, shortcut: item.shortcut, onAction: () => item.onAction({ type: "left-click" }) });
+  const other = props.alternate && props.alternate.props;
+  const actions = props.onAction && createElement(Panel, null, act(props, "Run"), other && other.onAction ? act(other, String(other.title)) : null);
+  return createElement(Row, {
+    title: props.title,
+    subtitle: props.subtitle,
+    icon: props.icon,
+    actions,
+    keywords: submenu ? [submenu] : undefined,
+    accessories: submenu ? [{ text: submenu, tooltip: props.tooltip }] : undefined
+  });
+}
+function Section(props) {
+  const place = useContext(Place);
+  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu } }, props.children);
+  return place.section ? inner : createElement(Rows, { title: props.title }, inner);
+}
+function Submenu(props) {
+  const place = useContext(Place), title = String(props.title);
+  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu ? `${place.submenu} › ${title}` : title } }, props.children);
+  return place.section ? inner : createElement(Rows, { title }, inner);
+}
+function Bar(props) {
+  face = { title: props.title ? String(props.title) : undefined, tooltip: props.tooltip ? String(props.tooltip) : undefined };
+  return createElement(List, { isLoading: props.isLoading, navigationTitle: props.title || props.tooltip }, createElement(Fragment, null, props.children), createElement(Empty, { title: props.isLoading ? "Loading…" : "Nothing Here Now" }));
+}
+function toBar(name, title, data, icon) {
+  const row = (r) => {
+    const inside = (r.accessories || []).map((a) => a.text).find(Boolean);
+    const words = [inside ? `${inside} › ${r.title}` : r.title, r.subtitle].filter(Boolean).join("  ");
+    const action = r.actions && r.actions[0];
+    return action ? { title: words, command: MENU, context: { command: name, item: r.id, action: action.id } } : { title: words };
+  };
+  const rows = (data.items || []).map(row);
+  for (const s of data.sections || []) {
+    if (rows.length)
+      rows.push({ type: "separator" });
+    if (s.title)
+      rows.push({ type: "header", title: s.title });
+    rows.push(...s.items.map(row));
+  }
+  const picture = icon && icon.asset ? { asset: icon.asset } : undefined;
+  return { id: name, title: face.title || (picture ? undefined : title), tooltip: face.tooltip || title, icon: picture, rows };
+}
+var List, Row, Rows, Empty, Panel, Action, Place, face, MenuBarExtra;
+var init_menubar = __esm(() => {
+  init_register();
+  init_react();
+  List = component("List");
+  Row = component("List.Item");
+  Rows = component("List.Section");
+  Empty = component("List.EmptyView");
+  Panel = component("ActionPanel");
+  Action = component("Action");
+  Place = createContext({ section: false, submenu: "" });
+  face = {};
+  MenuBarExtra = Object.assign(Bar, { Item, Section, Submenu, Separator: () => null });
+});
+
+async function tool(module2, name, hook, input) {
+  enter("tools/" + name);
+  const made = await module2();
+  if (hook === "run")
+    return await made.main(input) ?? null;
+  const ask = made.all && (made.all.confirmation || made.all.default && made.all.default.confirmation);
+  const said = typeof ask === "function" ? await ask(input) : undefined;
+  if (!said)
+    return;
+  return { message: said.message ? String(said.message) : undefined, info: INFO(said.info), destructive: said.style === "destructive" };
+}
+var INFO = (v) => (Array.isArray(v) ? v : []).filter((i) => i && i.value !== undefined && i.value !== null).map((i) => ({ name: String(i.name), value: String(i.value) }));
+var init_tools = __esm(() => {
+  init_host();
+});
+
 function entry(module2, name) {
   const made = module2 && module2.default !== undefined ? module2.default : module2;
   const found = made && made.default !== undefined ? made.default : made;
   if (typeof found !== "function")
-    throw new Error(`Command "${name}" has no default export to run`);
+    throw new Error(`"${name}" has no default export to run`);
   return found;
 }
 async function load(loaders, name) {
@@ -2306,6 +2480,38 @@ async function noView(loaders, command, given) {
   if (toast !== null && !closed)
     service("HUD").Show(toast);
   return nav || undefined;
+}
+async function stand(loaders, name) {
+  enter(name, "background");
+  const root = new Root("standing:" + name, createElement(await load(loaders, name), { launchType: "background", arguments: {} }), name, null, null);
+  root.draw();
+  const { pagination, ...data } = await root.answer(CARD_MS, () => false, CARD_MS);
+  const old = standing.get(name);
+  standing.set(name, root);
+  if (old)
+    old.close();
+  return { root, data };
+}
+async function pressed(loaders, name, item, action) {
+  const root = standing.get(name) || (await stand(loaders, name)).root;
+  enter(name);
+  const handler = root.view.handlers.get(handlerKey(item, action));
+  if (!handler)
+    throw new Error("That isn't there any more");
+  const nav = await root.act(() => handler());
+  return nav && nav.reload ? undefined : nav;
+}
+async function menuBar(loaders, command) {
+  if (service("Preferences").Get(`menubar.${command.name}`) !== true) {
+    const old = standing.get(command.name);
+    standing.delete(command.name);
+    if (old)
+      old.close();
+    await call("MenuBar", "Hide", command.name);
+    return;
+  }
+  const { data } = await stand(loaders, command.name);
+  await call("MenuBar", "Show", toBar(command.name, command.title, data, command.icon));
 }
 function hooks(command, loaders) {
   const enter2 = (root, props) => {
@@ -2381,18 +2587,38 @@ function launch2(ctx, config2, loaders) {
   register(ctx, config2, {
     run: (command, props) => command.mode === "no-view" ? noView(loaders, command, props) : { push: command.name + "-view", props: launch({ arguments: props.arguments, launchContext: props.context }) },
     task: async (command) => {
-      await noView(loaders, command, { launchType: "background" });
+      if (command.mode === "menu-bar")
+        await menuBar(loaders, command);
+      else
+        await noView(loaders, command, { launchType: "background" });
     },
+    menu: async (given) => {
+      const { command: name, item, action } = given.context || {}, command = config2.commands.find((c) => c.name === name);
+      if (!command)
+        return;
+      const nav = await pressed(loaders, name, item, action);
+      await menuBar(loaders, command);
+      return nav;
+    },
+    tool: (name, hook, input) => tool(async () => {
+      const main = await load(loaders, "tools/" + name);
+      return { main, all: await loaders["tools/" + name]() };
+    }, name, hook, input),
+    widget: async (name, hook, action) => hook === "render" ? card((await stand(loaders, "widgets/" + name)).data) : pressed(loaders, "widgets/" + name, null, action),
     hooks: (_view, command) => hooks(command, loaders)
   });
 }
-var typeOf = (launchType) => launchType === "background" ? "background" : "userInitiated";
+var typeOf = (launchType) => launchType === "background" ? "background" : "userInitiated", standing, CARD_MS = 15000, card = (data) => data.kind ? null : data;
 var init_launcher = __esm(() => {
   init_host();
   init_screens();
   init_root();
   init_actions();
   init_register();
+  init_react();
+  init_menubar();
+  init_tools();
+  standing = new Map;
 });
 
 async function showToast(options, title, message) {
@@ -2523,57 +2749,8 @@ var init_ai = __esm(() => {
   init_host();
 });
 
-var NO_BROWSER = "Blood Type has no browser extension, so it can't read browser tabs", BrowserExtension;
 var init_windows = __esm(() => {
   init_host();
-  BrowserExtension = {
-    async getTabs() {
-      throw new Error(NO_BROWSER);
-    },
-    async getContent() {
-      throw new Error(NO_BROWSER);
-    }
-  };
-});
-
-function Item(props) {
-  const { submenu } = useContext(Place);
-  const act = (item, title) => createElement(Action, { title, icon: item.icon, shortcut: item.shortcut, onAction: () => item.onAction({ type: "left-click" }) });
-  const other = props.alternate && props.alternate.props;
-  const actions = props.onAction && createElement(Panel, null, act(props, "Run"), other && other.onAction ? act(other, String(other.title)) : null);
-  return createElement(Row, {
-    title: props.title,
-    subtitle: props.subtitle,
-    icon: props.icon,
-    actions,
-    keywords: submenu ? [submenu] : undefined,
-    accessories: submenu ? [{ text: submenu, tooltip: props.tooltip }] : undefined
-  });
-}
-function Section(props) {
-  const place = useContext(Place);
-  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu } }, props.children);
-  return place.section ? inner : createElement(Rows, { title: props.title }, inner);
-}
-function Submenu(props) {
-  const place = useContext(Place), title = String(props.title);
-  const inner = createElement(Place.Provider, { value: { section: true, submenu: place.submenu ? `${place.submenu} › ${title}` : title } }, props.children);
-  return place.section ? inner : createElement(Rows, { title }, inner);
-}
-function Bar(props) {
-  return createElement(List, { isLoading: props.isLoading, navigationTitle: props.title || props.tooltip }, createElement(Fragment, null, props.children), createElement(Empty, { title: props.isLoading ? "Loading…" : "Nothing Here Now" }));
-}
-var List, Row, Rows, Empty, Panel, Action, Place, MenuBarExtra;
-var init_menubar = __esm(() => {
-  init_react();
-  List = component("List");
-  Row = component("List.Item");
-  Rows = component("List.Section");
-  Empty = component("List.EmptyView");
-  Panel = component("ActionPanel");
-  Action = component("Action");
-  Place = createContext({ section: false, submenu: "" });
-  MenuBarExtra = Object.assign(Bar, { Item, Section, Submenu, Separator: () => null });
 });
 
 class TokenSet {
@@ -2791,6 +2968,7 @@ var init_api = __esm(() => {
   init_feedback();
   init_storage();
   init_menubar();
+  init_widget();
   init_oauth();
   init_windows();
   Metadata = component("Metadata", {
@@ -2924,7 +3102,7 @@ var init_api = __esm(() => {
     textSize: "medium",
     isDevelopment: false,
     supportsANSI: false,
-    canAccess: (api) => !!api && api !== BrowserExtension
+    canAccess: (api) => !!api
   };
   clearClipboard = Clipboard.clear;
   ({ getItem: getLocalStorageItem, setItem: setLocalStorageItem, removeItem: removeLocalStorageItem, allItems: allLocalStorageItems, clear: clearLocalStorage } = LocalStorage);

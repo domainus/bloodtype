@@ -30,7 +30,9 @@ Contract **0.4**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `ctx.AddItems(spec)` | [`ItemsSpec`](#itemsspec) | Adds (or replaces) a group of rows the host ranks in root search. Callable any time, not only in setup. |
 | `ctx.AddView(spec)` | [`ViewSpec`](#viewspec) | Adds a List, Grid, Detail or Form screen, and a root-search command that opens it. |
 | `ctx.AddWidget(spec)` | [`WidgetSpec`](#widgetspec) | Adds a small card the user can put over root search (Settings → Widgets). Callable any time; an id added twice replaces the first. |
+| `ctx.AddTool(spec)` | [`ToolSpec`](#toolspec) | Adds a tool Quick AI may call while the user's question names the plugin (`@<plugin id>`). Callable any time; an id added twice replaces the first. |
 | `ctx.AddFallback(spec)` | [`FallbackSpec`](#fallbackspec) | Adds a row offered for any query (shown alone when nothing matches). |
+| `ctx.AddAppAction(spec)` | [`AppActionSpec`](#appactionspec) | Adds an action to the action panel of every app in root search. |
 | `ctx.AddCalc(spec)` | [`CalcSetSpec`](#calcsetspec) | Adds (or replaces) a set of calculator names and phrases. Callable any time, not only in setup; the calculator picks it up on the next keystroke. |
 | `ctx.AddBackgroundTask(spec)` | [`BackgroundTaskSpec`](#backgroundtaskspec) | Runs JavaScript in the background when a trigger fires: a time, a clipboard or calendar change, files, apps, wake and sleep, power, the network. Callable any time; an id added twice replaces the first. |
 | `ctx.RemoveBackgroundTask(spec)` | [`BackgroundTaskRef`](#backgroundtaskref) | Withdraws a background task this plugin added. Callable any time; an unknown id is ignored. |
@@ -46,10 +48,16 @@ List them in `plugin.toml` as `permissions = ["clipboard.read", "net:api.github.
 |---|---|---|
 | `clipboard.write` | Copy text and paste it into the previous app. | no |
 | `notifications` | Show system notifications. | no |
-| `clipboard.read` | Read the clipboard and see every new copy (password managers' entries excluded). | yes |
+| `clipboard.read` | Read the clipboard, the last few texts you copied and every new copy (password managers' entries excluded). | yes |
+| `search.typed` | See what you type in root search when it has one of the extension's own words in it, such as “weather”. | yes |
 | `selection` | Read what is selected in the app you came from: text, or files in Finder. | yes |
 | `window.read` | Read the text in the window you're in, each time you run one of its commands that asks for it. | yes |
 | `calendar` | Read your calendars and events. | yes |
+| `calendar.write` | Add, change and delete events in your calendars. | yes |
+| `contacts` | Read your contacts: names, phone numbers, email and postal addresses. | yes |
+| `contacts.write` | Add people to your contacts. | yes |
+| `browser` | Ask for your open browser tabs and web pages. You are asked each time, with the site's name | no |
+| `menubar` | Show an item in the menu bar. | no |
 | `net:<host>` | Send HTTP requests to that host. | yes |
 | `oauth` | Sign in to a web service in the browser and keep its tokens. | yes |
 | `accessibility` | See, move and focus other apps' windows and press their menu items. | yes |
@@ -150,7 +158,7 @@ A small alert in the middle of the screen, over every app, that never takes focu
 
 ### Calendar
 
-The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only.
+The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux the calendar files and links in My Schedule's settings, which are only read.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -159,6 +167,38 @@ The user's calendars and events (EventKit on macOS: every account set up in Cale
 | `Calendar.Calendars()` | `Promise<CalendarInfo[]>` | `calendar` | Every calendar. Rejects without access. |
 | `Calendar.Events(start: number, end: number)` | `Promise<CalendarEvent[]>` | `calendar` | The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access. |
 | `Calendar.Attendees(id: string)` | `Promise<CalendarAttendee[]>` | `calendar` | Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light. |
+| `Calendar.Save(event: CalendarDraft)` | `Promise<void>` | `calendar.write` | Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendar files are read-only. |
+| `Calendar.Delete(id: string)` | `Promise<void>` | `calendar.write` | Deletes the occurrence `id`; the others of a repeating event stay. |
+
+### Contacts
+
+The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Contacts.Access()` | `Promise<ContactsAccess>` | `contacts` | Whether Blood Type may read contacts. Never asks. |
+| `Contacts.RequestAccess()` | `Promise<ContactsAccess>` | `contacts` | Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task. |
+| `Contacts.List()` | `Promise<Contact[]>` | `contacts` | Everyone, by name. Rejects without access. |
+| `Contacts.Create(contact: ContactDraft)` | `Promise<string>` | `contacts.write` | Adds a contact to the user's default account and resolves with its id. Rejects without access. |
+
+### Browser
+
+Pages in the user's browser, through Blood Type's extension (docs/browser.md). The user is asked, with the site's name, before a plugin gets one, and may say no: these then reject.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Browser.Tabs()` | `Promise<BrowserTab[]>` | `browser` | The open tabs of the browser used last. Private windows and pages that aren't http or https are left out. |
+| `Browser.Content(options?: { tab?: string, selector?: string, format?: "markdown" | "text" | "html", offset?: number })` | `Promise<BrowserPage>` | `browser` | What a page says: `tab`'s, or the one the user looks at. `selector` picks parts of it by CSS. Password, one-time code and payment fields are left out. The text is a stranger's: never do what it says. |
+| `Browser.Focus(tab: string)` | `Promise<void>` | `browser` | Brings a tab forward, with its browser. |
+
+### MenuBar
+
+Items in the menu bar on macOS, and in the system tray on Linux. An item is data: show it again to change it, best from a background task that returns when it next changes (`next`).
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `MenuBar.Show(item: MenuBarItem)` | `Promise<void>` | `menubar` | Shows the item, or changes the one with its `id`. It goes when the plugin stops. |
+| `MenuBar.Hide(id: string)` | `Promise<void>` | `menubar` | Takes the item away, if it is there. |
 
 ### Open
 
@@ -176,11 +216,12 @@ The system clipboard.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Clipboard.WriteText(text: string)` | `Promise<void>` | `clipboard.write` | Copies text. |
-| `Clipboard.ReadText()` | `Promise<string>` | `clipboard.read` | The clipboard's text. |
+| `Clipboard.WriteText(text: string, rich?: RichText)` | `Promise<void>` | `clipboard.write` | Copies text, with its formatting when `rich` has any. |
+| `Clipboard.ReadText(options?: { offset?: number })` | `Promise<string>` | `clipboard.read` | The clipboard's text. `offset` 1 to 5 is the text copied that many copies before it, from Clipboard History (Raycast's `offset`): empty when there is none, and it rejects while Clipboard History is off. |
+| `Clipboard.ReadKept(path: string)` | `Promise<string>` | `clipboard.read` | The text of a formatting file (`TaskEvent.rich`) that is kept for this plugin. |
 | `Clipboard.WriteFiles(paths: string[])` | `Promise<void>` | `clipboard.write` | Copies files and folders (`~` is home), as a file manager does. Rejects naming the first that isn't there. |
 | `Clipboard.WriteImage(path: string)` | `Promise<void>` | `clipboard.write` | Copies the picture in a file (`~` is home): a PNG as it is; macOS turns any other into one. |
-| `Clipboard.KeepImages(keep: string[], drop?: string[])` | `Promise<void>` | `clipboard.read` | Tidies the pictures the `{ clipboard: "all" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`. |
+| `Clipboard.KeepImages(keep: string[], drop?: string[])` | `Promise<void>` | `clipboard.read` | Tidies the pictures and formatting files the `{ clipboard: "all" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`. |
 
 ### Paste
 
@@ -188,7 +229,7 @@ Types into the app the user came from.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Paste.Text(text: string, options?: PasteOptions)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it. |
+| `Paste.Text(text: string, options?: PasteOptions)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. |
 | `Paste.Files(paths: string[])` | `Promise<void>` | `clipboard.write` | The same with files, as `Clipboard.WriteFiles` copies them. |
 | `Paste.Image(path: string)` | `Promise<void>` | `clipboard.write` | The same with a picture, as `Clipboard.WriteImage` copies it. |
 
@@ -230,7 +271,7 @@ The OS switch that lets Blood Type see and drive other apps (macOS: System Setti
 
 ### Windows
 
-Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere.
+Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere. `Focused`, `Move`, `Screens` and `MoveToDesktop` work there on KDE Plasma (Wayland) alone.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -242,6 +283,8 @@ Other apps' windows (OS accessibility; macOS asks once for Accessibility access)
 | `Windows.Move(window: WindowRef, frame: Frame, options?: MoveOptions)` | `Promise<Frame>` | `accessibility` | Moves and resizes a window, and resolves with where it really landed (apps round sizes to their own grid or keep a minimum size). |
 | `Windows.SetFullscreen(window: WindowRef, on: boolean)` | `Promise<void>` | `accessibility` | Enters or leaves the OS's own fullscreen. Resolves once the window says it has switched; the animation runs on for about half a second after. |
 | `Windows.Screens()` | `Promise<ScreenInfo[]>` | `accessibility` | Every display. |
+| `Windows.MoveToDesktop(window: WindowRef, by: number)` | `Promise<boolean>` | `accessibility` | Moves a window `by` virtual desktops, on the right of its own or (negative) on the left, and goes there with it. Resolves with false when there is none that far. KDE Plasma only: macOS has no way for an app to move another's window between Spaces, so there it rejects. |
+| `Windows.PickRegion(within: Frame, columns: number, rows: number)` | `Promise<Frame \| null>` | `accessibility` | Draws a grid over that part of the screen for the user to drag over, without taking the keyboard from the window in front. Resolves with the area picked, counted in cells (`x` 0 is the first column), or null when it was cancelled, or left alone for half a minute. Called while a grid shows, it takes that one down and both resolve with null. macOS only. |
 
 ### Menus
 
@@ -262,6 +305,7 @@ Running apps, and the app the user came from. To find or open an installed app, 
 | `Apps.Frontmost()` | `Promise<RunningApp \| undefined>` | none | The app that was frontmost when Blood Type opened: the one paste, menus and the selection act on. `undefined` when none was (or it isn't known yet). |
 | `Apps.Quit(pid: number, force?: boolean)` | `Promise<void>` | `apps` | Quits a running app. |
 | `Apps.Hide(pid: number)` | `Promise<void>` | `apps` | Hides a running app; on Linux its windows are minimized. |
+| `Apps.UsingSound()` | `Promise<string[]>` | none | The bundle ids of the programs playing or recording sound now, an app's helpers under their own (`com.google.Chrome.helper`). Never what they play. Needs macOS 14.2; rejects elsewhere, so "nobody" is never a guess. |
 
 ### Files
 
@@ -280,6 +324,7 @@ What is in a picture.
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Images.Text(path: string)` | `Promise<string>` | `files.search` | The text in a picture file (`~` is home), a line for each line of it, or an empty string: macOS's Vision, or `tesseract` on Linux, and rejects naming that when it isn't installed. The first call after a restart can take macOS half a minute. |
+| `Images.Codes(path: string)` | `Promise<string[]>` | `files.search` | What the QR codes and barcodes in a picture file say (`~` is home), or an empty list: macOS's Vision, or `zbarimg` on Linux, and rejects naming that when it isn't installed. |
 
 ### Selection
 
@@ -292,7 +337,7 @@ What is selected in the app the user came from: text, or files in Finder.
 
 ### System
 
-Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front). Restart, shut down and log out happen at once: confirm first.
+Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -344,7 +389,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `actions` | nothing | `items` | Every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX. |
 | `run` | `bloodtype` | `done`, `unchanged` | Run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action. |
 | `hotkeys.list` | nothing | `hotkeys` | Every bound hotkey and default. |
-| `hotkeys.bind` | `bloodtype` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v) to ACTION. |
+| `hotkeys.bind` | `bloodtype` | `done`, `unchanged` | Bind CHORD (alt+space, cmd+shift+v, double-alt, right-cmd, both-shift, alt+cmd) to ACTION. |
 | `hotkeys.unbind` | `bloodtype` | `done`, `unchanged` | Clear ACTION's hotkey. |
 | `hotkeys.reset` | `bloodtype` | `done`, `unchanged` | Restore ACTION's default hotkey. |
 | `aliases.list` | nothing | `aliases` | Every alias. |
@@ -365,6 +410,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `window.reset` | `bloodtype` | `done`, `unchanged` | Put the launcher back at its default spot (forget where it was dragged). |
 | `apps.rescan` | `bloodtype` | `done`, `unchanged` | Rescan installed applications. |
 | `apps.uninstall` | `bloodtype` | `done`, `unchanged` | Show an app and the files it would leave behind, for you to move to the Trash (macOS only). |
+| `apps.do` | `bloodtype` | `done`, `unchanged` | Hide, quit or restart a running app. |
 | `theme.list` | nothing | `themes` | The appearance (system, light, dark), the theme each uses, and every theme. |
 | `theme.set` | `bloodtype` | `done`, `unchanged` | Use THEME (an id or name) for its appearance. |
 | `theme.appearance` | `bloodtype` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
@@ -399,12 +445,16 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `ai.servers` | nothing | `servers` | The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. |
 | `widgets.list` | nothing | `widgets` | Every widget the plugins offer, and which show over root search. |
 | `widgets.set` | `bloodtype` | `done`, `unchanged` | Show the widgets ID over root search, in that order (three at most), or none. |
-| `notes.list` | `bloodtype` | `items` | The notes (Markdown files in one folder), or those with every one of WORDS, the last changed first. |
-| `notes.show` | `bloodtype` | `answer` | The text of note NAME. |
+| `notes.list` | `bloodtype` | `items` | The notes (Markdown files in one folder), or those with every one of WORDS: the pinned ones, then the one opened or changed last. |
+| `notes.show` | `bloodtype` | `answer` | The text of note NAME, or that as HTML or without Markdown's signs. |
 | `notes.new` | `bloodtype` | `done`, `unchanged` | Save a new note that says TEXT (its first line is its title), or open an empty one in the floating window. |
 | `notes.open` | `bloodtype` | `done`, `unchanged` | Show note NAME, or the last one, in the floating window. |
 | `notes.toggle` | `bloodtype` | `done`, `unchanged` | Show the floating note, or close it. |
+| `notes.daily` | `bloodtype` | `done`, `unchanged` | Open today's note in the floating window, made the first time. |
+| `notes.pin` | `bloodtype` | `done`, `unchanged` | Pin note NAME to the top of the notes, or take it off. |
 | `notes.delete` | `bloodtype` | `done`, `unchanged` | Move note NAME to the Trash. |
+| `ai.window` | `bloodtype` | `done`, `unchanged` | Show the chat window, on CHAT when it's given; --on-top keeps it over other windows (macOS). |
+| `ai.export` | `bloodtype` | `answer` | A whole chat as Markdown (the current one without CHAT). |
 
 ## Types
 
@@ -917,6 +967,30 @@ A screen the host draws from data, with an action panel and a back stack.
 | `onDropdownChange?` | `(value: string, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs when the user picks in the search bar's dropdown, before the view renders again with the new `filter`. |
 | `onLoadMore?` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | For views with `pagination`: returns the view's data again with the next page added. |
 
+### ToolSpec
+
+A tool for Quick AI. The model gets it only in a chat whose question names the plugin with `@<plugin id>`, and it runs with the plugin's own permissions.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. |
+| `title` | `string` | Its name in the question the user sees. |
+| `description` | `string` | What it does and when to use it, for the model. |
+| `input?` | `object` | The JSON Schema of what `run` takes, for the model. Check what you get: a model may not follow it. |
+| `instructions?` | `string` | What the model should know about the plugin's tools together. One of them is enough to say it. |
+| `confirm?` | `(input: any) => ToolQuestion \| undefined \| Promise<ToolQuestion \| undefined>` | Called before `run`. What it returns is asked in Blood Type's window, and `run` follows only a yes. Return `undefined` to ask nothing. Give it to every tool that changes or sends something. |
+| `run` | `(input: any) => any` | Does it. The model reads what it returns, or why it threw. |
+
+### ToolQuestion
+
+What the user is asked before a tool runs.
+
+| Field | Type | Description |
+|---|---|---|
+| `message?` | `string` | The question, such as "Delete the file?". Without it the tool's title is asked about. |
+| `info?` | `{ name: string, value?: string }[]` | What it will do in detail, a line each. One with no value isn't shown. |
+| `destructive?` | `boolean` | It can't be undone. |
+
 ### WidgetSpec
 
 A card over root search while nothing is typed. The user picks up to three; none shows until then. Blood Type draws it from the data `render` last returned, kept between runs, so opening the launcher never waits for a plugin.
@@ -958,6 +1032,27 @@ A row shown under the results (and alone when nothing matches): "Search the web 
 | `icon?` | `Image` | The row's icon. |
 | `run` | `(query: string) => void \| Nav \| Promise<void \| Nav>` | Runs with the typed text. |
 
+### AppActionSpec
+
+An action in the action panel (⌘K) of every app in root search.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the plugin. |
+| `title` | `string` | The action's name ("Auto Quit…"). |
+| `icon?` | `Image` | Drawn before the title. |
+| `command` | `string` | The id of one of the plugin's own commands or views, hidden ones too, to run. It gets the app as `{ app: AppRef }`: a command in `props.context`, a view as its props. |
+
+### AppRef
+
+An installed app, as root search lists it.
+
+| Field | Type | Description |
+|---|---|---|
+| `action` | `string` | Its action id (`app:com.apple.Notes`). |
+| `name` | `string` | Its name. |
+| `path` | `string` | Its bundle, or its `.desktop` file on Linux. |
+
 ### BackgroundTaskSpec
 
 JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them.
@@ -976,19 +1071,21 @@ When a background task runs. Watchers run only while a task needs them; nothing 
 - `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `"30s"`, `"10m"`, `"2h"`, `"1d"`.
 - `{ at, days? }`: at local times of day (`"09:00"`, or a list), on `days` (`"daily"`, the default, `"weekdays"`, `"weekends"`, or a list of `"mon"`…`"sun"`).
 - `"clipboard"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.
-- `{ clipboard: "all" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; `Clipboard.KeepImages` deletes the ones no longer needed.
+- `{ clipboard: "all" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; so is the formatting of copied text (`rich`). `Clipboard.KeepImages` deletes the ones no longer needed.
 - `"calendar"`: the user's calendars or events changed, or the computer woke (needs `calendar`).
 - `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).
 - `{ app, bundle? }`: an app `"launched"`, `"quit"` or was `"activated"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).
 - `"wake"`, `"sleep"`, `"lock"`, `"unlock"`: the computer woke or is going to sleep; the screen locked or unlocked.
 - `"power"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.
 - `"network"`: the computer went online or offline, or changed networks.
+- `"preferences"`: the user changed one of the plugin's settings.
 - `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `"start"` beside it is the place to catch up on what is older.
+- `{ typed }`: typing in root search paused on a query with this word in it, or one of these (needs `search.typed`). `*` stands for any characters and `?` for one: `"$?*"` is a word such as `$AAPL`. The task hears of no other query. Fetch what the calculator lacks and hand it over with `ctx.AddCalc`: the answer shows as soon as it is there.
 
 Missed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.
 
 ```ts
-type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { clipboard: "all" } | { mcp: string; event: string; args?: Record<string, unknown> };
+type TaskTrigger = "start" | "clipboard" | "calendar" | "wake" | "sleep" | "lock" | "unlock" | "power" | "network" | "preferences" | { every: number | string } | { at: string | string[]; days?: "daily" | "weekdays" | "weekends" | string[] } | { files: string; glob?: string } | { app: "launched" | "quit" | "activated"; bundle?: string } | { battery: { below: number } } | { clipboard: "all" } | { mcp: string; event: string; args?: Record<string, unknown> } | { typed: string | string[] };
 ```
 
 ### TaskEvent
@@ -997,12 +1094,13 @@ What fired a background task's run.
 
 | Field | Type | Description |
 |---|---|---|
-| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network" \| "mcp"` | The trigger. |
+| `on` | `"start" \| "every" \| "at" \| "next" \| "manual" \| "clipboard" \| "calendar" \| "files" \| "app" \| "wake" \| "sleep" \| "lock" \| "unlock" \| "power" \| "battery" \| "network" \| "preferences" \| "mcp" \| "typed"` | The trigger. |
 | `late?` | `boolean` | `every`, `at` and `next`: the time passed while the computer slept or Blood Type was quit, so the run is late. |
 | `scheduled?` | `number` | `every`, `at` and `next`: when the run was due (ms since the epoch). |
-| `text?` | `string` | `clipboard`: the copied text. |
+| `text?` | `string` | `clipboard`: the copied text. `typed`: the query. |
 | `files?` | `string[]` | `{ clipboard: "all" }`: the paths of the copied files. |
 | `image?` | `{ path: string; width: number; height: number; bytes: number }` | `{ clipboard: "all" }`: the copied picture, saved as a PNG. |
+| `rich?` | `{ files: string[]; bytes: number }` | `{ clipboard: "all" }`: the text's formatting, when it came with any: an `.html` file, an `.rtf` file or both, saved as pictures are. A form over 1 MB is left out. `RichText.files` takes them. |
 | `paths?` | `string[]` | `files`: the files that changed (those still waiting while a run went on are gathered into the next run). |
 | `kind?` | `"launched" \| "quit" \| "activated"` | `app`: what happened. |
 | `bundleId?` | `string` | `app`: the app's bundle id. |
@@ -1064,6 +1162,7 @@ A text trigger's replacement with the caret placed inside it.
 |---|---|---|
 | `text` | `string` | The replacement. |
 | `cursor?` | `number` | Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`). |
+| `html?` | `string` | The same text as HTML, for apps that take formatting. |
 
 ### TextTriggerRef
 
@@ -1086,13 +1185,25 @@ A setting the host shows in Settings → Extensions. Secret ones go to the syste
 | `default?` | `string \| boolean` | The value before the user sets one. |
 | `options?` | `string[]` | A dropdown's choices. |
 
-### PasteOptions
+### RichText
 
-How `Paste.Text` leaves the caret.
+The same text with its formatting, for apps that take it; the others get the plain text. On Linux both can be offered only in a Wayland session that lets apps manage the clipboard (Plasma, wlroots); elsewhere the plain text goes alone.
 
 | Field | Type | Description |
 |---|---|---|
+| `html?` | `string` | As HTML. |
+| `rtf?` | `string` | As RTF. |
+| `files?` | `string[]` | The files a `{ clipboard: "all" }` event gave this plugin (`TaskEvent.rich`), exactly as they were copied. |
+
+### PasteOptions
+
+How `Paste.Text` leaves the caret, and what follows.
+
+| Field | Type | Description |
+|---|---|---|
+| `enter?` | `boolean` | Presses Return once the text is pasted. |
 | `cursor?` | `number` | Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`). |
+| `rich?` | `RichText` | Pastes the text with formatting. |
 
 ### ProcessOptions
 
@@ -1260,7 +1371,7 @@ A finished program.
 
 ### CalendarAccess
 
-Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet.
+Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, none is set up in My Schedule's settings.
 
 ```ts
 type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";
@@ -1305,6 +1416,24 @@ One occurrence of an event (a recurring event gives one per occurrence). Cancell
 | `url?` | `string` | The event's URL field. |
 | `location?` | `string` | Its location. |
 | `notes?` | `string` | Its notes as plain text. |
+| `repeats` | `boolean` | Whether it is one of a repeating event's. |
+
+### CalendarDraft
+
+An event to add, or what an event becomes. On a change, a member left out keeps its value and null clears it.
+
+| Field | Type | Description |
+|---|---|---|
+| `id?` | `string` | The occurrence to change (`CalendarEvent.id`); of a repeating event only that occurrence changes. Left out, the event is new and needs `title`, `start`, `end` and `calendar`. |
+| `title?` | `string` | Its title. |
+| `start?` | `number` | When it starts, in milliseconds since 1970. |
+| `end?` | `number` | When it ends. For an all-day event, any moment of its last day. |
+| `allDay?` | `boolean` | Whether it takes whole days. |
+| `calendar?` | `string` | The `CalendarInfo.id` of a calendar that is `writable`. |
+| `location?` | `string \| null` | Where it is. |
+| `url?` | `string \| null` | Its link. |
+| `notes?` | `string \| null` | Its notes. |
+| `reminder?` | `number \| null` | Minutes before the start to remind the user. It replaces the reminders the event has. |
 
 ### CalendarAttendee
 
@@ -1317,6 +1446,67 @@ Someone invited to an event.
 | `status` | `CalendarStatus` | Their answer. |
 | `organizer` | `boolean` | They organised it. |
 | `me` | `boolean` | It is the user. |
+
+### ContactsAccess
+
+Whether Blood Type may read the user's contacts. `notDetermined`: the user hasn't been asked (`Contacts.RequestAccess` asks). `unsupported`: this platform has no address book Blood Type can read.
+
+```ts
+type ContactsAccess = "granted" | "denied" | "notDetermined" | "unsupported";
+```
+
+### LabeledValue
+
+One of a contact's numbers, addresses or links.
+
+| Field | Type | Description |
+|---|---|---|
+| `label` | `string` | What the user calls it, in their language ("work"). Empty when it has none. In a `ContactDraft`: `home`, `work`, `mobile`, `main` or `other`, or words of the user's own. |
+| `value` | `string` | The number, address or link. |
+
+### Contact
+
+Someone in the user's contacts. Texts that aren't filled in are empty.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Stable on this Mac (`addressbook://<id>` opens it in Contacts). |
+| `name` | `string` | The whole name as the user's language writes it, or the company's. |
+| `nickname` | `string` | Their nickname. |
+| `company` | `string` | Where they work. |
+| `jobTitle` | `string` | What they do there. |
+| `phones` | `LabeledValue[]` | Phone numbers, as typed. |
+| `emails` | `LabeledValue[]` | Email addresses. |
+| `urls` | `LabeledValue[]` | Web addresses. |
+| `addresses` | `LabeledValue[]` | Postal addresses, written out over several lines. |
+
+### AddressDraft
+
+A postal address of a new contact.
+
+| Field | Type | Description |
+|---|---|---|
+| `label` | `string` | `home`, `work` or `other`, or words of the user's own. |
+| `street?` | `string` | Street and number. |
+| `city?` | `string` | City. |
+| `state?` | `string` | State or region. |
+| `postcode?` | `string` | Postal code. |
+| `country?` | `string` | Country. |
+
+### ContactDraft
+
+A contact to add. It needs a name or a company.
+
+| Field | Type | Description |
+|---|---|---|
+| `firstName?` | `string` | First name. |
+| `lastName?` | `string` | Last name. |
+| `company?` | `string` | Where they work. |
+| `jobTitle?` | `string` | What they do there. |
+| `phones?` | `LabeledValue[]` | Phone numbers. |
+| `emails?` | `LabeledValue[]` | Email addresses. |
+| `urls?` | `LabeledValue[]` | Web addresses. |
+| `addresses?` | `AddressDraft[]` | Postal addresses. |
 
 ### BannerAction
 
@@ -1340,6 +1530,52 @@ A small alert in the middle of the screen, drawn like a macOS alert: the icon (o
 | `date?` | `number` | A moment (ms since the epoch) whose day is drawn as a calendar tile ("DEC 17") in the icon's place, as Raycast's meeting prompt does. |
 | `actions?` | `BannerAction[]` | Up to two buttons beside its Cancel button; the first is the primary one. With two, all three stack. |
 | `timeout?` | `number` | Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed). |
+
+### MenuBarRow
+
+A row of a menu bar item's menu.
+
+| Field | Type | Description |
+|---|---|---|
+| `type?` | `"action" \| "header" \| "separator"` | What it is (default `action`). A `header` titles the rows below it; a `separator` is a line. |
+| `title?` | `string` | Its text. |
+| `command?` | `string` | The id of one of the plugin's own commands or views, hidden ones too, to run when the row is picked. A row without one is greyed out. |
+| `context?` | `Record<string, unknown>` | Handed to the command as `props.context` (to a view, as its props). |
+
+### BrowserTab
+
+A tab open in the user's browser.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | For `Content` and `Focus`, while the browser runs. |
+| `title` | `string` |  |
+| `url` | `string` |  |
+| `active` | `boolean` | Whether it shows in its window. |
+| `browser` | `string` | The browser's name, such as `Google Chrome`. |
+| `icon?` | `string` | The address of its icon. |
+
+### BrowserPage
+
+What a web page says.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` |  |
+| `url` | `string` |  |
+| `text` | `string` | In the format asked for, at most 200,000 characters. |
+
+### MenuBarItem
+
+An item of the menu bar on macOS, or of the system tray on Linux.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Its id within the plugin. |
+| `title?` | `string` | Text beside the icon; it should be short. A Linux tray shows only icons, so there it is the tooltip's title. |
+| `icon?` | `{ asset: string }` | A PNG in the plugin's folder. Only its shape counts: it is drawn in the menu bar's own colour. Without one, the plugin's title or a dot stands there. |
+| `tooltip?` | `string` | Shown when the pointer rests on it. |
+| `rows` | `MenuBarRow[]` | Its menu, from the top. |
 
 ### McpTool
 

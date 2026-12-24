@@ -1,0 +1,138 @@
+/// What only a script inside KWin can do to a window on Plasma: read the one in front, put one
+/// somewhere, move one to another desktop, and say how big the displays are. Any app of the session may
+/// load such a script over the session bus (`org.kde.kwin.Scripting`, `scripting.cpp` in KWin). Each
+/// does one thing, calls back with what it found, and is unloaded.
+namespace bloodtype.os
+
+priv const KWIN_MS: u64 = 3_000
+/// How long an app gets to draw itself at a new size before the window is measured.
+priv const KWIN_SETTLE_MS: i64 = 120
+
+/// What every script starts with.
+priv const KWIN_HELPERS: str = "const box = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });\nconst named = (key) => workspace.windowList().find((w) => String(w.internalId) === key);\n"
+
+/// The whole script around `body`, whose `return` is the answer `who` gets as JSON.
+fn kwin_script(who: str, body: str) -> str {
+    "${KWIN_HELPERS}let said;\ntry { said = { ok: (() => { ${body} })() }; } catch (e) { said = { error: String(e) }; }\ncallDBus(${quoted(who)}, \"/\", \"app.bloodtype.Script\", \"answer\", JSON.stringify(said));\n"
+}
+
+priv fn quoted(text: str) -> str { std.json.encode<std.json.Value>(.Str(text.clone())) }
+
+/// What a script called back with.
+fn kwin_said(text: str) -> std.json.Value fails { Refused } {
+    let said = try { std.json.decode<std.json.Value>(text)? } catch { std.json.Bad { .. } => fail Refused { why: "KWin sent something unreadable" } }
+    if said.get_view("error") is .Some(e) { fail Refused { why: "KWin: ${e.as_str() ?? "the script failed"}" } }
+    if said.get_view("ok") is .Some(v) { v.to_owned() } else { .Null }
+}
+
+priv fn scripting(member: str) -> BusMethod { BusMethod { name: "org.kde.KWin", path: "/Scripting", iface: "org.kde.kwin.Scripting", member: member.clone() } }
+
+/// Runs `body` inside KWin and waits for what it returns.
+priv fn kwin_run(session: bloodtype.platform.Session, body: str) -> std.json.Value needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Refused } {
+    if !(session.display is .Wayland) { fail Refused { why: "Moving other apps' windows needs KDE Plasma on Wayland" } }
+    let bus = Bus.connect(session)?
+    defer { close_raw(bus.fd) }
+    // The bus gives every connection a name of its own, so two scripts never share one.
+    let plugin = "bloodtype${bus.name.replace(":", "-").replace(".", "-")}"
+    let path = "${session.runtime}/${plugin}.js"
+    try { std.sys.Fs.write(path, std.bytes.of_str(kwin_script(bus.name, body)))? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't write to ${session.runtime}" } }
+    defer { std.sys.Fs.remove(path) ?? () }
+    let loaded = try { bus.call(scripting("loadScript"), [bus_text(path), bus_text(plugin)])? } catch { Refused { .. } => fail Refused { why: "Moving other apps' windows on Wayland needs KDE Plasma" } }
+    let id = if loaded.is_empty() { 0xFFFF_FFFFu64 } else { loaded[0].number() }
+    // -1: it wouldn't take it.
+    if id > 0x7FFF_FFFF { fail Refused { why: "KWin wouldn't run Blood Type's script" } }
+    // Not `call`: the script's own call comes before the answer to this one.
+    bus.tell(BusMethod { name: "org.kde.KWin", path: "/Scripting/Script${id}", iface: "org.kde.kwin.Script", member: "run" }, [])
+    let run = bus.serial
+    let text: Option<str> = .None
+    let why = "KWin didn't answer"
+    while text is .None && readable_within(bus.fd, KWIN_MS) {
+        let .Some(m) = bus.take() else { break }
+        if m.is_call() && m.member == "answer" { text = .Some(if m.args.is_empty() { "" } else { m.args[0].text() }); bus.reply(m, .Some([])) }
+        else if m.reply_to == run && !m.error.is_empty() { why = "KWin: ${m.error}"; break }
+    }
+    bus.tell(scripting("unloadScript"), [bus_text(plugin)])
+    if text is .Some(t) { kwin_said(t)? } else { fail Refused { why } }
+}
+
+priv fn json_number(v: std.json.Value, key: str) -> f64 { if v.get_view(key) is .Some(n) { n.as_f64() ?? 0.0 } else { 0.0 } }
+priv fn json_words(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(t) { t.as_str() ?? "" } else { "" } }
+priv fn json_yes(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(b) { b.as_bool() ?? false } else { false } }
+
+fn kwin_box(v: std.json.Value) -> Rect { Rect { x: json_number(v, "x"), y: json_number(v, "y"), w: json_number(v, "w"), h: json_number(v, "h") } }
+
+/// The window in front, of the app `pid` or of any but `own`: the active one, else the top one.
+fn kwin_focused_body(pid: Option<i64>, own: i64) -> str {
+    let wanted = if pid is .Some(p) { "w.pid === ${p}" } else { "w.pid !== ${own}" }
+    "const fits = (w) => w && ${wanted} && (w.normalWindow || w.dialog) && !w.minimized && !w.skipSwitcher; const w = fits(workspace.activeWindow) ? workspace.activeWindow : [...workspace.stackingOrder].reverse().find(fits); return w ? { key: String(w.internalId), pid: w.pid, app: String(w.desktopFileName || w.resourceClass), title: String(w.caption), frame: box(w.frameGeometry), minimized: w.minimized, fullscreen: w.fullScreen } : null;"
+}
+
+fn kwin_info(v: std.json.Value) -> Option<WindowInfo> {
+    if v is .Null { return .None }
+    let .Some(frame) = v.get_view("frame") else { return .None }
+    .Some(WindowInfo {
+        at: WindowRef { pid: json_number(v, "pid").to_i64(), index: 0, id: .Some(kwin_number(json_words(v, "key"))) }
+        app: json_words(v, "app")
+        title: json_words(v, "title")
+        frame: kwin_box(frame)
+        minimized: json_yes(v, "minimized")
+        fullscreen: json_yes(v, "fullscreen")
+    })
+}
+
+fn kwin_focused(session: bloodtype.platform.Session, pid: Option<i64>) -> Option<WindowInfo> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } fails { Refused } {
+    let .Some(w) = kwin_info(kwin_run(session, kwin_focused_body(pid, std.sys.Process.pid().to_i64()))?) else { return .None }
+    if desktop_app(session, w.app) is .Some(app) { w.app = app.0.clone() }
+    .Some(w)
+}
+
+/// A maximized or tiled window forgets that first, or it would spring back.
+fn kwin_place_body(key: str, to: Rect) -> str {
+    "const w = named(${quoted(key)}); if (!w) return null; w.setMaximize(false, false); if (w.tile) w.tile = null; w.frameGeometry = { x: ${to.x}, y: ${to.y}, width: ${to.w}, height: ${to.h} }; return true;"
+}
+
+fn kwin_place(session: bloodtype.platform.Session, at: WindowRef, how: Placement) -> Rect needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let w = linux_window(session, at)?
+    let to = if how.resize { how.frame.rounded() } else { how.fit(w.info.frame.w, w.info.frame.h) }
+    let landed = kwin_put(session, w.key, to)?
+    if landed.near(to, 1.0) { return landed }
+    // It kept another size: seat that one where the slot wants it.
+    let seat = how.fit(landed.w, landed.h)
+    if landed.near(seat, 1.0) { landed } else { kwin_put(session, w.key, seat)? }
+}
+
+/// Puts a window at `to`, and answers where it is once its app has had time to follow.
+priv fn kwin_put(session: bloodtype.platform.Session, key: str, to: Rect) -> Rect needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    if kwin_run(session, kwin_place_body(key, to))? is .Null { fail Refused { why: "That window is gone" } }
+    std.sys.Clock.sleep(std.time.millis(KWIN_SETTLE_MS))
+    let now = kwin_run(session, "const w = named(${quoted(key)}); return w ? box(w.frameGeometry) : null;")?
+    if now is .Null { fail Refused { why: "That window is gone" } }
+    kwin_box(now)
+}
+
+/// Goes along to the desktop, as macOS and Raycast do. A window on every desktop has nowhere to go.
+fn kwin_desktop_body(key: str, by: i64) -> str {
+    "const w = named(${quoted(key)}); if (!w) return null; if (!w.desktops.length) return false; const all = workspace.desktops; const to = all[all.findIndex((d) => d.id === w.desktops[0].id) + ${if by < 0 { "(${by})" } else { "${by}" }}]; if (!to) return false; w.desktops = [to]; workspace.currentDesktop = to; workspace.activeWindow = w; return true;"
+}
+
+fn kwin_to_desktop(session: bloodtype.platform.Session, at: WindowRef, by: i64) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    let said = kwin_run(session, kwin_desktop_body(linux_window(session, at)?.key, by))?
+    if said is .Null { fail Refused { why: "That window is gone" } }
+    said.as_bool() ?? false
+}
+
+priv const KWIN_SCREENS: str = "return workspace.screens.map((s) => ({ name: s.name, frame: box(s.geometry), visible: box(workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop)) }));"
+
+fn kwin_screens_of(v: std.json.Value) -> Vec<Screen> {
+    let out: Vec<Screen> = []
+    if v is .List { items } {
+        for i in 0..items.len() {
+            let s = items[i].clone()
+            let (.Some(frame), .Some(visible)) = (s.get_view("frame"), s.get_view("visible")) else { continue }
+            out.push(Screen { id: kwin_number(json_words(s, "name")), frame: kwin_box(frame), visible: kwin_box(visible) })
+        }
+    }
+    out
+}
+
+fn kwin_screens(session: bloodtype.platform.Session) -> Vec<Screen> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Refused } { kwin_screens_of(kwin_run(session, KWIN_SCREENS)?) }

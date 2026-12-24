@@ -18,6 +18,8 @@ enum Tok {
     Date { year: i32, month: u8, day: u8 }
     /// `15:00`, `9:30:15`, `10pm`, `9:30am`.
     Clock { hour: u8, minute: u8, second: u8 }
+    /// `2024-03-15T14:30:00Z`, as its place in `Tree.stamps`.
+    Stamp(u32)
 }
 
 /// What the core grammar sees in a token: an operator, punctuation or a reserved word.
@@ -145,6 +147,10 @@ priv fn tokenize(text: str, mut tree: Tree) -> Vec<Token> fails { Wrong } {
         }
         let (t, len) = if c == '"' || c == 0x201C {
             quoted(r, i, mut tree)?
+        } else if is_digit(c) && marked_length(r, i, mut tree, mut out, spaced) is .Some(n) {
+            i += n
+            spaced = false
+            continue
         } else if is_digit(c) || (c == '.' && is_digit(r.at(i + 1))) {
             let (tok, n) = number(r, i, mut tree)
             (token(tok, r.cut(i, i + n)), n)
@@ -160,6 +166,8 @@ priv fn tokenize(text: str, mut tree: Tree) -> Vec<Token> fails { Wrong } {
             let n: u64 = 1
             // `%` and currency signs stand alone (`10%`, `$`); `°` leads a word (`°C`).
             if c != '%' && !is_sign(c) { while in_word(r.at(i + n)) { n += 1 } }
+            // A sharp note, `c#4`.
+            if n == 1 && r.at(i + 1) == '#' && (c | 32) >= 'a' && (c | 32) <= 'g' && is_digit(r.at(i + 2)) { n = 3 }
             (token(.Word, r.cut(i, i + n)), n)
         } else {
             symbol(r, i)?
@@ -207,6 +215,10 @@ priv fn number(r: Reader, from: u64, mut tree: Tree) -> (Tok, u64) {
     let lead = r.digits(from)
     // A date: four digits, two, two.
     if lead == 4 && r.at(from + 4) == '-' && r.digits(from + 5) == 2 && r.at(from + 7) == '-' && r.digits(from + 8) == 2 {
+        if stamp(r, from) is .Some(read) {
+            tree.stamps.push(read.0)
+            return (.Stamp(tree.stamps.len().to_u32() - 1), read.1)
+        }
         return (.Date { year: r.count(from, 4).to_i32(), month: r.count(from + 5, 2).to_u8(), day: r.count(from + 8, 2).to_u8() }, 10)
     }
     if lead == 1 || lead == 2 {

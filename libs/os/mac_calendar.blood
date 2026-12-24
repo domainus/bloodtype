@@ -40,6 +40,7 @@ pub shareable extern service CalendarSys {
     @objc("URL") fn url(thing: Ref) -> Option<Ref>
     @objc("location") fn location(event: Ref) -> Option<Ref>
     @objc("notes") fn notes(event: Ref) -> Option<Ref>
+    @objc("hasRecurrenceRules") fn repeats(event: Ref) -> u8
     @objc("isCurrentUser") fn is_me(person: Ref) -> u8
     @objc("participantStatus") fn answer(person: Ref) -> i64
     @objc("name") fn name(person: Ref) -> Option<Ref>
@@ -207,6 +208,7 @@ priv fn read_event(e: Ref) -> Option<CalendarEvent> needs { Cf, CalendarSys } {
         url: url_of(e)
         location: some_text(CalendarSys.location(e))
         notes: some_text(CalendarSys.notes(e))
+        repeats: CalendarSys.repeats(e) != 0
     })
 }
 
@@ -221,26 +223,30 @@ fn mac_events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> need
 }
 
 fn mac_attendees(port: CalendarPort, id: str) -> Vec<Attendee> needs { Cf, CalendarSys } fails { Refused } {
-    let .Some(start) = occurrence_start(id) else { fail Refused { why: "no event `${id}`" } }
     if !(std.os.target() is .MacOs) { return [] }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
     let (first, rest): (Vec<Attendee>, Vec<Attendee>) = ([], [])
-    // A second, so that an event of no length is inside.
-    for e in between(port.store, start, start + 1000) {
-        if occurrence_id(own_id(e), date_ms(CalendarSys.start(e))) != id { continue }
-        let host: Option<str> = if CalendarSys.organizer(e) is .Some(o) { url_of(o) } else { .None }
-        for p in people(e) {
-            let email = address(.Some(p))
-            let name = text_of(CalendarSys.name(p)) ?? (email.clone() ?? "")
-            if name.is_empty() { continue }
-            let hosts = host.is_some() && url_of(p) == host
-            let one = Attendee { name, email, status: answered(p), organizer: hosts, me: is_me(p) }
-            if hosts { first.push(one) } else { rest.push(one) }
-        }
-        first.append_move(move rest)
-        return first
+    let e = occurrence(port.store, id)?
+    let host: Option<str> = if CalendarSys.organizer(e) is .Some(o) { url_of(o) } else { .None }
+    for p in people(e) {
+        let email = address(.Some(p))
+        let name = text_of(CalendarSys.name(p)) ?? (email.clone() ?? "")
+        if name.is_empty() { continue }
+        let hosts = host.is_some() && url_of(p) == host
+        let one = Attendee { name, email, status: answered(p), organizer: hosts, me: is_me(p) }
+        if hosts { first.push(one) } else { rest.push(one) }
     }
+    first.append_move(move rest)
+    first
+}
+
+/// The event as the store has it, within the caller's pool.
+fn occurrence(store: Ref, id: str) -> Ref needs { Cf, CalendarSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let .Some(start) = occurrence_start(id) else { fail Refused { why: "no event `${id}`" } }
+    // A second, so that an event of no length is inside.
+    for e in between(store, start, start + 1000) { if occurrence_id(own_id(e), date_ms(CalendarSys.start(e))) == id { return e } }
     fail Refused { why: "This event is no longer available" }
 }
 

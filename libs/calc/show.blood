@@ -26,6 +26,7 @@ fn World.show(w: World, run: Run, v: Value, reading: Option<u32>, group: bool) -
 fn World.quantity(w: World, run: Run, q: Quantity, reading: Option<u32>, group: bool) -> str {
     if q.shown > 0 {
         let s = run.shown[q.shown - 1]
+        if s.spans { return timespan(q.num) }
         let amount = q.num.clone()
         if s.zero is .Some(z) { amount = amount.sub(z) ?? amount.clone() }
         // Never zero: `World.convert` refuses it.
@@ -34,6 +35,8 @@ fn World.quantity(w: World, run: Run, q: Quantity, reading: Option<u32>, group: 
     }
     if q.dims.is_none() { return written(q.num, .None, group) }
     if reading is .Some(e) {
+        // Typed as `2 hours 30 min`, so answered that way.
+        if q.dims == Dims.of(TIME) && w.query.has_joined(e) { return timespan(q.num) }
         if w.unit_for(e, q.dims) is .Some(unit) {
             if (try q.num.div(unit.size)) is .Ok(n) { return beside(written(n, w.g.decimals_of(q.dims, unit.name), group), unit.label) }
         }
@@ -41,8 +44,14 @@ fn World.quantity(w: World, run: Run, q: Quantity, reading: Option<u32>, group: 
     "${written(q.num, w.g.decimals_of(q.dims, NOTHING), group)} ${w.g.dims_text(q.dims)}"
 }
 
-/// `12.5%`, `73.4 °F`.
-priv fn beside(n: str, unit: str) -> str { if unit == "%" { "${n}%" } else { "${n} ${unit}" } }
+/// `12.5%`, `73.4 °F`, `$92.00`.
+priv fn beside(n: str, unit: str) -> str {
+    match unit {
+        "%" => "${n}%"
+        "$$" | "€" | "£" | "¥" => if n.starts_with("-") { "-${unit}${n[1..]}" } else { "${unit}${n}" }
+        _ => "${n} ${unit}"
+    }
+}
 
 /// A number with up to 6 decimals, or exactly `fixed`, or scientific when it is too big or too
 /// small to read that way (below 0.0001, or below the last fixed decimal when more than 4 are
@@ -118,7 +127,12 @@ fn World.unit_for(w: World, e: u32, dims: Dims) -> Option<Unit> {
     let l = Label {}
     let size = Num.int(1)
     let used = false
-    for p in w.g.ordered(dims) {
+    // What was typed first is said first: `3 kg * 2 m` is `6 kg·m`.
+    let all = w.g.ordered(dims)
+    let powers: Vec<Power> = []
+    for t in typed { for p in all { if t.1.dims == Dims.of(p.dim) && !powers.contains(p) { powers.push(p) } } }
+    for p in all { if !powers.contains(p) { powers.push(p) } }
+    for p in powers {
         let unit = w.g.dims[p.dim].unit.clone()
         for t in typed {
             if t.1.dims != Dims.of(p.dim) { continue }

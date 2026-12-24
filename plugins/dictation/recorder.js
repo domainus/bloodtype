@@ -84,15 +84,16 @@ const TO_FILE = 'dir=$1; name=$2; shift 2; "$@" >/dev/null || exit 1; cat "$dir/
 /**
  * How to turn `file` into text on standard output. The Python ones write a file, in `dir`.
  * @param {string} tool @param {string} file @param {string} dir @param {string} language @param {string} model whisper-cli's model file
+ * @param {string} [hint] words it should know
  * @returns {{ program: string, args: string[] }}
  */
-function transcribe(tool, file, dir, language, model) {
-    if (tool === "whisper-cli") return { program: tool, args: ["-m", model, "-f", file, "-l", language, "-nt", "-np"] };
+function transcribe(tool, file, dir, language, model, hint) {
+    if (tool === "whisper-cli") return { program: tool, args: ["-m", model, "-f", file, "-l", language, "-nt", "-np", ...(hint ? ["--prompt", hint] : [])] };
     const name = file.split("/").pop().replace(/\.wav$/, "");
     const spoken = language === "auto" ? [] : ["--language", language];
     const args = tool === "whisper"
-        ? ["whisper", file, "--model", "base", "--fp16", "False", "--output_format", "txt", "--output_dir", dir, ...spoken]
-        : ["mlx_whisper", file, "--model", "mlx-community/whisper-base-mlx", "--output-format", "txt", "--output-dir", dir, ...spoken];
+        ? ["whisper", file, "--model", "base", "--fp16", "False", "--output_format", "txt", "--output_dir", dir, ...spoken, ...(hint ? ["--initial_prompt", hint] : [])]
+        : ["mlx_whisper", file, "--model", "mlx-community/whisper-base-mlx", "--output-format", "txt", "--output-dir", dir, ...spoken, ...(hint ? ["--initial-prompt", hint] : [])];
     return { program: SHELL, args: ["-c", TO_FILE, "sh", dir, name, ...args] };
 }
 

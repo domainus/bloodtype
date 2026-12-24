@@ -1,0 +1,117 @@
+/// `NSStatusItem`: main thread only.
+namespace bloodtype.os
+
+@target(os: "macos")
+pub shareable extern service StatusSys {
+    @objc_class("NSStatusBar") fn bar_class() -> Ref
+    @objc("systemStatusBar") fn bar(class: Ref) -> Ref
+    @objc("statusItemWithLength:") fn make(bar: Ref, length: f64) -> Ref
+    @objc("removeStatusItem:") fn remove(bar: Ref, item: Ref)
+    @objc("button") fn button(item: Ref) -> Option<Ref>
+    @objc("setTitle:") fn set_title(thing: Ref, text: Ref)
+    @objc("setToolTip:") fn set_tooltip(button: Ref, text: Ref)
+    @objc("setImage:") fn set_image(button: Ref, image: Option<Ref>)
+    @objc("setImagePosition:") fn set_image_position(button: Ref, position: u64)
+    @objc("setMenu:") fn set_menu(item: Ref, menu: Ref)
+    @objc_class("NSMenu") fn menu_class() -> Ref
+    @objc_class("NSMenuItem") fn row_class() -> Ref
+    @objc("new") fn new(class: Ref) -> Ref
+    @objc("separatorItem") fn separator(class: Ref) -> Ref
+    @objc("setAutoenablesItems:") fn set_auto(menu: Ref, yes: u8)
+    @objc("addItem:") fn add(menu: Ref, row: Ref)
+    @objc("setTarget:") fn set_target(row: Ref, target: Ref)
+    @objc("setAction:") fn set_action(row: Ref, selector: Ref)
+    @objc("setEnabled:") fn set_enabled(row: Ref, yes: u8)
+    @objc("setTag:") fn set_tag(row: Ref, tag: i64)
+    @objc("tag") fn tag(row: Ref) -> i64
+    @objc_class("NSImage") fn image_class() -> Ref
+    @objc("alloc") fn alloc(class: Ref) -> Ref
+    @objc("initWithContentsOfFile:") fn read(image: Ref, path: Ref) -> Option<Ref>
+    @objc("setSize:") fn set_size(image: Ref, move size: CgSize)
+    @objc("setTemplate:") fn set_template(image: Ref, yes: u8)
+    @c_symbol("bloodtype_os_status_picked") fn picked_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
+}
+
+/// `NSVariableStatusItemLength`; `NSImageLeading`; the menu bar's icons are 18 points at most.
+priv const AS_WIDE_AS_NEEDED: f64 = -1.0
+priv const LEADING: u64 = 7
+priv const ICON: f64 = 16.0
+
+/// The object whose method AppKit calls with the picked row; it holds the pipe to say so on, and lives
+/// as long as the app.
+fn mac_status_target(pipe: Pipe) -> Ref needs { Cf, StatusSys, ObserveSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let class: Option<Ref> = ObserveSys.find_class(c"BloodTypeStatusTarget")
+    if class is .None {
+        class = ObserveSys.new_class(ObserveSys.object_class(), c"BloodTypeStatusTarget", 0)
+        if class is .Some(made) {
+            ObserveSys.add_method(made, ObserveSys.selector(c"bloodtypePicked:"), StatusSys.picked_work(), c"v@:@")
+            ObserveSys.register(made)
+        }
+    }
+    let .Some(ready) = class else { return NIL }
+    let .Some(target) = ObserveSys.create(ready, 8) else { return NIL }
+    poke(ObserveSys.memory(target), 0, pipe.write.to_u64())
+    target
+}
+
+@c_fn("bloodtype_os_status_picked")
+pub fn on_status_picked(object: Option<Ref>, _selector: Option<Ref>, row: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let (.Some(me), .Some(picked)) = (object, row) else { return }
+    provide { Cf, StatusSys, ObserveSys, std.os.Libc } {
+        let tag = "${StatusSys.tag(picked)}"
+        pipe_send(Pipe { read: -1, write: peek(ObserveSys.memory(me), 0).to_i32() }, 0, tag)
+    }
+}
+
+/// The item, which `mac_status_hide` lets go.
+fn mac_status_show(target: Ref, old: Option<Ref>, serial: u64, item: StatusItem) -> Ref needs { Cf, StatusSys, ObserveSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let it = match old { .Some(there) => there, .None => Cf.retain(StatusSys.make(StatusSys.bar(StatusSys.bar_class()), AS_WIDE_AS_NEEDED)) }
+    if StatusSys.button(it) is .Some(button) {
+        let image: Option<Ref> = if item.icon is .Some(file) { mac_template(file) } else { .None }
+        StatusSys.set_image(button, image)
+        StatusSys.set_image_position(button, LEADING)
+        // With nothing at all there would be nothing to click.
+        StatusSys.set_title(button, ns(if item.title.is_empty() && image is .None { "•" } else { item.title.clone() }))
+        StatusSys.set_tooltip(button, ns(item.tooltip))
+        if image is .Some(i) { Cf.release(i) }
+    }
+    let menu = StatusSys.new(StatusSys.menu_class())
+    StatusSys.set_auto(menu, 0)
+    for i in 0..std.num.min(item.rows.len(), MOST_ROWS) {
+        if item.rows[i].kind is .Separator { StatusSys.add(menu, StatusSys.separator(StatusSys.row_class())); continue }
+        let row = StatusSys.new(StatusSys.row_class())
+        StatusSys.set_title(row, ns(item.rows[i].title))
+        let picks = item.rows[i].kind is .Pick && target.raw != 0
+        StatusSys.set_enabled(row, if picks { 1 } else { 0 })
+        if picks {
+            StatusSys.set_target(row, target)
+            StatusSys.set_action(row, ObserveSys.selector(c"bloodtypePicked:"))
+            StatusSys.set_tag(row, status_tag(serial, i).to_i64())
+        }
+        StatusSys.add(menu, row)
+        Cf.release(row)
+    }
+    StatusSys.set_menu(it, menu)
+    Cf.release(menu)
+    it
+}
+
+/// A picture drawn as the menu bar draws its own: the caller releases it.
+priv fn mac_template(file: str) -> Option<Ref> needs { Cf, StatusSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(image) = StatusSys.read(StatusSys.alloc(StatusSys.image_class()), ns(file)) else { return .None }
+    StatusSys.set_size(image, CgSize { w: ICON, h: ICON })
+    StatusSys.set_template(image, 1)
+    .Some(image)
+}
+
+fn mac_status_hide(item: Ref) needs { Cf, StatusSys } {
+    if !(std.os.target() is .MacOs) { return }
+    StatusSys.remove(StatusSys.bar(StatusSys.bar_class()), item)
+    Cf.release(item)
+}

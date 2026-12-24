@@ -43,6 +43,7 @@ fn touches_caret(msg: Msg) -> bool {
         .Host(does) => does is .TypeArgument { .. } | .StepArgument(_) | .PressArgument(_)
         .Ai(does) => !(does is .Scroll(_))
         .Note(does) => does is .Edit(_) | .Focus
+        .Chat(does) => !(does is .Wheel(_) | .WheelSide(_) | .WheelMenu(_) | .WheelTyped(_) | .Pause(_))
         _ => true
     }
 }
@@ -51,7 +52,7 @@ fn touches_caret(msg: Msg) -> bool {
 fn aids_hush(mut s: State, msg: Msg) {
     let done = match msg {
         .Scroll(_) | .ScrollMenu(_) | .Read(_) => { let _ = s.aids.tips.step(.Hush); return }
-        .Typed(_) | .Found(_) | .Key(_) | .ClickRow(_) | .ClickAction(_) | .ClickHint(_) | .Shortcut(_) | .ClickAway | .Active(_) | .Summon | .Ai(_) | .Settings(_) | .Note(_) => true
+        .Typed(_) | .Found(_) | .Key(_) | .ClickRow(_) | .ClickAction(_) | .ClickHint(_) | .Shortcut(_) | .ClickAway | .Active(_) | .Summon | .Ai(_) | .Settings(_) | .Note(_) | .Chat(_) => true
         _ => false
     }
     if !done { return }
@@ -93,7 +94,7 @@ fn tip(s: State, mut v: ui.View<Msg>, text: str, scrolls: bool = false, home: bl
             if on.is_over(what) { .Pass } else { .Send(.Aid(.Over(what))) }
         }
         .Leave => .Send(.Aid(.Left))
-        .Wheel { dy, .. } if scrolls => .Send(if ai { .Ai(.Scroll(dy)) } else { .Scroll(dy) })
+        .Wheel { dy, .. } if scrolls => .Send(if home is .Chat { .Chat(.Wheel(dy)) } else if ai { .Ai(.Scroll(dy)) } else { .Scroll(dy) })
         _ => .Pass
     } }
 }

@@ -16,6 +16,8 @@ pub shareable extern service AppSys {
     @objc("activationPolicy") fn policy(app: Ref) -> i64
     @objc("activateWithOptions:") fn activate(app: Ref, options: u64) -> u8
     @objc("hide") fn hide(app: Ref) -> u8
+    @objc("isHidden") fn hidden(app: Ref) -> u8
+    @objc("unhide") fn unhide(app: Ref) -> u8
     @objc("terminate") fn terminate(app: Ref) -> u8
     @objc("forceTerminate") fn force_terminate(app: Ref) -> u8
     @objc_class("NSProcessInfo") fn process_class() -> Ref
@@ -88,6 +90,21 @@ fn mac_hide(pid: i64) needs { Cf, AppSys } fails { Refused } {
     defer Cf.pool_pop(pool)
     let .Some(app) = AppSys.with_pid(AppSys.app_class(), pid.to_i32()) else { fail Refused { why: "No running app has process id ${pid}" } }
     let _ = AppSys.hide(app)
+}
+
+fn mac_unhide_all() -> u64 needs { Cf, IconSys, AppSys } {
+    let n: u64 = 0
+    if !(std.os.target() is .MacOs) { return n }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let list = AppSys.running(IconSys.shared_workspace(IconSys.workspace_class()))
+    for i in 0..Cf.count(list) {
+        let app = Cf.at(list, i)
+        if AppSys.policy(app) != 0 || AppSys.hidden(app) == 0 { continue }
+        let _ = AppSys.unhide(app)
+        n += 1
+    }
+    n
 }
 
 fn mac_quit(pid: i64, force: bool) needs { Cf, AppSys } fails { Refused } {

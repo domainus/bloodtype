@@ -2,9 +2,7 @@
 
 const local = require("./local");
 
-const MINUTE = 60e3;
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const { MINUTE } = local;
 
 /**
  * The free stretches of at least half an hour in working hours, for the next `days` weekdays.
@@ -14,10 +12,10 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
  */
 function free(busy, now, hours, days) {
     const out = [];
-    const d = local.date(now);
+    const d = new Date(now);
     for (let i = 0; out.length < days; i++) {
-        const [open, close] = hours.map((h) => local.moment(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + i, h));
-        const weekday = local.date(open).getUTCDay();
+        const [open, close] = hours.map((h) => local.moment(d.getFullYear(), d.getMonth(), d.getDate() + i, h));
+        const weekday = new Date(open).getDay();
         // A day of work that is over is no answer.
         if (weekday === 0 || weekday === 6 || close <= now) continue;
         const quarter = 15 * MINUTE;
@@ -41,8 +39,7 @@ function zone(ms) {
 /** @param {{ start: number, end: number }[][]} days @param {(ms: number) => string} clock */
 function text(days, clock) {
     const lines = days.filter((slots) => slots.length).map((slots) => {
-        const d = local.date(slots[0].start);
-        return `• ${DAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}: ${slots.map((s) => `${clock(s.start)} – ${clock(s.end)}`).join(", ")}`;
+        return `• ${local.shortDay(slots[0].start)}: ${slots.map((s) => `${clock(s.start)} – ${clock(s.end)}`).join(", ")}`;
     });
     return lines.length ? `I'm free at these times (${zone(days.flat()[0].start)}):\n${lines.join("\n")}` : "";
 }

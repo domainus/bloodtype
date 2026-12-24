@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { forecastUrl, places, read, searchUrl, sky } from "../../plugins/weather/forecast.js";
 import { chart, closes, percent, price, quote, symbol } from "../../plugins/stocks/quote.js";
+import { cashtags, worth } from "../../plugins/stocks/cashtags.js";
+import { asked, body, called } from "../../plugins/weather/asks.js";
 import { directionsUrl, flightUrl } from "../../plugins/travel/links.js";
 
 test("weather: places and units", () => {
@@ -50,4 +52,25 @@ test("travel: links", () => {
   expect(["BA1444", "ay 068", "6E5", "U2 8001", "baw123"].map((f) => flightUrl(f)?.split("/").pop())).toEqual(["BA1444", "AY068", "6E5", "U28001", "BAW123"]);
   expect(["hello", "12", "BA", "BA1444/../x"].map(flightUrl)).toEqual([undefined, undefined, undefined, undefined]);
   expect(directionsUrl("Gare de Lyon & co", "", "transit")).toBe("https://www.google.com/maps/dir/?api=1&destination=Gare%20de%20Lyon%20%26%20co&travelmode=transit");
+});
+
+test("weather: a value asked for in root search", () => {
+  const of = (text: string) => asked(text)?.pattern;
+  expect(["weather in London", "wind in paris in km/h", "high temperature in paris", "humidity in new  york + 5", "weather here", "weather in 4 hours"].map(of)).toEqual(["weather in london", "wind in paris", "high temperature in paris", "humidity in new york", "weather here", "weather in 4 hours"]);
+  expect(asked("temperature in são paulo to °F")?.place).toBe("são paulo");
+  expect(["weather", "weather in", "weather radar", "windows", "weather in 40 hours", "wind in 3 hours", "tailwind in css"].map(of)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+  expect(called([{ name: "São Paulo" }], "sao paulo")).toEqual({ name: "São Paulo" });
+  expect(called([{ name: "London" }], "lon")).toBeUndefined();
+  const f = { temperature: "7°", text: "Overcast", days: [{ low: "3°", high: "9°" }], hours: [{}, { temperature: "6°", text: "Rain", rain: 60 }], values: { high: 9.1, degree: "°C", humidity: 81 } };
+  expect(body(asked("high temperature in paris")!, f)).toBe("9.1 °C to °C");
+  expect(body(asked("humidity in paris")!, f)).toBe("81% to %");
+  expect(body(asked("weather here")!, f)).toBe('"7°, Overcast, 3° to 9°"');
+  expect(body(asked("weather in 1 hour")!, f)).toBe('"6°, Rain, 60% rain"');
+});
+
+test("stocks: cashtags in a sum", () => {
+  expect(cashtags("10 $AAPL + 5 $msft", 4)).toEqual(["AAPL", "MSFT"]);
+  expect(cashtags("1000 USD / $MSFT", 4)).toEqual(["MSFT"]);
+  expect(["$100 in eur", "$", "$10K", "a$b"].flatMap((q) => cashtags(q, 4))).toEqual([]);
+  expect([worth({ price: 344.55, currency: "USD" }), worth({ price: 72.5, currency: "GBp" })]).toEqual(["344.55 usd", "0.725 gbp"]);
 });

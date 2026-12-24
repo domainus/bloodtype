@@ -1,5 +1,6 @@
 // Quicklinks: saved links, folders and files you open by name from root search.
 //
+// Placeholders are the snippets' ({clipboard}, {selection}, {date}…: shared/placeholders.js).
 // A link with {query} (or Raycast's {argument name="…"}, several if need be) takes text: type its keyword, a space and
 // the text ("gh bloodtype") and the host offers it first; picked without text, it asks for some.
 // The host ranks the rows and matches the keyword (`ItemSpec.argument`), so no JavaScript runs
@@ -7,6 +8,7 @@
 // its pinning; tags, the library and the JSON format are Raycast's.
 
 const plugin = require("@bloodtype/plugin");
+const { gather } = require("../shared/placeholders");
 const links = require("./links");
 const exchange = require("./exchange");
 const transfer = require("./transfer");
@@ -22,6 +24,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Open = ctx.GetService("Open");
     const Toast = ctx.GetService("Toast");
     const BloodType = ctx.GetService("BloodType");
+    const outside = { Clipboard: ctx.GetService("Clipboard"), Selection: ctx.GetService("Selection"), BloodType };
     const mac = ctx.GetService("Environment").Get().platform === "macos";
 
     /** @returns {Quicklink[]} */
@@ -68,10 +71,11 @@ module.exports = plugin.defineLauncher((ctx) => {
      * @param {Quicklink} q
      * @param {string | Record<string, string>} text
      */
-    function open(q, text) {
-        const r = links.resolve(links.fill(q.link, text));
+    async function open(q, text) {
+        const link = links.fill(q.link, text, await gather(links.needs(q.link), outside));
+        const r = links.resolve(link);
         if (!r) {
-            Toast.Show(`“${q.link}” isn't a URL, a website or a path`);
+            Toast.Show(`“${link || q.link}” isn't a URL, a website or a path`);
             return undefined;
         }
         const opened = q.app ? Open.With(r.target, q.app) : r.kind === "path" ? Open.Path(r.target) : Open.Url(r.target);
@@ -100,7 +104,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             {
                 section: "Quicklink",
                 actions: [
-                    ...(links.takesQuery(q.link) ? [] : [/** @type {ActionSpec} */ ({ kind: "OpenWith", target: links.resolve(q.link)?.target || q.link })]),
+                    ...(links.has(q.link) ? [] : [/** @type {ActionSpec} */ ({ kind: "OpenWith", target: links.resolve(q.link)?.target || q.link })]),
                     { id: "edit", title: "Edit Quicklink", shortcut: "cmd+e" },
                     { id: "duplicate", title: "Duplicate Quicklink", shortcut: "cmd+d" },
                 ],
@@ -226,7 +230,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 title: q ? `Edit “${q.name}”` : "Create Quicklink",
                 fields: [
                     { id: "name", title: "Name", type: "text", placeholder: "GitHub Search", value: given.name || "", error: shown.name },
-                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: given.link || "", error: shown.link, info: "{query} takes the text typed after the keyword; {argument name=\"To\" default=\"en\"} asks for more." },
+                    { id: "link", title: "Link", type: "text", placeholder: "https://github.com/search?q={query}, ~/Projects", value: given.link || "", error: shown.link, info: "{query} takes the text typed after the keyword; {argument name=\"To\" default=\"en\"} asks for more. {clipboard}, {selection}, {date} and {time} fill themselves in. Values are percent-encoded; {clipboard | raw} isn't." },
                     { id: "keyword", title: "Keyword", type: "text", placeholder: "Optional, like gh", value: given.keyword || "", error: shown.keyword },
                     { id: "app", title: "Open With", type: "dropdown", options: [DEFAULT_APP, ...names], value: given.app || DEFAULT_APP },
                     { id: "tags", title: "Tags", type: "text", placeholder: "Optional, like work, docs", value: (given.tags || []).join(", "), info: tags.length ? `In use: ${tags.slice(0, 8).join(", ")}` : undefined },
@@ -245,7 +249,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const clash = keyword && all.find((x) => x.keyword.toLowerCase() === keyword.toLowerCase() && x !== editing);
             if (!name) errors.name = "A quicklink needs a name";
             if (!link) errors.link = "A quicklink needs a link";
-            else if (!links.resolve(links.fill(link, "x"))) errors.link = "Not a URL, a website or a path (/… or ~/…)";
+            else if (!links.opens(link)) errors.link = /^\{/.test(link) ? "A link that starts with a placeholder needs it raw, like {clipboard | raw}" : "Not a URL, a website or a path (/… or ~/…)";
             if (/\s/.test(keyword) || keyword.length > 32) errors.keyword = "One word of at most 32 characters";
             else if (clash) errors.keyword = `“${clash.name}” already uses ${keyword}`;
             if (Object.keys(errors).length) return { reload: true };

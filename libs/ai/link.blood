@@ -134,13 +134,13 @@ priv fn Server.host_tools(s: Server, folder: str, run: |bloodtype.control.Comman
             .Err(.Transport(.Timeout {})) => { continue }
             .Err(_) => { break }
         }
-        let answer = match heed(text) {
+        let answer = match heed(text, ABOUT_BLOOD_TYPE, bloodtype.control.chat_tools()) {
             .Nothing => { continue }
             .Reply { frame } => frame
             .Tools { frame } => { having(true); frame }
             .Call { id, tool, arguments } => {
                 let (said, failed) = try {
-                    let reply = run(bloodtype.control.tool_command(tool, arguments.encode())?)
+                    let reply = run(bloodtype.control.chat_command(tool, arguments)?)
                     (std.json.encode_pretty(reply), reply is .Error { .. })
                 } catch { bloodtype.control.Usage { why } => (why.clone(), true) }
                 tool_result(id, said, failed)

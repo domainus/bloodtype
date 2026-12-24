@@ -102,19 +102,23 @@ pub shareable service Accessibility {
     /// Every window of the app `pid`, or of every app.
     fn windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<WindowInfo> fails { Refused }
     /// The window of `pid` that a command acts on: its focused one, else its main one, else its first
-    /// real one; never a sheet, a popover or a minimized window.
-    fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused }
+    /// real one; never a sheet, a popover or a minimized window. Without `pid`, which macOS needs, the
+    /// window in front that isn't Blood Type's. On Linux this, `place` and `screens` are Plasma's alone.
+    fn focused_window(session: bloodtype.platform.Session, pid: Option<i64>) -> Option<WindowInfo> fails { Refused }
     fn focus(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
     fn minimize(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
     /// Presses its close button: the app may ask about unsaved work.
     fn close(session: bloodtype.platform.Session, window: WindowRef) fails { Refused }
     /// Moves and resizes a window. Answers where it landed, read back from it: apps round sizes to
     /// their own grid or refuse to shrink.
-    fn place(window: WindowRef, how: Placement) -> Rect fails { Refused }
+    fn place(session: bloodtype.platform.Session, window: WindowRef, how: Placement) -> Rect fails { Refused }
+    /// Moves a window `by` virtual desktops and goes along. False when there is none that far.
+    fn to_desktop(session: bloodtype.platform.Session, window: WindowRef, by: i64) -> bool fails { Refused }
     /// Enters or leaves the OS's own fullscreen. The switch itself animates on for a while after.
     fn set_fullscreen(session: bloodtype.platform.Session, window: WindowRef, on: bool) fails { Refused }
     /// Every display, in the OS's order. From a worker it waits for the main thread.
-    fn screens() -> Vec<Screen> fails { Refused }
+    /// macOS needs no `session`.
+    fn screens(session: Option<bloodtype.platform.Session>) -> Vec<Screen> fails { Refused }
     /// Everything in the app's menu bar but the Apple menu, in order.
     fn menus(pid: i64) -> Vec<MenuItem> fails { Refused }
     /// Brings the app forward and chooses the item at `path`, as `menus` gave it.
@@ -131,7 +135,10 @@ pub layer Accessibility.Native: Accessibility needs { FdSys, std.os.Libc, std.sy
     fn windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<WindowInfo> fails { Refused } {
         if std.os.macos() { mac_windows(pid)? } else { [w.info.clone() for w in linux_windows(session, pid)?] }
     }
-    fn focused_window(pid: i64) -> Option<WindowInfo> fails { Refused } { mac_focused_window(pid)? }
+    fn focused_window(session: bloodtype.platform.Session, pid: Option<i64>) -> Option<WindowInfo> fails { Refused } {
+        if !std.os.macos() { return kwin_focused(session, pid)? }
+        if pid is .Some(p) { mac_focused_window(p)? } else { .None }
+    }
     fn focus(session: bloodtype.platform.Session, window: WindowRef) fails { Refused } {
         if std.os.macos() { mac_focus(window)? } else { linux_window_do(session, window, .Focus)? }
     }
@@ -141,11 +148,20 @@ pub layer Accessibility.Native: Accessibility needs { FdSys, std.os.Libc, std.sy
     fn close(session: bloodtype.platform.Session, window: WindowRef) fails { Refused } {
         if std.os.macos() { mac_close(window)? } else { linux_window_do(session, window, .Close)? }
     }
-    fn place(window: WindowRef, how: Placement) -> Rect fails { Refused } { mac_place(window, how)? }
+    fn place(session: bloodtype.platform.Session, window: WindowRef, how: Placement) -> Rect fails { Refused } {
+        if std.os.macos() { mac_place(window, how)? } else { kwin_place(session, window, how)? }
+    }
+    fn to_desktop(session: bloodtype.platform.Session, window: WindowRef, by: i64) -> bool fails { Refused } {
+        if std.os.macos() { fail Refused { why: "macOS has no way for an app to move another's window between Spaces" } }
+        kwin_to_desktop(session, window, by)?
+    }
     fn set_fullscreen(session: bloodtype.platform.Session, window: WindowRef, on: bool) fails { Refused } {
         if std.os.macos() { mac_fullscreen(window, on)? } else { linux_fullscreen(session, window, on)? }
     }
-    fn screens() -> Vec<Screen> fails { Refused } { mac_screens()? }
+    fn screens(session: Option<bloodtype.platform.Session>) -> Vec<Screen> fails { Refused } {
+        if std.os.macos() { return mac_screens()? }
+        if session is .Some(there) { kwin_screens(there)? } else { [] }
+    }
     fn menus(pid: i64) -> Vec<MenuItem> fails { Refused } { mac_menus(pid)? }
     fn press_menu(pid: i64, path: Vec<str>) fails { Refused } { mac_press_menu(pid, path)? }
     fn selected_text(session: bloodtype.platform.Session) -> str fails { Refused } {

@@ -1,0 +1,179 @@
+/// Offering one copy in several forms on Wayland (HTML and RTF beside the plain text), which `wl-copy`
+/// can't: it offers one. As `wl-copy` does, a process of its own stays behind to hand the copy out until
+/// something else is copied, so pasting still works once Blood Type has quit: this same program,
+/// started with `OFFER` and a folder that holds the forms.
+///
+/// The requests are `ext_data_control_v1`'s; `wayland_clipboard.blood` has the connection.
+namespace bloodtype.os
+
+pub const OFFER: str = "--offer-clipboard"
+
+/// How long the process gets to put its offer on the clipboard.
+priv const CLAIM_MS: u64 = 1_500
+
+/// The forms in the folder: a file each, and the names it is offered as.
+priv const FORMS: [(str, [str; 4]); 3] = [
+    ("text", ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING"])
+    ("html", ["text/html", "", "", ""])
+    ("rtf", ["text/rtf", "application/rtf", "text/richtext", ""])
+]
+
+priv const FOLDER: str = "bloodtype-copy-"
+
+/// The object that is the offer.
+priv const SOURCE: u32 = 7
+
+/// Puts text and its formatting on the clipboard. False where the compositor lets no app do so, or the
+/// offer never showed: then the caller copies the text alone.
+fn offer_rich(session: bloodtype.platform.Session, text: str, rich: Rich) -> bool needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    if !(std.os.target() is .Linux) || rich.is_empty() { return false }
+    let .Some(w) = WlClip.connect(session) else { return false }
+    defer { close_raw(w.fd) }
+    let folder = "${session.runtime}/${FOLDER}${std.sys.Clock.wall().ns}"
+    try {
+        // Nobody else may read it, wherever it is.
+        std.sys.Fs.create_dir_mode(folder, 0o700)?
+        std.sys.Fs.write("${folder}/text", std.bytes.of_str(text))?
+        if !rich.html.is_empty() { std.sys.Fs.write("${folder}/html", rich.html)? }
+        if !rich.rtf.is_empty() { std.sys.Fs.write("${folder}/rtf", rich.rtf)? }
+    } catch { std.sys.IoError { .. } => { clear_forms(folder); return false } }
+    if !start_offer(session, folder) { clear_forms(folder); return false }
+    // The paste that follows must find the new copy, so wait until the compositor tells of it.
+    let until = std.sys.Clock.now() + CLAIM_MS * 1_000_000
+    while std.sys.Clock.now() < until {
+        match w.event(CLAIM_MS) { .None => return false, .Some(true) => return true, .Some(false) => {} }
+    }
+    false
+}
+
+/// Starts the process on its own, so it outlives Blood Type.
+priv fn start_offer(session: bloodtype.platform.Session, folder: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(if session.appimage.is_empty() { "/proc/self/exe" } else { session.appimage })
+    std.sys.arg(mut cmd, OFFER)
+    std.sys.arg(mut cmd, folder)
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })? } catch { std.sys.IoError { .. } => return false }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => true
+        .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child); false }
+    }
+}
+
+priv fn clear_forms(folder: str) needs { std.sys.Fs } {
+    // The name comes in on a command line, and only ever such a folder goes.
+    if (std.path.file_name(folder) ?? "").starts_with(FOLDER) { std.sys.Fs.remove_tree(folder) ?? () }
+}
+
+/// That process's whole life: offers what is in `folder`, and hands it out until it is replaced.
+pub fn serve_offer(session: bloodtype.platform.Session, folder: str) needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } {
+    if !(std.os.target() is .Linux) { return }
+    // An app that stops reading halfway mustn't end the offer.
+    std.sys.Process.ignore_sigpipe()
+    let forms: Vec<(str, Vec<u8>)> = []
+    for form in FORMS {
+        let bytes = try { std.sys.Fs.read("${folder}/${form.0}")? } catch { std.sys.IoError { .. } => continue }
+        for name in form.1 { if !name.is_empty() { forms.push((name.clone(), bytes.clone())) } }
+    }
+    clear_forms(folder)
+    let .Some(w) = WlClip.connect(session) else { return }
+    defer { close_raw(w.fd) }
+    // Make the source, say its forms, and give it to the seat's clipboard.
+    if !w.send(MANAGER, 0, wl_numbers([SOURCE])) { return }
+    for f in forms { if !w.send(SOURCE, 0, wl_text(f.0)) { return } }
+    if !w.send(DEVICE, 0, wl_numbers([SOURCE])) { return }
+    let inbox = Inbox {}
+    while inbox.receive(w.fd) {
+        while inbox.next() is .Some(word) {
+            match offer_step(word) {
+                .Nothing => {}
+                .Over => return
+                .Give(kind) => {
+                    let fd = inbox.fds.try_remove(0) ?? return
+                    for f in forms { if f.0 == kind { give(fd, f.1) } }
+                    close_raw(fd)
+                }
+            }
+        }
+    }
+}
+
+/// One message from the compositor: whose it is, which, and its arguments.
+pub struct WlWord { pub object: u32, pub code: u16, pub args: Vec<u8> }
+
+@derive(Eq, Show)
+pub enum OfferStep {
+    Nothing
+    /// Some app is pasting: write this form into the descriptor that came along.
+    Give { kind: str }
+    /// Something else was copied, or the compositor found fault.
+    Over
+}
+
+pub fn offer_step(word: WlWord) -> OfferStep {
+    if word.object == DISPLAY && word.code == 0 { return .Over }
+    if word.object != SOURCE { return .Nothing }
+    match word.code { 0 => .Give(wl_text_at(word.args, 0)), 1 => .Over, _ => .Nothing }
+}
+
+/// The first whole message in `bytes`, and where the rest begins. `.None` until all of it is there.
+pub fn wl_word(bytes: [u8]) -> Option<(WlWord, u64)> {
+    let size = field(bytes, 6, 2)
+    if bytes.len() < 8 || size < 8 || bytes.len() < size { return .None }
+    .Some((WlWord { object: field(bytes, 0, 4).to_u32(), code: field(bytes, 4, 2).to_u16(), args: bytes[8..size].to_vec() }, size))
+}
+
+/// What the compositor sent and nobody has read yet, and the descriptors that came with it, in order.
+priv struct Inbox { bytes: Vec<u8> = [], fds: Vec<i32> = [] }
+
+priv fn Inbox.next(mut i: Inbox) -> Option<WlWord> {
+    let (word, end) = wl_word(i.bytes)?
+    i.bytes = i.bytes[end..i.bytes.len()].to_vec()
+    .Some(move word)
+}
+
+/// The room for one `recvmsg`: a `msghdr`, its `iovec` at 56, the control messages at 72, bytes at 200.
+priv const FD_ROOM: u64 = 128
+priv const READ_ROOM: u64 = 4096
+
+/// Waits for more. False when the compositor has gone.
+priv fn Inbox.receive(mut i: Inbox, socket: i32) -> bool needs { FdSys } {
+    if !(std.os.target() is .Linux) { return false }
+    let memory = FdSys.calloc(1, 200 + READ_ROOM)
+    let head = std.bytes.Bytes.new()
+    for n in [0u64, 0, memory.raw + 56, 1, memory.raw + 72, FD_ROOM, 0, memory.raw + 200, READ_ROOM] { head.push_u64_le(n) }
+    let _ = FdSys.put(memory, head.view_of())
+    // `MSG_CMSG_CLOEXEC`.
+    let got = FdSys.receive(socket, memory, 0x4000_0000)
+    let all: Vec<u8> = Vec.filled(200 + READ_ROOM, 0)
+    let _ = FdSys.get(mut all[0..200 + READ_ROOM], memory, 200 + READ_ROOM)
+    FdSys.free(memory)
+    if got <= 0 { return false }
+    i.fds.append_move(passed_fds(all[72..72 + std.num.min(field(all, 40, 8), FD_ROOM)]))
+    i.bytes.append_move(all[200..200 + got.to_u64()].to_vec())
+    true
+}
+
+/// The descriptors in a `recvmsg`'s control messages: each a length, `SOL_SOCKET`, `SCM_RIGHTS`, numbers.
+pub fn passed_fds(control: [u8]) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let at: u64 = 0
+    while at + 16 <= control.len() {
+        let size = field(control, at, 8)
+        if size < 16 || at + size > control.len() { return out }
+        if field(control, at + 8, 4) == 1 && field(control, at + 12, 4) == 1 {
+            let n = at + 16
+            while n + 4 <= at + size { out.push(field(control, n, 4).to_i32()); n += 4 }
+        }
+        at += (size + 7) / 8 * 8
+    }
+    out
+}
+
+/// Writes all of `bytes`, unless whoever reads goes away.
+priv fn give(fd: i32, bytes: [u8]) needs { std.os.Libc } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let sent = try { std.os.Libc.write(fd, bytes[at..bytes.len()])? } catch { std.os.Errno { .. } => return }
+        if sent == 0 { return }
+        at += sent.to_u64()
+    }
+}

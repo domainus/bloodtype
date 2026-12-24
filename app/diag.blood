@@ -47,7 +47,7 @@ priv fn captured(s: State) -> CaptureFile {
             drag: s.native.position.is_moving(), guides: !(s.native.position.guides is .None), camera
         }
         items: s.catalog.len(), plugin_calls: s.plugins.calls.len(), jobs: s.jobs.len()
-        hotkeys: s.native.hotkeys.bound.len(), refused_hotkeys: s.native.hotkeys.refused.len()
+        hotkeys: s.native.hotkeys.bound.len(), refused_hotkeys: refused_hotkeys(s).len()
         trail: recent(s)
     }
 }

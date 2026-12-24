@@ -1,0 +1,75 @@
+/// The clipboard and pasting for plugins, done on a service worker.
+namespace bloodtype
+
+/// Its text, with the formatting a plugin gave with it (`RichText`). Files are taken from the plugin's
+/// own `folder` alone.
+priv fn rich_of(v: std.json.Value, folder: str) -> bloodtype.os.Rich needs { std.sys.Fs } fails { bloodtype.os.Refused } {
+    let rich = bloodtype.os.read_kept_rich([kept_file(folder, p)? for p in if v.get_view("files") is .Some(files) { texts(files) } else { [] }])?
+    if member(v, "html") is .Some(html) { rich.html = std.bytes.of_str(html) }
+    if member(v, "rtf") is .Some(rtf) { rich.rtf = std.bytes.of_str(rtf) }
+    rich
+}
+
+/// `path`, when it is a file kept in `folder` and nowhere else.
+fn kept_file(folder: str, path: str) -> str fails { bloodtype.os.Refused } {
+    let name = std.path.file_name(path) ?? ""
+    if name.is_empty() || path != "${folder}/${name}" { fail bloodtype.os.Refused { why: "${path} isn't a file kept for this plugin" } }
+    path.clone()
+}
+
+/// The clipboard's services that wait. What the plugin gave is followed by what the app added
+/// (`services.blood`): its folder of kept copies, or Clipboard History's data.
+fn clipboard_call(session: bloodtype.platform.Session, a: Asked, front: Option<i64>, done: std.sync.Sink<Landed>) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.control.Poke } fails { bloodtype.os.Refused } {
+    let call = a.call
+    match a.does {
+        .ClipboardReadText => {
+            let now = bloodtype.os.Clipboard.read(session)?.readable() ?? ""
+            let back = copies_back(arg(call, 0))
+            if back == 0 { return .Str(now) }
+            let store = try { std.json.decode<std.json.Value>(std.sys.Fs.read_text(text_arg(call, 1))?)? } catch { _ => return .Str("") }
+            .Str(earlier_copy(store, now, back))
+        }
+        .ClipboardReadKept => {
+            let path = kept_file(text_arg(call, 1), text_arg(call, 0))?
+            try { .Str(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) } catch { std.sys.IoError { .. } => fail bloodtype.os.Refused { why: "Can't read ${path}" } }
+        }
+        .ClipboardWriteText => { bloodtype.os.Clipboard.write_rich(session, text_arg(call, 0), rich_of(arg(call, 1), text_arg(call, 2))?, false)?; .Null }
+        .PasteText => {
+            let options = arg(call, 1)
+            let back = if options.get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
+            let text = text_arg(call, 0)
+            if text.is_empty() { return .Null }
+            let rich = if options.get_view("rich") is .Some(r) { rich_of(r, text_arg(call, 2))? } else { bloodtype.os.Rich {} }
+            paste(session, front, if rich.is_empty() { .Text(text) } else { .Rich { text, rich } }, back, done)?
+            // Without Accessibility the text was only copied.
+            if options.get_view("enter") is .Some(e) && (e.as_bool() ?? false) && (!std.os.macos() || bloodtype.os.Accessibility.trusted(false)) { bloodtype.os.enter_after(session)? }
+            .Null
+        }
+        _ => fail bloodtype.os.Refused { why: "${call.method} isn't the clipboard's" }
+    }
+}
+
+/// `{ offset }` of `Clipboard.ReadText`: at most 5, as Raycast's.
+fn copies_back(options: std.json.Value) -> u64 { if options.get_view("offset") is .Some(n) { std.num.clamp(n.as_f64() ?? 0.0, 0.0, 5.0).to_u64() } else { 0 } }
+
+/// The text copied `back` copies before `now`, the clipboard's own, from Clipboard History's data. What
+/// is on the clipboard isn't in there when it was a secret or came from an app the user left out.
+fn earlier_copy(store: std.json.Value, now: str, back: u64) -> str {
+    let left = back
+    let first = true
+    if store.get_view("entries") is .Some(entries) {
+        if entries is .List { items } {
+            for i in 0..items.len() {
+                if items[i].get_view("image").is_some() || items[i].get_view("files").is_some() { continue }
+                let text = member(items[i], "text") ?? ""
+                // Long copies are kept cut.
+                if first && !text.is_empty() && now.starts_with(text) { first = false; continue }
+                first = false
+                left -= 1
+                if left == 0 { return text }
+            }
+        }
+    }
+    ""
+}

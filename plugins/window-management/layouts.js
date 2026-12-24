@@ -2,6 +2,7 @@
 // hotkeys and aliases like any row), and running a layout.
 
 const custom = require("./custom");
+const memory = require("./memory");
 
 /** @typedef {import("./custom").Custom} Custom */
 /** @typedef {import("./custom").Layout} Layout */
@@ -10,9 +11,16 @@ const custom = require("./custom");
 // A cold start of a large app (an Electron one) can take several seconds to show a window.
 const WAIT_MS = 15000;
 const LOOK_MS = 300;
+const QUICKLINKS = "item:quicklinks/links/";
 // How long an app that has shown a window gets to restore its others.
 const MORE_MS = 3000;
-const ON_LINUX = "Blood Type can't move other apps' windows on Linux yet.";
+
+/** What happens to the windows a layout doesn't place, as the forms word it. @type {Record<string, import("./custom").Others>} */
+const OTHERS = { "Leave Them": "leave", "Minimize Them": "minimize", "Close Them": "close" };
+/** @param {import("./custom").Others=} others */
+const wordOf = (others) => Object.keys(OTHERS).find((k) => OTHERS[k] === (others || "leave")) || "Leave Them";
+/** @param {import("./custom").Others=} others @returns {FormField} */
+const othersField = (others) => ({ id: "others", type: "dropdown", title: "Other Windows", options: Object.keys(OTHERS), value: wordOf(others), info: "The windows the layout doesn't place. Before it closes any, it asks." });
 
 /** @param {number} ms */
 const sleep = (ms) => new Promise((done) => setTimeout(() => done(undefined), ms));
@@ -20,7 +28,7 @@ const newId = () => Date.now().toString(36);
 
 /**
  * @param {LauncherContext} ctx
- * @param {{ allowed: () => Promise<boolean>, runCustom: (c: Custom) => Promise<void> }} host
+ * @param {{ allowed: () => Promise<boolean>, runCustom: (c: Custom) => Promise<void>, builtIns: { id: string, title: string, icon: Image }[] }} host
  */
 function add(ctx, host) {
     const Store = ctx.GetService("Store");
@@ -30,7 +38,7 @@ function add(ctx, host) {
     const Alert = ctx.GetService("Alert");
     const Toast = ctx.GetService("Toast");
     const HUD = ctx.GetService("HUD");
-    const linux = ctx.GetService("Environment").Get().platform === "linux";
+    const Open = ctx.GetService("Open");
 
     /** @returns {Custom[]} */
     const commands = () => Store.Get("commands") || [];
@@ -79,26 +87,37 @@ function add(ctx, host) {
 
     /** @param {Layout} layout */
     async function apply(layout) {
-        if (linux) return HUD.Show(ON_LINUX);
         if (!(await host.allowed())) return undefined;
         // A newer layout takes over from one still waiting for its apps.
         const run = ++runs;
         const [{ items }, before, open] = await Promise.all([BloodType.Run("actions", { prefix: "app:" }), Windows.List(true), Apps.Running()]);
 
-        /** @type {{ slots: Slot[], opened: boolean, installed: boolean, first?: number }[]} */
+        /** `fresh`: how many windows of what it was told to open are still to come. @type {{ slots: Slot[], opened: boolean, installed: boolean, fresh: number, first?: number }[]} */
         const apps = [];
         for (const slot of layout.windows) {
             const known = apps.find((a) => custom.sameApp(slot, { name: a.slots[0].app, path: a.slots[0].path }));
             if (known) known.slots.push(slot);
-            else apps.push({ slots: [slot], opened: false, installed: true });
+            else apps.push({ slots: [slot], opened: false, installed: true, fresh: 0 });
         }
         /** @param {Slot} slot @param {RunningApp[]} running @param {WindowInfo[]} windows */
         const windowsOf = (slot, running, windows) => {
             const pids = running.filter((r) => custom.sameApp(slot, r)).map((r) => r.pid);
             return windows.filter((w) => pids.includes(w.pid));
         };
+        /** @type {string[]} */
+        const refused = [];
         for (const a of apps) {
-            if (windowsOf(a.slots[0], open, before).length) continue;
+            for (const slot of a.slots) {
+                if (!slot.open) continue;
+                try {
+                    await tell(slot.open, slot.path || slot.app);
+                    a.opened = true;
+                    a.fresh++;
+                } catch (e) {
+                    refused.push(slot.open);
+                }
+            }
+            if (a.opened || windowsOf(a.slots[0], open, before).length) continue;
             const item = items.find((i) => custom.sameApp(a.slots[0], { name: i.title, path: i.path || undefined }));
             a.installed = !!item;
             if (!item) continue;
@@ -109,6 +128,9 @@ function add(ctx, host) {
         const screens = await Windows.Screens();
         /** @type {string[]} */
         const missing = [];
+        const isNew = (/** @type {WindowInfo} */ w) => !before.some((b) => memory.key(b) === memory.key(w));
+        /** Every window that was some slot's, moved or not. @type {Set<string>} */
+        const ours = new Set();
         /** @type {{ slot: Slot, window: WindowInfo }[]} */
         const placed = [];
         let waiting = apps.filter((a) => a.installed);
@@ -119,16 +141,18 @@ function add(ctx, host) {
             /** @type {typeof waiting} */
             const next = [];
             for (const a of waiting) {
-                const found = custom.match(a.slots, windowsOf(a.slots[0], running, windows));
+                const theirs = windowsOf(a.slots[0], running, windows);
+                const found = custom.match(a.slots, theirs, isNew);
                 // An app that restores several windows shows them one by one: wait for as many as it had.
                 if (found.some(Boolean)) a.first = a.first || Date.now();
                 const settled = a.first !== undefined && Date.now() - a.first >= MORE_MS;
-                if (a.opened && !late && !settled && found.includes(undefined)) {
+                if (a.opened && !late && !settled && (found.includes(undefined) || theirs.filter(isNew).length < a.fresh)) {
                     next.push(a);
                     continue;
                 }
                 for (let i = 0; i < a.slots.length; i++) {
                     const window = found[i], slot = a.slots[i];
+                    if (window) ours.add(memory.key(window));
                     const p = window && custom.placement(slot, window.frame, screens);
                     if (!window || !p) {
                         missing.push(slot.app);
@@ -151,13 +175,37 @@ function add(ctx, host) {
             if (run !== runs) return undefined;
             await Windows.Focus(p.window).catch(() => undefined);
         }
+        await clear(layout, ours);
         const gone = apps.filter((a) => !a.installed).map((a) => a.slots[0].app);
         const said = [
             gone.length ? `${gone.join(", ")} not installed` : "",
+            refused.length ? `couldn't open ${refused.join(", ")}` : "",
             missing.length ? `no window to move for ${[...new Set(missing)].join(", ")}` : "",
         ].filter(Boolean);
         if (said.length) await HUD.Show(`${layout.name}: ${said.join("; ")}`);
         return undefined;
+    }
+
+    /** Opens a slot's file, folder or link in its app, or runs the quicklink of that name.
+     * @param {string} what @param {string} app */
+    async function tell(what, app) {
+        if (custom.kindOf(what) !== "quicklink") return Open.With(what, app);
+        const { items } = await BloodType.Run("actions", { prefix: QUICKLINKS });
+        const link = items.find((i) => i.title.toLowerCase() === what.toLowerCase());
+        if (!link) throw new Error(`no quicklink is called ${what}`);
+        return BloodType.Run("run", { action: link.action });
+    }
+
+    /** Deals with the windows the layout doesn't place. @param {Layout} layout @param {Set<string>} ours By `memory.key`. */
+    async function clear(layout, ours) {
+        if (!layout.others || layout.others === "leave") return;
+        const [windows, status] = await Promise.all([Windows.List(true), BloodType.Run("status")]);
+        const rest = windows.filter((w) => custom.arrangeable(w, status.pid) && !ours.has(memory.key(w)));
+        if (!rest.length) return;
+        const closes = layout.others === "close";
+        if (closes && !(await Alert.Confirm({ title: `Close ${rest.length === 1 ? "the other window" : `${rest.length} other windows`}?`, message: `${custom.summary(rest)}. An app may ask about unsaved changes.`, primaryAction: { title: "Close", style: "destructive" } }))) return;
+        // One that won't go shouldn't keep the others.
+        for (const w of rest) await (closes ? Windows.Close(w) : Windows.Minimize(w)).catch(() => undefined);
     }
 
     // ---- screens
@@ -180,14 +228,13 @@ function add(ctx, host) {
         { id: "y", type: "text", title: "Offset Y", placeholder: "0", value: s.y || "", error: wrong.y },
         { id: "display", type: "dropdown", title: "Display", options: displays, value: s.display || displays[0] },
     ];
-    /** @returns {ViewData} */
-    const onLinux = () => ({ kind: "detail", title: "Window Layouts", markdown: `# Not on Linux Yet\n\n${ON_LINUX}` });
 
     /** @type {ActionSpec[]} */
     const CREATE = [
         { kind: "Push", view: "new-layout", title: "Create Window Layout", shortcut: "cmd+n" },
         { kind: "Push", view: "save-layout", title: "Save Current Layout", shortcut: "cmd+s" },
         { kind: "Push", view: "edit-command", title: "Create Window Command", shortcut: "cmd+shift+n" },
+        { kind: "Push", view: "built-in", title: "Duplicate Built-In Command…", shortcut: "cmd+shift+d" },
     ];
 
     ctx.AddView({
@@ -196,7 +243,6 @@ function add(ctx, host) {
         icon: { symbol: "layout-dashboard" },
         keywords: ["window", "layout", "custom", "commands", "manage"],
         render() {
-            if (linux) return onLinux();
             /** @param {string} what @param {ActionSpec[]} first @returns {(ActionSpec | ActionSection)[]} */
             const actions = (what, first) => [
                 ...first,
@@ -213,7 +259,7 @@ function add(ctx, host) {
                         actions: actions("Layout", [
                             { id: "run", title: "Run Layout" },
                             { kind: "Push", view: "layout", props: { id: l.id }, title: "Edit Layout", shortcut: "cmd+e" },
-                            { kind: "Push", view: "new-layout", props: { id: l.id }, title: "Rename Layout", shortcut: "cmd+r" },
+                            { kind: "Push", view: "new-layout", props: { id: l.id }, title: "Layout Settings…", shortcut: "cmd+r" },
                         ]),
                     })) },
                     { title: "Window Commands", items: mine.map((c) => ({
@@ -249,18 +295,29 @@ function add(ctx, host) {
     });
 
     ctx.AddView({
+        id: "built-in",
+        title: "Duplicate Built-In Command",
+        hidden: true,
+        render: () => ({
+            kind: "list",
+            placeholder: "Start a window command from",
+            items: host.builtIns.map((c) => ({ id: c.id, title: c.title, icon: c.icon, actions: [{ kind: "Push", view: "edit-command", props: { from: c.id, name: c.title }, title: "Duplicate Command" }] })),
+        }),
+    });
+
+    ctx.AddView({
         id: "edit-command",
         title: "Create Window Command",
         icon: { symbol: "app-window" },
         keywords: ["custom", "window", "size", "resize"],
         render(props) {
-            if (linux) return onLinux();
             const c = props && commands().find((x) => x.id === props.id);
+            const from = props && props.from ? { ...custom.fromBuiltIn(props.from), name: `${props.name} Copy` } : undefined;
             const wrong = shown();
             return {
                 kind: "form",
                 title: c ? `Edit “${c.name}”` : "Create Window Command",
-                fields: [{ id: "name", type: "text", title: "Name", placeholder: "Video Call", value: c ? c.name : "", error: wrong.name }, ...placeFields(c || {}, wrong, custom.DISPLAYS)],
+                fields: [{ id: "name", type: "text", title: "Name", placeholder: "Video Call", value: c ? c.name : from ? from.name : "", error: wrong.name }, ...placeFields(c || from || {}, wrong, custom.DISPLAYS)],
                 actions: [{ id: "save", title: c ? "Save Command" : "Create Command" }],
             };
         },
@@ -282,13 +339,12 @@ function add(ctx, host) {
         icon: { symbol: "layout-dashboard" },
         keywords: ["layout", "workspace", "windows"],
         render(props) {
-            if (linux) return onLinux();
             const l = props && layouts().find((x) => x.id === props.id);
             return {
                 kind: "form",
-                title: l ? "Rename Layout" : "Create Window Layout",
-                fields: [{ id: "name", type: "text", title: "Name", placeholder: "Writing", value: l ? l.name : "", error: shown().name, info: l ? undefined : "Next, add its windows." }],
-                actions: [{ id: "save", title: l ? "Rename Layout" : "Create Layout" }],
+                title: l ? "Layout Settings" : "Create Window Layout",
+                fields: [{ id: "name", type: "text", title: "Name", placeholder: "Writing", value: l ? l.name : "", error: shown().name, info: l ? undefined : "Next, add its windows." }, othersField(l ? l.others : undefined)],
+                actions: [{ id: "save", title: l ? "Save Layout" : "Create Layout" }],
             };
         },
         onSubmit(values, props) {
@@ -299,7 +355,7 @@ function add(ctx, host) {
             }
             const l = props && layouts().find((x) => x.id === props.id);
             const id = l ? l.id : newId();
-            save("layouts", { id, name, windows: l ? l.windows : [] });
+            save("layouts", { id, name, windows: l ? l.windows : [], others: OTHERS[String(values.others)] });
             return l ? { pop: true } : { push: "layout", props: { id } };
         },
     });
@@ -313,7 +369,6 @@ function add(ctx, host) {
         icon: { symbol: "save" },
         keywords: ["layout", "workspace", "windows", "arrangement"],
         async render() {
-            if (linux) return onLinux();
             const wrong = shown();
             if (!wrong.name) {
                 if (!(await host.allowed())) return { kind: "detail", title: "Save Current Layout", markdown: "Allow Accessibility access, then try again." };
@@ -327,6 +382,7 @@ function add(ctx, host) {
                 fields: [
                     { id: "name", type: "text", title: "Name", placeholder: "Writing", error: wrong.name },
                     { id: "found", type: "description", title: "Windows", text: `${custom.summary(captured)}. Search Window Layouts can change or remove any of them.` },
+                    othersField(),
                 ],
                 actions: [{ id: "save", title: "Save Layout" }],
             };
@@ -337,7 +393,7 @@ function add(ctx, host) {
                 errors = { name: "A layout needs a name" };
                 return { reload: true };
             }
-            save("layouts", { id: newId(), name, windows: captured });
+            save("layouts", { id: newId(), name, windows: captured, others: OTHERS[String(values.others)] });
             Toast.Show(`Saved “${name}”. Search Window Layouts changes it.`);
             return { pop: true };
         },
@@ -364,7 +420,7 @@ function add(ctx, host) {
                         { section: "", actions: [{ id: "remove", title: "Remove Window", shortcut: "ctrl+x", style: "destructive" }] },
                     ],
                 })),
-                actions: [more, { id: "run", title: "Run Layout", shortcut: "cmd+enter" }, { kind: "Push", view: "new-layout", props: { id }, title: "Rename Layout", shortcut: "cmd+r" }],
+                actions: [more, { id: "run", title: "Run Layout", shortcut: "cmd+enter" }, { kind: "Push", view: "new-layout", props: { id }, title: "Layout Settings…", shortcut: "cmd+r" }],
                 emptyView: { icon: { symbol: "app-window" }, title: "No Windows Yet", description: "Add an app and where its window goes.", actions: [more] },
             };
         },
@@ -395,6 +451,7 @@ function add(ctx, host) {
                 fields: [
                     { id: "app", type: "dropdown", title: "App", options: names, value: w ? w.app : names[0] },
                     { id: "title", type: "text", title: "Window Title", value: w ? w.title : "", info: "Picks among an app's windows. Without a match, its next window is used." },
+                    { id: "open", type: "text", title: "Open", placeholder: "~/Notes or https://…", value: w ? w.open || "" : "", error: wrong.open, info: "A file, folder or link the app opens first, or the name of one of your quicklinks." },
                     ...placeFields(w || { width: "50%", height: "100%", position: "Left", display: custom.MAIN }, wrong, custom.DISPLAYS.slice(1)),
                 ],
                 actions: [{ id: "save", title: w ? "Save Window" : "Add Window" }],
@@ -402,6 +459,11 @@ function add(ctx, host) {
         },
         async onSubmit(values, { id, at }) {
             errors = custom.problems(values);
+            const open = String(values.open || "").trim();
+            if (open && custom.kindOf(open) === "quicklink") {
+                const { items: links } = await BloodType.Run("actions", { prefix: QUICKLINKS });
+                if (!links.some((i) => i.title.toLowerCase() === open.toLowerCase())) errors.open = "A path that starts with / or ~, a link, or a quicklink's name";
+            }
             if (Object.keys(errors).length) return { reload: true };
             const app = String(values.app);
             const { items } = await BloodType.Run("actions", { prefix: "app:" });
@@ -410,7 +472,7 @@ function add(ctx, host) {
             const old = at !== undefined ? l.windows[at] : undefined;
             const item = items.find((i) => i.title === app);
             const path = old && old.app === app ? old.path : (item && item.path) || undefined;
-            const slot = { app, path, title: String(values.title || "").trim(), ...custom.read(values) };
+            const slot = { app, path, title: String(values.title || "").trim(), open: open || undefined, ...custom.read(values) };
             if (old) l.windows[at] = slot;
             else l.windows.push(slot);
             save("layouts", l);

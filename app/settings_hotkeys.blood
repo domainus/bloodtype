@@ -59,18 +59,19 @@ fn hotkeys_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 priv fn bindable_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let rows = bindables(s)
+    let refused = refused_hotkeys(s)
     if rows.is_empty() { kit.note(look, mut v, "none", "Nothing matches") }
-    let listening = if s.settings.recorder is .Recording(action) { action.clone() } else { "" }
+    let listening = s.settings.recorder.listens() ?? ""
     for i in 0..rows.len() {
         let b = rows[i]
         kit.plain_row(mut look, mut v, "hotkey-${b.action}", i == 0) { mut look, mut v => binding(s, b, b.action == listening, mut look, mut v) }
-        for r in s.native.hotkeys.refused { if r.0 == b.action { refusal(look, mut v, b.action, r.1) } }
+        for r in refused { if r.0 == b.action { refusal(look, mut v, b.action, r.1) } }
     }
 }
 
-/// Why the system doesn't let a hotkey run, under its row.
+/// Why a hotkey doesn't run, under its row.
 priv fn refusal(look: kit.Look, mut v: ui.View<Msg>, action: str, why: str) {
-    v.row("refused-${action}", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 8.0, specified: true } }) { mut v => kit.paragraph(look, mut v, "text", "The system refused it: ${why}", look.style.types.caption, .Danger) }
+    v.row("refused-${action}", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 8.0, specified: true } }) { mut v => kit.paragraph(look, mut v, "text", why, look.style.types.caption, .Danger) }
 }
 
 priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
@@ -112,32 +113,38 @@ priv fn suggestion(s: State, mut look: kit.Look, mut v: ui.View<Msg>, action: st
 /// that item isn't in the list below.
 priv fn recorder_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
-    match s.settings.recorder {
-        .Idle => {}
-        .Recording(action) => {
-            // It has the keyboard: the next chord is recorded, wherever it would have gone.
-            v.col("recorder", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()) }) }) { mut v =>
-                kit.card(mut look, mut v, "card") { mut look, mut v =>
-                    let about = if std.os.macos() { "Use at least one modifier (⌘ ⌥ ⌃ ⇧), or a function key. Esc cancels." } else { "Use at least one modifier (Ctrl, Alt, Shift or Super), or a function key. Esc cancels." }
-                    kit.setting(mut look, mut v, "row", kit.Words { title: "Press a shortcut for ${hotkey_info(s, action).title}", about, first: true }) { mut look, mut v =>
-                        listening_mark(mut look, mut v)
-                    }
-                }
-            }
-            v.on_input { move e => match e.kind {
-                .Key { key, repeat } => if repeat { .Take } else { match recorder_key(s, key, e.mods) { .Some(event) => .Send(.Settings(.Record(event))), .None => .Take } }
-                .Text(_) | .Composing { .. } => .Take
-                _ => .Pass
-            } }
+    if s.settings.recorder.listens() is .Some(action) { listening_card(s, action, mut look, mut v) }
+    let .Asking { chord, owner, .. } = s.settings.recorder else { return }
+    kit.card(mut look, mut v, "asking") { mut look, mut v =>
+        kit.setting(mut look, mut v, "row", kit.Words { title: taken_words(s, chord, owner), about: "Use it here, and ${hotkey_info(s, owner).title} is left without a hotkey.", first: true }) { mut look, mut v =>
+            kit.push(look, mut v, "keep", "Keep It There", .Some(.Settings(.Record(.Cancel))), ground)
+            kit.push(look, mut v, "move", "Use It Here", .Some(.Settings(.Record(.Replace))), ground, .Primary)
         }
-        .Asking { chord, owner, .. } => kit.card(mut look, mut v, "asking") { mut look, mut v =>
-            let caps = std.text.join(caps_of(s, .Some(chord.clone())), if std.os.macos() { "" } else { "+" })
-            kit.setting(mut look, mut v, "row", kit.Words { title: "${caps} is already used by ${hotkey_info(s, owner).title}", about: "Move it here, and it stops working there.", first: true }) { mut look, mut v =>
-                kit.push(look, mut v, "keep", "Keep It There", .Some(.Settings(.Record(.Cancel))), ground)
-                kit.push(look, mut v, "move", "Move It Here", .Some(.Settings(.Record(.Replace))), ground, .Primary)
+    }
+}
+
+/// It has the keyboard: the next chord is recorded, wherever it would have gone.
+priv fn listening_card(s: State, action: str, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    v.col("recorder", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()) }) }) { mut v =>
+        kit.card(mut look, mut v, "card") { mut look, mut v =>
+            kit.setting(mut look, mut v, "row", kit.Words { title: "Press a shortcut for ${hotkey_info(s, action).title}", about: recorder_words(s), first: true }) { mut look, mut v =>
+                // One tap so far: shown while a second may still come.
+                if s.settings.recorder is .Tapped { chord, .. } { kit.keys(mut look, mut v, caps_of(s, .Some(chord.clone())), look.palette.over(ground, .Control, 0.5)) }
+                listening_mark(mut look, mut v)
+            }
+            if s.native.hotkeys.listener is .Failed(_) && std.os.macos() {
+                kit.setting(mut look, mut v, "alone", kit.Words { title: "Modifiers on their own", about: "To record ⌥ ⌥, right ⌘ or ⌥ ⌘, allow Input Monitoring, then record again. Blood Type looks only for those presses and keeps none of what you type." }) { mut look, mut v =>
+                    kit.push(look, mut v, "grant", "Grant", .Some(.Settings(.Allow(.InputMonitoring))), ground)
+                }
             }
         }
     }
+    v.on_input { move e => match e.kind {
+        .Key { key, repeat } => if repeat { .Take } else { match recorder_key(s, key, e.mods) { .Some(event) => .Send(.Settings(.Record(event))), .None => .Take } }
+        .Text(_) | .Composing { .. } => .Take
+        _ => .Pass
+    } }
 }
 
 priv fn listening_mark(mut look: kit.Look, mut v: ui.View<Msg>) {

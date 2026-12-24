@@ -1,0 +1,45 @@
+/// The QR codes and barcodes in a picture: macOS's Vision, and `zbarimg` on Linux.
+namespace bloodtype.os
+
+/// Asked as `image_text.blood` asks, for the same reasons.
+priv const CODES: str = """
+function run(argv) {
+  ObjC.import('Vision');
+  const ask = $$.VNDetectBarcodesRequest.alloc.init;
+  const reader = $$.VNImageRequestHandler.alloc.initWithURLOptions($$.NSURL.fileURLWithPath(argv[0]), $$.NSDictionary.dictionary);
+  const wrong = $$();
+  if (!reader.performRequestsError($$.NSArray.arrayWithObject(ask), wrong)) throw new Error(ObjC.unwrap(wrong.localizedDescription));
+  const found = [];
+  for (let i = 0; i < ask.results.count; i++) {
+    const text = ObjC.unwrap(ask.results.objectAtIndex(i).payloadStringValue);
+    if (text) found.push(text);
+  }
+  return JSON.stringify(found);
+}
+"""
+
+/// What each code in the picture at `path` says; none when there is no code. Call it on a worker.
+pub fn image_codes(path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if !(std.sys.Fs.exists(path) ?? false) { fail Refused { why: "nothing exists at ${path}" } }
+    if std.os.macos() {
+        let ran = run(Program { name: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", CODES, path.clone()], timeout_ms: 60_000 })?
+        if ran.status != 0 { fail Refused { why: "macOS can't read ${path} as a picture" } }
+        return try { std.json.decode<Vec<str>>(ran.stdout.trim())? } catch { std.json.Bad { .. } => [] }
+    }
+    let ran = try { run(Program { name: "zbarimg", args: ["--quiet", "--xml", "--nodbus", path.clone()] })? } catch {
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Reading QR codes needs `zbarimg` (zbar)" } else { why } }
+    }
+    // 4: it found none.
+    if ran.status != 0 && ran.status != 4 { fail Refused { why: "zbarimg can't read ${path}" } }
+    zbar_codes(ran.stdout)
+}
+
+/// The codes in `zbarimg --xml`'s answer: each in a CDATA, as a code may hold line breaks.
+fn zbar_codes(xml: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in xml.split("<![CDATA[") {
+        let cut = try { part.split_once("]]></data>")? } catch { std.NotFound { .. } => continue }
+        out.push(cut.before.clone())
+    }
+    out
+}

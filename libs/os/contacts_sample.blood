@@ -1,0 +1,28 @@
+/// Made-up people, for looking at Search Contacts without anybody's address book.
+namespace bloodtype.os
+
+pub fn sample_contacts() -> Vec<Contact> {
+    [
+        Contact {
+            id: "sample-ada", name: "Ada Lovelace", company: "Analytical Engines", job: "Programmer"
+            phones: [Labelled { label: "mobile", value: "+44 20 7946 0018" }, Labelled { label: "work", value: "+44 20 7946 0190" }]
+            emails: [Labelled { label: "work", value: "ada@example.com" }], urls: [Labelled { label: "home page", value: "https://example.com/ada" }]
+            addresses: [Labelled { label: "work", value: "12 St James's Square\nLondon\nSW1Y 4JH\nUnited Kingdom" }]
+        }
+        Contact { id: "sample-acme", name: "Acme Support", company: "Acme Support", phones: [Labelled { label: "main", value: "+1 555 0100" }], urls: [Labelled { label: "work", value: "https://example.org" }] }
+        Contact { id: "sample-grace", name: "Grace Hopper", nickname: "Amazing Grace", company: "Compilers Inc", emails: [Labelled { label: "home", value: "grace@example.com" }, Labelled { label: "work", value: "g.hopper@example.org" }] }
+        Contact { id: "sample-kei", name: "森 恵", phones: [Labelled { label: "mobile", value: "+81 3-5550-0123" }] }
+        Contact { id: "sample-nobody", name: "Tim (plumber)" }
+    ]
+}
+
+/// Adding one goes nowhere.
+pub layer Contacts.Sample: Contacts {
+    fn access() -> ContactsAccess { .Granted }
+    fn request() -> ContactsAccess { .Granted }
+    fn all() -> Vec<Contact> fails { Refused } { sample_contacts() }
+    fn add(draft: ContactDraft) -> str fails { Refused } {
+        if draft.problem() is .Some(why) { fail Refused { why } }
+        "sample-new"
+    }
+}

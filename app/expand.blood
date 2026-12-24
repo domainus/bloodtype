@@ -17,19 +17,19 @@ fn keyword_typed(mut s: State, keyword: str, chars: u64) {
     }
     match found {
         .None => {}
-        .Some((_, .Some(text))) => s.jobs.push(.Host(.Expand { chars, text: text.clone(), back: 0 }))
+        .Some((_, .Some(text))) => s.jobs.push(.Host(.Expand { chars, text: text.clone(), html: "", back: 0 }))
         .Some((plugin, .None)) => invoke(mut s, plugin, .Trigger(keyword.clone()), [], .Expand { plugin: plugin.clone(), chars })
     }
 }
 
-/// What `expand()` answered: text, `{ text, cursor }`, or where to go (a snippet that asks for its
+/// What `expand()` answered: text, `{ text, html, cursor }`, or where to go (a snippet that asks for its
 /// arguments first). Anything else leaves the keyword as typed.
 fn expanded(mut s: State, plugin: str, chars: u64, result: Result<std.json.Value, str>) {
     let value: std.json.Value = match result { .Ok(v) => v.clone(), .Err(why) => { note(mut s, plugin, .Error, why); return } }
     let text = if value.as_str() is .Some(t) { Option.Some(t) } else { member(value, "text") }
     if text is .Some(t) {
         let back: u64 = if value.get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
-        s.jobs.push(.Host(.Expand { chars, text: t, back }))
+        s.jobs.push(.Host(.Expand { chars, text: t, html: member(value, "html") ?? "", back }))
         return
     }
     let nav = try { bloodtype.views.Nav.from_json(value)? } catch { bloodtype.views.BadView { .. } => return }

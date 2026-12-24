@@ -10,20 +10,21 @@ pub enum SystemAction {
     ToggleDarkMode, ToggleHiddenFiles, ShowDesktop
     VolumeUp, VolumeDown, Mute, Unmute, ToggleMute
     PlayPause, NextTrack, PreviousTrack
-    ToggleBluetooth, HideOthers
+    ToggleBluetooth, HideOthers, UnhideAll, DismissNotifications, ToggleStageManager
     /// `set-volume:<0-100>`.
     SetVolume { percent: u32 }
 }
 
 /// Every action but `set-volume` and the name it goes by, in the order they are documented.
-pub const SYSTEM_ACTIONS: [(SystemAction, str); 23] = [
+pub const SYSTEM_ACTIONS: [(SystemAction, str); 26] = [
     (.Lock, "lock"), (.Sleep, "sleep"), (.SleepDisplays, "sleep-displays"), (.ScreenSaver, "screen-saver")
     (.Restart, "restart"), (.ShutDown, "shut-down"), (.LogOut, "log-out")
     (.OpenTrash, "open-trash"), (.EmptyTrash, "empty-trash"), (.EjectAll, "eject-all")
     (.ToggleDarkMode, "toggle-dark-mode"), (.ToggleHiddenFiles, "toggle-hidden-files"), (.ShowDesktop, "show-desktop")
     (.VolumeUp, "volume-up"), (.VolumeDown, "volume-down"), (.Mute, "mute"), (.Unmute, "unmute"), (.ToggleMute, "toggle-mute")
     (.PlayPause, "play-pause"), (.NextTrack, "next-track"), (.PreviousTrack, "previous-track")
-    (.ToggleBluetooth, "toggle-bluetooth"), (.HideOthers, "hide-others")
+    (.ToggleBluetooth, "toggle-bluetooth"), (.HideOthers, "hide-others"), (.UnhideAll, "unhide-all")
+    (.DismissNotifications, "dismiss-notifications"), (.ToggleStageManager, "toggle-stage-manager")
 ]
 
 pub fn SystemAction.name(a: SystemAction) -> str {
@@ -51,6 +52,7 @@ pub fn run_system(session: bloodtype.platform.Session, action: SystemAction, fro
         .NextTrack => { Desktop.media(session, .Next)?; return "" }
         .PreviousTrack => { Desktop.media(session, .Previous)?; return "" }
         .HideOthers => { hide_others(session, front)?; return "" }
+        .UnhideAll => { let n = Desktop.unhide_all(session)?; return if n == 0 { "No hidden apps" } else { "" } }
         _ => {}
     }
     if std.os.macos() { mac_system(session, action)? } else { linux_system(session, action)? }
@@ -94,8 +96,7 @@ priv fn mac_system(session: bloodtype.platform.Session, action: SystemAction) ->
         // A toggle reads its new state back, so the user is told where it landed.
         .ToggleDarkMode => appearance(script("tell application \"System Events\" to tell appearance preferences\nset dark mode to not dark mode\nreturn dark mode\nend tell")? == "true")
         .ToggleHiddenFiles => {
-            let now = try { run_ok("/usr/bin/defaults", ["read", "com.apple.finder", "AppleShowAllFiles"])?.trim().lower() } catch { Refused { .. } => "" }
-            let shown = now == "1" || now == "true" || now == "yes"
+            let shown = defaults_on("com.apple.finder", "AppleShowAllFiles")
             quiet("/usr/bin/defaults", ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", if shown { "false" } else { "true" }])?
             // A failure here means Finder wasn't running: nothing to restart.
             let _ = run(Program { name: "/usr/bin/killall", args: ["Finder"] })?
@@ -110,9 +111,25 @@ priv fn mac_system(session: bloodtype.platform.Session, action: SystemAction) ->
         .ToggleMute => sound(script("set m to not (output muted of (get volume settings))\nset volume output muted m\nreturn m")? == "true")
         .SetVolume(percent) => { script("set volume output volume ${percent}")?; "Volume ${percent}%" }
         .ToggleBluetooth => bluetooth(run_ok("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_BLUETOOTH])?.trim() == "on")
+        // The program that draws them starts again at once, with none on the screen; the ones kept in
+        // Notification Center stay there. Pressing each one's own button would need Accessibility and
+        // the button's name in every language.
+        .DismissNotifications => { let _ = run(Program { name: "/usr/bin/killall", args: ["NotificationCenter"] })?; "" }
+        // What its switch in System Settings writes, which the window manager watches.
+        .ToggleStageManager => {
+            let on = !defaults_on("com.apple.WindowManager", "GloballyEnabled")
+            quiet("/usr/bin/defaults", ["write", "com.apple.WindowManager", "GloballyEnabled", "-bool", "${on}"])?
+            if on { "Stage Manager on" } else { "Stage Manager off" }
+        }
         // Done above.
-        .PlayPause | .NextTrack | .PreviousTrack | .HideOthers => ""
+        .PlayPause | .NextTrack | .PreviousTrack | .HideOthers | .UnhideAll => ""
     }
+}
+
+/// A yes-or-no setting of another program's; one never set is off.
+priv fn defaults_on(of: str, key: str) -> bool needs { std.sys.Process } {
+    let now = try { run_ok("/usr/bin/defaults", ["read", of.clone(), key.clone()])?.trim().lower() } catch { Refused { .. } => "" }
+    now == "1" || now == "true" || now == "yes"
 }
 
 /// The switch in Control Center, through the functions `blueutil` uses too
@@ -161,6 +178,8 @@ priv fn linux_system(session: bloodtype.platform.Session, action: SystemAction) 
         }
         .EjectAll => fail Refused { why: "Ejecting every disk isn't supported on Linux" }
         .ShowDesktop => fail Refused { why: "Showing the desktop isn't supported on Linux" }
+        .DismissNotifications => fail Refused { why: "Linux desktops don't let an app dismiss other apps' notifications" }
+        .ToggleStageManager => fail Refused { why: "Stage Manager is macOS only" }
         .VolumeUp => quiet("wpctl", ["set-volume", SINK, "6%+"])?
         .VolumeDown => quiet("wpctl", ["set-volume", SINK, "6%-"])?
         .Mute => { quiet("wpctl", ["set-mute", SINK, "1"])?; "Muted" }

@@ -1,0 +1,251 @@
+/// Adding MCP servers from another program's JSON file ("mcpServers", as Claude Code, Cursor and Raycast
+/// write it) to OpenCode's own configuration. The user sees what would be added first: the server's
+/// command or address and the names of its variables and headers, never their values, which are often
+/// secrets. Their configuration keeps every comment, setting and server it has.
+namespace bloodtype.ai
+
+/// A server to add: what OpenCode's file gets, and the line the user is shown.
+pub struct NewServer { pub name: str, pub shown: str, priv entry: std.json.Value }
+
+/// What an import comes to.
+pub struct Import {
+    /// OpenCode's file.
+    pub file: str
+    pub adds: Vec<NewServer>
+    /// Those left out, each with why.
+    pub skips: Vec<str>
+}
+
+pub struct CantImport { pub why: str }
+
+/// The servers in `text`.
+pub fn servers_in(text: str) -> (Vec<NewServer>, Vec<str>) fails { CantImport } {
+    let v = try { std.json.Value.parse(blanked(text))? } catch { std.json.Bad { .. } => fail CantImport { why: "that file isn't JSON" } }
+    let found = std.json.Value.Null
+    for path in ["mcpServers", "servers", "mcp/servers", "mcp"] { if found is .Null { found = at(v, path) } }
+    let .Object { keys, .. } = found else { fail CantImport { why: "that file has no \"mcpServers\"" } }
+    let adds: Vec<NewServer> = []
+    let skips: Vec<str> = []
+    for i in 0..keys.len() {
+        let name = keys[i].clone()
+        match server_entry(found.get(name) ?? .Null) {
+            .Some((entry, shown)) => adds.push(NewServer { shown: "${name}: ${shown}", name, entry })
+            .None => skips.push("${name}: it has no command and no address")
+        }
+    }
+    if adds.is_empty() && skips.is_empty() { fail CantImport { why: "that file lists no servers" } }
+    (adds, skips)
+}
+
+/// One server as OpenCode writes it, and in words.
+priv fn server_entry(v: std.json.Value) -> Option<(std.json.Value, str)> {
+    let env = named_texts(v, ["env", "environment"])
+    let heads = named_texts(v, ["headers", "http_headers"])
+    let command: Vec<str> = []
+    if text_at(v, "command") is .Some(program) { command.push(program); for a in list_at(v, "args") { command.push(a.as_str() ?? "") } }
+    else { for a in list_at(v, "command") { command.push(a.as_str() ?? "") } }
+    if !command.is_empty() && !command[0].trim().is_empty() {
+        let fields: Vec<(str, std.json.Value)> = [("type", .Str("local")), ("command", json_texts(command))]
+        let shown = noted(std.text.join(quiet_args(command), " "), "sets", env)
+        if !env.is_empty() { fields.push(("environment", json_object(env))) }
+        return .Some((json_object(fields), shown))
+    }
+    let url = text_at(v, "url") ?? (text_at(v, "serverUrl") ?? "")
+    if !(url.starts_with("https://") || url.starts_with("http://")) { return .None }
+    let fields: Vec<(str, std.json.Value)> = [("type", .Str("remote")), ("url", .Str(url.clone()))]
+    let shown = noted(url.split("?")[0], "sends", heads)
+    if !heads.is_empty() { fields.push(("headers", json_object(heads))) }
+    .Some((json_object(fields), shown))
+}
+
+priv fn noted(said: str, what: str, given: [(str, std.json.Value)]) -> str {
+    if given.is_empty() { return said.clone() }
+    let names: Vec<str> = []
+    for g in given { names.push(g.0.clone()) }
+    "${said} (${what}: ${std.text.join(names, ", ")})"
+}
+
+/// A command as it is shown: what follows a flag that names a secret is left out.
+priv fn quiet_args(command: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let hide = false
+    for arg in command {
+        if hide { out.push("…"); hide = false; continue }
+        let low = arg.lower()
+        let secret = low.starts_with("-") && ["key", "token", "secret", "password", "auth"].any({ w => low.contains(w) })
+        if !secret { out.push(arg.clone()); continue }
+        let end = std.text.find_byte_in(arg, 0, arg.len(), '=')
+        if end < arg.len() { out.push("${arg[0..end]}=…") } else { out.push(arg.clone()); hide = true }
+    }
+    out
+}
+
+/// The texts of the first of `keys` that is an object.
+priv fn named_texts(v: std.json.Value, keys: [str]) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    for key in keys {
+        let .Object { keys: names, values } = at(v, key) else { continue }
+        for i in 0..names.len() { if values[i].as_str() is .Some(text) { out.push((names[i].clone(), .Str(text))) } }
+        break
+    }
+    out
+}
+
+/// Plans adding `text`'s servers to `config`, what OpenCode's `file` holds; one it has by that name stays
+/// as it is.
+pub fn plan_import(file: str, config: str, text: str) -> Import fails { CantImport } {
+    let (all, skips) = servers_in(text)?
+    let have = try { std.json.Value.parse(blanked(if config.trim().is_empty() { "{}" } else { config }))? } catch { std.json.Bad { .. } => fail CantImport { why: "${file} isn't valid JSON, so nothing is added to it" } }
+    let there = at(have, "mcp/servers")
+    let adds: Vec<NewServer> = []
+    for one in move all { if there.get_view(one.name) is .Some(_) { skips.push("${one.name}: OpenCode has one by that name") } else { adds.push(move one) } }
+    Import { file: file.clone(), adds, skips }
+}
+
+/// `config` with `adds` in it, and nothing else changed.
+pub fn with_servers(config: str, adds: [NewServer]) -> str fails { CantImport } {
+    let text = if config.trim().is_empty() { "{}\n" } else { config.clone() }
+    let plain = blanked(text)
+    let root = std.text.find_byte_in(plain, 0, plain.len(), '{')
+    if root >= plain.len() { fail CantImport { why: "OpenCode's configuration isn't an object" } }
+    let lines: Vec<str> = []
+    // Into the innermost object there is; the ones missing are written around the servers.
+    let mcp = member(plain, root, "mcp")
+    let servers: Option<u64> = if mcp is .Some(m) { member(plain, m, "servers") } else { .None }
+    let (into, depth): (u64, u64) = if servers is .Some(o) { (o, 3) } else if mcp is .Some(m) { (m, 2) } else { (root, 1) }
+    for path in ["mcp", "mcp/servers"] {
+        let v = at(std.json.Value.parse(plain) ?? .Null, path)
+        if !(v is .Null | .Object { .. }) { fail CantImport { why: "\"${path.replace("/", ".")}\" in OpenCode's configuration isn't an object" } }
+    }
+    for one in adds { lines.push("${std.json.encode(one.name)}: ${std.json.encode(one.entry)}") }
+    let body = std.text.join(lines, ",\n${" ".repeat(6)}")
+    let added = match depth {
+        3 => body
+        2 => "\"servers\": {\n${" ".repeat(6)}${body}\n${" ".repeat(4)}}"
+        _ => "\"mcp\": {\n${" ".repeat(4)}\"servers\": {\n${" ".repeat(6)}${body}\n${" ".repeat(4)}}\n${" ".repeat(2)}}"
+    }
+    let next = into + 1
+    while next < plain.len() && is_space(plain.byte(next)) { next += 1 }
+    let empty = next < plain.len() && plain.byte(next) == '}'
+    let indent = " ".repeat(depth * 2)
+    let end = if empty { "\n${" ".repeat((depth - 1) * 2)}" } else { "," }
+    let out = "${text[0..into + 1]}\n${indent}${added}${end}${text[into + 1..text.len()]}"
+    // Whatever it held, it must still be read as it was, with the new servers in.
+    let now = try { std.json.Value.parse(blanked(out))? } catch { std.json.Bad { .. } => fail CantImport { why: "OpenCode's configuration is written in a way Blood Type can't add to" } }
+    for one in adds { if (at(now, "mcp/servers").get(one.name) ?? .Null) != one.entry { fail CantImport { why: "OpenCode's configuration is written in a way Blood Type can't add to" } } }
+    out
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' }
+
+/// JSON as OpenCode reads it, with its comments and trailing commas turned to spaces, so every other
+/// byte stays where it was.
+priv fn blanked(text: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    // Where the last comma was, while only spaces came after it.
+    let comma: Option<u64> = .None
+    while i < text.len() {
+        let b = text.byte(i)
+        let next: u8 = if i + 1 < text.len() { text.byte(i + 1) } else { 0 }
+        if b == '"' {
+            let end = string_end(text, i)
+            for j in i..end { out.push(text.byte(j)) }
+            i = end
+            comma = .None
+            continue
+        }
+        if b == '/' && (next == '/' || next == '*') {
+            let line = next == '/'
+            let end = std.text.find_byte_in(text, i, text.len(), '\n')
+            if !line {
+                end = i + 2
+                while end < text.len() && !(text.byte(end) == '/' && text.byte(end - 1) == '*' && end > i + 2) { end += 1 }
+                end = std.num.min(end + 1, text.len())
+            }
+            for j in i..end { out.push(if text.byte(j) == '\n' { '\n' } else { ' ' }) }
+            i = end
+            continue
+        }
+        if b == ',' { comma = .Some(out.len()) }
+        else if b == '}' || b == ']' { if comma is .Some(at) { out[at] = ' ' }; comma = .None }
+        else if !is_space(b) { comma = .None }
+        out.push(b)
+        i += 1
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+/// Just past the string that starts at `from`.
+priv fn string_end(text: str, from: u64) -> u64 {
+    let i = from + 1
+    while i < text.len() {
+        if text.byte(i) == '\\' { i += 2; continue }
+        if text.byte(i) == '"' { return i + 1 }
+        i += 1
+    }
+    text.len()
+}
+
+/// Where the object under `key` of the object at `from` starts, in blanked JSON; `.None` when it has none.
+priv fn member(plain: str, from: u64, key: str) -> Option<u64> {
+    let want = std.json.encode(key)
+    let i = from + 1
+    let depth: u64 = 0
+    while i < plain.len() {
+        let b = plain.byte(i)
+        if b == '"' {
+            let end = string_end(plain, i)
+            let here = depth == 0 && plain[i..end] == want
+            i = end
+            while i < plain.len() && is_space(plain.byte(i)) { i += 1 }
+            if here && i < plain.len() && plain.byte(i) == ':' {
+                i += 1
+                while i < plain.len() && is_space(plain.byte(i)) { i += 1 }
+                if i < plain.len() && plain.byte(i) == '{' { return .Some(i) }
+            }
+            continue
+        }
+        if b == '{' || b == '[' { depth += 1 }
+        if b == '}' || b == ']' { if depth == 0 { return .None }; depth -= 1 }
+        i += 1
+    }
+    .None
+}
+
+/// OpenCode's own configuration file: the one there is, or the one it would read.
+pub fn Lookout.config_file(l: Lookout) -> str needs { std.sys.Fs } {
+    let dir = if l.registrations.len() > 1 { l.registrations[1].clone() } else { "" }
+    if std.sys.Fs.exists("${dir}/opencode.json") ?? false { return "${dir}/opencode.json" }
+    if std.sys.Fs.exists("${dir}/opencode.jsonc") ?? false { return "${dir}/opencode.jsonc" }
+    "${dir}/opencode.json"
+}
+
+/// Replaces the file at `path` in one step, with permissions `mode`.
+priv fn put_whole(path: str, text: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let part = "${path}.bloodtype-part"
+    std.sys.Fs.remove(part) ?? ()
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, mode)?
+    let wrote = try { std.sys.Fs.write_all(fd, std.bytes.of_str(text))?; std.sys.Fs.sync(fd, .Stable)?; true } catch { std.sys.IoError { .. } => false }
+    std.sys.Fs.close(move fd)?
+    if !wrote { std.sys.Fs.remove(part) ?? (); fail std.sys.IoError { kind: .Other { code: 0 }, path: path.clone() } }
+    std.sys.Fs.rename(part, path)?
+}
+
+/// Reads `from`, and with `confirm` writes its servers into OpenCode's configuration. A link keeps
+/// pointing where it does, and the file keeps its permissions.
+pub fn Lookout.import_servers(l: Lookout, from: str, confirm: bool) -> Import needs { std.sys.Fs } fails { CantImport } {
+    let text = try { std.sys.Fs.read_text(from)? } catch { _ => fail CantImport { why: "couldn't read ${from}" } }
+    let file = l.config_file()
+    let there = std.sys.Fs.exists(file) ?? false
+    let config = if !there { "" } else { try { std.sys.Fs.read_text(file)? } catch { _ => fail CantImport { why: "couldn't read ${file}" } } }
+    let plan = plan_import(file, config, text)?
+    if !confirm || plan.adds.is_empty() { return plan }
+    let out = with_servers(config, plan.adds)?
+    try {
+        if !there { std.sys.Fs.make_dir_all(std.path.parent(file) ?? "/")? }
+        let real = if there { std.sys.Fs.resolve(file)? } else { file.clone() }
+        put_whole(real, out, if there { (std.sys.Fs.stat(real)?.mode % 0o1000).to_u32() } else { 0o600 })?
+    } catch { _ => fail CantImport { why: "couldn't write ${file}" } }
+    plan
+}

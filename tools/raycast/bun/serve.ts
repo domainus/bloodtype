@@ -67,7 +67,7 @@ export function serve(config: host.Config, loaders: Record<string, () => any>): 
   // Files and sockets answer a few turns of the event loop later, not within a promise chain.
   host.pace.turn = (quiet) => (quiet < 18 ? null : new Promise((done) => later(done, 2)));
   host.pace.loading = true;
-  launch({ GetService, AddCommand: add("command"), AddView: add("view"), AddBackgroundTask: add("task"), AddPreference: nothing }, config, loaders);
+  launch({ GetService, AddCommand: add("command"), AddView: add("view"), AddBackgroundTask: add("task"), AddTool: add("tool"), AddWidget: add("widget"), AddPreference: nothing }, config, loaders);
 
   let running = 0, last = Date.now();
   const hook = async (m: any) => {

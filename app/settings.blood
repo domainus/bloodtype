@@ -18,7 +18,7 @@ pub enum Tab { General, Appearance, Hotkeys, Aliases, Widgets, Extensions }
 pub struct TabRow { pub tab: Tab, pub title: str, pub group: str, pub icon: str, pub keywords: str }
 
 pub const TABS: [TabRow; 6] = [
-    TabRow { tab: .General, title: "General", group: "Blood Type", icon: "bloodtype-settings-gear", keywords: "open launch login startup index rescan rankings folder data reload" }
+    TabRow { tab: .General, title: "General", group: "Blood Type", icon: "bloodtype-settings-gear", keywords: "open launch login startup hotkey hide toggle index rescan rankings folder data reload" }
     TabRow { tab: .Appearance, title: "Appearance", group: "Blood Type", icon: "bloodtype-settings-appearance", keywords: "theme dark light colors colours editor accent look" }
     TabRow { tab: .Hotkeys, title: "Hotkeys", group: "Blood Type", icon: "bloodtype-settings-command", keywords: "shortcuts keyboard record bind chord hyper caps lock" }
     TabRow { tab: .Aliases, title: "Aliases", group: "Blood Type", icon: "bloodtype-settings-alias", keywords: "alias abbreviation keyword" }
@@ -104,6 +104,8 @@ pub enum SettingsMsg {
     Unbind { action: str }
     ResetHotkey { action: str }
     Login { on: bool }
+    /// Whether an app's hotkey hides the app when it is in front.
+    HotkeyHides { on: bool }
     Rescan
     ForgetRankings
     ReloadPlugins
@@ -216,6 +218,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .Close => {
             s.settings.display = .Closed
             s.settings.recorder = .Idle
+            s.host.watch.stale = true
             s.settings.picker = .Closed
             s.settings.menu = .Shut
             s.settings.uninstall = .Idle
@@ -247,7 +250,8 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .Unbind(action) => s.settings.notice = match bind_hotkey(mut s, action, .None) { .Err(why) => .Some(why.clone()), .Ok(_) => .None }
         .ResetHotkey(action) => reset_hotkey(mut s, action)
         .Login(on) => { let _ = set_login(mut s, on) }
-        .Rescan => rescan(mut s)
+        .HotkeyHides(on) => { let _ = set_hotkey_hides(mut s, on) }
+        .Rescan => rescan_all(mut s)
         .ForgetRankings => {
             forget_all(mut s)
             s.settings.notice = .Some("Every ranking was reset")
@@ -281,7 +285,8 @@ pub fn forget_all(mut s: State) {
 /// Steps the recorder, and binds what it recorded.
 pub fn record_hotkey(mut s: State, event: bloodtype.launcher.RecorderEvent) {
     let done = bloodtype.launcher.record(mut s.settings.recorder, event)
-    if s.settings.recorder is .Recording(_) { s.settings.reach = .Recorder }
+    if s.settings.recorder is .Recording(_) { s.settings.reach = .Recorder; retry_gestures(mut s) }
+    if s.settings.recorder is .Idle { s.host.watch.stale = true }
     let .Some(r) = done else { return }
     if r.from is .Some(owner) { let _ = bind_hotkey(mut s, owner, .None) }
     s.settings.notice = match bind_hotkey(mut s, r.action, .Some(r.chord.clone())) { .Err(why) => .Some(why.clone()), .Ok(_) => .None }
@@ -305,7 +310,7 @@ pub fn recorder_key(s: State, key: ui.KeyIn, held: ui.Mods) -> Option<bloodtype.
     // Shift alone would steal typing; a function key is fine on its own.
     if !cmd && !ctrl && !held.opt && !(key is .F(_)) { return .None }
     let chord = bloodtype.launcher.Chord { cmd, ctrl, alt: held.opt, shift: held.shift, key: name }.text()
-    let .Recording(action) = s.settings.recorder else { return .None }
+    let .Some(action) = s.settings.recorder.listens() else { return .None }
     let owner = s.native.hotkeys.changes.owner(chord, action)
     .Some(.Pressed { chord, owner })
 }

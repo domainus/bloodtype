@@ -55,7 +55,7 @@ pub layer Calendars.Sample: Calendars needs { std.sys.Clock } {
     fn open() -> CalendarPort fails { Refused } { CalendarPort { store: NIL } }
     fn close(_port: CalendarPort) {}
     fn calendars(_port: CalendarPort) -> Vec<CalendarInfo> {
-        [CalendarInfo { id: c.0, title: c.1, color: c.2, source: c.3, writable: true } for c in [
+        [CalendarInfo { id: c.0.clone(), title: c.1.clone(), color: c.2.clone(), source: c.3.clone(), writable: true } for c in [
             ("family", "Family", "#FF9F5A", "iCloud"), ("personal", "Personal", "#B57BFF", "iCloud")
             ("team", "Platform Team", "#3FB8AF", "you@example.com"), ("work", "Work", "#6E8BFF", "you@example.com")
         ]]
@@ -73,6 +73,9 @@ pub layer Calendars.Sample: Calendars needs { std.sys.Clock } {
         }
         fail Refused { why: "This event is no longer available" }
     }
+    // It is made up anew each time, so what is saved in it is gone at once.
+    fn save(_port: CalendarPort, draft: CalendarDraft) fails { Refused } { if draft.problem() is .Some(why) { fail Refused { why } } }
+    fn delete(_port: CalendarPort, _id: str) fails { Refused } {}
     // Nothing in it changes: whoever waits hears at once that it is over.
     fn watch(_port: CalendarPort) -> CalendarWatch fails { Refused } { CalendarWatch { pipe: Pipe { read: -1, write: -1 } } }
     fn changed(_watch: CalendarWatch) -> bool { false }

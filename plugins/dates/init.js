@@ -9,66 +9,22 @@
 // design/calculator-test-phrases.md, "Dates and time zones".
 
 const plugin = require("@bloodtype/plugin");
+const { ZONES, TWO_WORD_PLACES, CODES, WORDY_AIRPORTS } = require("./places");
 
 /** @param {string} id an IANA zone id */
 const zone = (id) => `zone("${id}")`;
 
-// Short names for zones. Every IANA city (`tokyo`, `new_york`, `UTC`) is already a core name, so
-// these are only the words people type that aren't one. A zone abbreviation names the place's zone,
-// not a fixed offset: `pst` in July is Pacific Daylight Time, which is what someone typing it means.
-// Ambiguous abbreviations pick the most common reading: `cst` is US Central, `ist` is India.
-// Not here, because other units own them or they read as words: `pt` (pint), `et`, `ct`, `at`.
-/** @type {Array<[string, string, string[]]>} */
-const ZONES = [
-    // United States and Canada
-    ["nyc", "America/New_York", ["ny", "boston", "washington", "miami", "atlanta", "philadelphia"]],
-    ["est", "America/New_York", ["edt", "eastern"]],
-    ["cst", "America/Chicago", ["cdt", "central", "dallas", "houston", "austin"]],
-    ["mst", "America/Denver", ["mdt", "mountain"]],
-    ["pst", "America/Los_Angeles", ["pdt", "pacific", "sf", "la", "seattle", "portland"]],
-    ["akst", "America/Anchorage", ["akdt"]],
-    ["hst", "Pacific/Honolulu", ["hawaii"]],
-    ["montreal", "America/Toronto", ["ottawa"]],
-    // Europe
-    ["ldn", "Europe/London", ["uk", "bst", "manchester", "edinburgh"]],
-    ["gmt", "Etc/GMT", []],
-    ["cet", "Europe/Paris", ["cest"]],
-    ["eet", "Europe/Athens", ["eest"]],
-    ["wet", "Europe/Lisbon", ["west"]],
-    ["munich", "Europe/Berlin", ["frankfurt", "hamburg"]],
-    ["barcelona", "Europe/Madrid", []],
-    ["milan", "Europe/Rome", []],
-    ["geneva", "Europe/Zurich", []],
-    // Asia and Oceania
-    ["ist", "Asia/Kolkata", ["india", "mumbai", "delhi", "bangalore", "bengaluru"]],
-    ["jst", "Asia/Tokyo", ["japan", "osaka", "kyoto"]],
-    ["kst", "Asia/Seoul", ["korea"]],
-    ["beijing", "Asia/Shanghai", ["china", "shenzhen"]],
-    ["hkt", "Asia/Hong_Kong", ["hk"]],
-    ["sgt", "Asia/Singapore", []],
-    ["aest", "Australia/Sydney", ["aedt", "canberra"]],
-    ["awst", "Australia/Perth", []],
-    ["nzst", "Pacific/Auckland", ["nzdt", "wellington", "nz"]],
-];
+// `march` alone is its first day this year, for `days since march` and `days until december`. `oct` is
+// the core's octal.
+const MONTHS = [["january", "jan"], ["february", "feb"], ["march", "mar"], ["april", "apr"], ["may"], ["june", "jun"], ["july", "jul"], ["august", "aug"], ["september", "sep", "sept"], ["october"], ["november", "nov"], ["december", "dec"]];
 
-// Places whose name is two words: core city names spell them with `_` (`new_york`), so a phrase
-// with no holes lets `5pm new york in tokyo` read naturally.
-/** @type {Array<[string, string]>} */
-const TWO_WORD_PLACES = [
-    ["new york", "America/New_York"],
-    ["los angeles", "America/Los_Angeles"],
-    ["san francisco", "America/Los_Angeles"],
-    ["las vegas", "America/Los_Angeles"],
-    ["salt lake city", "America/Denver"],
-    ["mexico city", "America/Mexico_City"],
-    ["sao paulo", "America/Sao_Paulo"],
-    ["buenos aires", "America/Argentina/Buenos_Aires"],
-    ["hong kong", "Asia/Hong_Kong"],
-    ["kuala lumpur", "Asia/Kuala_Lumpur"],
-    ["new delhi", "Asia/Kolkata"],
-    ["tel aviv", "Asia/Jerusalem"],
-    ["cape town", "Africa/Johannesburg"],
-];
+// The first day after what is left of this week, month, quarter or year.
+const ENDS = {
+    week: "today + (8 - weekday(today)) * day",
+    month: "date(year_of(today), month_of(today), 1) + 1 month",
+    quarter: "date(year_of(today), floor((month_of(today) - 1) / 3) * 3 + 1, 1) + 3 months",
+    year: "date(year_of(today) + 1, 1, 1)",
+};
 
 // Monday is 1, as `weekday` counts.
 const WEEKDAYS = [
@@ -102,18 +58,43 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "dates",
         names: [
             ...ZONES.map(([name, id, aliases]) => ({ name, aliases, kind: /** @type {const} */ ("Value"), value: zone(id) })),
+            ...CODES.map(([name, id]) => ({ name, kind: /** @type {const} */ ("Value"), value: zone(id) })),
+            ...MONTHS.map(([name, ...aliases], i) => ({ name, aliases, kind: /** @type {const} */ ("Value"), value: `date(year_of(today), ${i + 1}, 1)` })),
             {
                 name: "weekday_name",
                 kind: "Function",
                 params: [{ name: "m", type: "Moment" }],
                 body: `item(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], weekday(m) - 1)`,
             },
-            // The span between two moments: hours when it's under a day, else days.
+            // An eight-hour day, for `55h in workdays`.
+            { name: "workday", aliases: ["workdays"], kind: "Unit", value: "8 h" },
+            // Mondays to Fridays from `a` up to but not including `b`. Holidays count as workdays.
+            {
+                name: "weekdays",
+                kind: "Function",
+                params: [{ name: "a", type: "Moment" }, { name: "b", type: "Moment" }],
+                body: "let n = round((b - a) / day); let w = weekday(a); floor(n / 7) * 5 + len(filter(range(w, w + n mod 7), i => (i - 1) mod 7 < 5))",
+            },
+            // Monday to Sunday of an ISO week: the first is the one with 4 January in it.
+            {
+                name: "week_of",
+                kind: "Function",
+                params: [{ name: "n", type: "Number" }, { name: "y", type: "Number" }],
+                body: "let a = date(y, 1, 4); let m = a + ((n - 1) * 7 + 1 - weekday(a)) * day; if n < 1 or year_of(m + 3 days) != y then fail(\"that year has no such week\") else text(m) + \" – \" + text(m + 6 days)",
+            },
+            // How far a zone's clocks are from home's.
+            {
+                name: "clock_difference",
+                kind: "Function",
+                params: [{ name: "z", type: "Zone" }],
+                body: "let d = wall(at(now, z), local_zone) - now; if d == 0 s then \"same time\" else if d > 0 s then text(timespan(d)) + \" ahead\" else text(timespan(-d)) + \" behind\"",
+            },
+            // The span between two moments: hours and minutes when it's under a day, else days.
             {
                 name: "span",
                 kind: "Function",
                 params: [{ name: "d", type: "Quantity" }],
-                body: "if abs(d) < 1 day then d to h else d to days",
+                body: "if abs(d) < 1 day then timespan(d) else d to days",
             },
             // "until" and "since" mean the next and the last time a date or clock time comes round:
             // a clock time already past today is tomorrow's, a date already past this year is next
@@ -130,6 +111,11 @@ module.exports = plugin.defineLauncher((ctx) => {
         ],
         phrases: [
             ...TWO_WORD_PLACES.map(([pattern, id]) => ({ pattern, body: zone(id) })),
+            ...Object.keys(WORDY_AIRPORTS).map((code) => ({ pattern: `time in ${code}`, body: `at(now, ${zone(WORDY_AIRPORTS[code])})` })),
+
+            // Alone, as Raycast answers them.
+            ...["now", "today", "tomorrow", "yesterday"].map((w) => ({ pattern: w, body: w })),
+            { pattern: "time", body: "now" },
 
             // A date without a year is the nearest one, so `days until jul 1` in December would be
             // last July's: "until" (or "to") looks ahead and "since" looks back (see `ahead_date`).
@@ -166,6 +152,15 @@ module.exports = plugin.defineLauncher((ctx) => {
             { pattern: "{d:Quantity} after {m:Moment}", body: "m + d" },
             { pattern: "{d:Quantity} before {m:Moment}", body: "m - d" },
 
+            ...Object.keys(ENDS).flatMap((what) => [
+                { pattern: `days left in this ${what}`, body: `(round((${ENDS[what]} - today) / day) - 1) * day to days` },
+                { pattern: `workdays left in this ${what}`, body: `weekdays(tomorrow, ${ENDS[what]}) * workday to workdays` },
+            ]),
+            { pattern: "workdays in {y:Number}", body: "weekdays(date(y, 1, 1), date(y + 1, 1, 1)) * workday to workdays" },
+            { pattern: "workhours in {y:Number}", body: "weekdays(date(y, 1, 1), date(y + 1, 1, 1)) * workday to hours" },
+            { pattern: "week {n:Number} {y:Number}", body: "week_of(n, y)" },
+            { pattern: "{d:Quantity} in years and months", body: "let k = floor(d / month); period(k, round((d - k * month) / day))" },
+
             ...weekdayPhrases(),
             { pattern: "weekday of {m:Moment}", body: "weekday_name(m)" },
             { pattern: "what day is {m:Moment}", body: "weekday_name(m)" },
@@ -176,6 +171,12 @@ module.exports = plugin.defineLauncher((ctx) => {
 
             // Zones: `at` keeps the instant, `wall` reads a clock time in a zone.
             { pattern: "time in {z:Zone}", body: "at(now, z)" },
+            { pattern: "time in {d:Quantity}", body: "now + d" },
+            { pattern: "time in {d:Quantity} in {z:Zone}", body: "at(now + d, z)" },
+            // The answer stays on that city's clock, also across a daylight saving change.
+            { pattern: "time in {z:Zone} + {d:Quantity}", body: "at(now, z) + d" },
+            { pattern: "time in {z:Zone} - {d:Quantity}", body: "at(now, z) - d" },
+            ...["time diff", "time difference", "diff"].map((w) => ({ pattern: `${w} {z:Zone}`, body: "clock_difference(z)" })),
             { pattern: "now in {z:Zone}", body: "at(now, z)" },
             { pattern: "{z:Zone} time", body: "at(now, z)" },
             { pattern: "{t:Moment} in {z:Zone}", body: "at(t, z)" },
@@ -187,6 +188,10 @@ module.exports = plugin.defineLauncher((ctx) => {
 
             // Unix timestamps, in seconds.
             { pattern: "unix time", body: "floor((now - unix_epoch) / s)" },
+            {
+                pattern: "from {a:Number} to {b:Number}",
+                body: "if a < 100000000 or b < 100000000 then fail(\"those are not timestamps\") else timespan((b - a) * s)",
+            },
             { pattern: "{n:Number} unix", body: "unix_epoch + n * s" },
             { pattern: "{m:Moment} to unix", body: "floor((m - unix_epoch) / s)" },
         ],

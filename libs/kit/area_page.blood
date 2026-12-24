@@ -1,0 +1,422 @@
+/// A note's text as its window shows it: Markdown in its styles while it is typed, over the same
+/// `TextArea` as a form's field. The page is read a line at a time and kept in the `Look`'s `Texts`, so a key
+/// in a long note reads and sets one line; lines never shown yet stand at a guessed height for the
+/// first frames, as `markdown.blood`'s blocks do.
+///
+/// `ui`'s native field draws one style on one line, so it draws nothing here but the caret: it lies,
+/// its text clear, over the stretch the caret is in, in that stretch's own font. Typing, accents and
+/// the place of an input method's window are still the system's; what the method is composing is
+/// drawn here among the styled text, which moves over for it.
+namespace bloodtype.kit
+
+priv struct PageLine {
+    text: str = ""
+    open: Fenced = Fenced {}
+    look: LineLook = LineLook {}
+    /// In the line's own bytes, down from its top; none until it is set.
+    rows: Vec<AreaRow> = []
+    h: f32 = 0.0
+    /// Every width in it was measured.
+    sure: bool = false
+    top: f32 = 0.0
+    from: u64 = 0
+}
+
+pub struct Page {
+    priv text: u64 = 0
+    priv width: f32 = 0.0
+    priv body: Type = Type { size: 0.0 }
+    priv lines: Vec<PageLine> = []
+    priv tall: f32 = 0.0
+    /// How much what is above the view grew as it was set, which the view has to move by.
+    priv grew: f32 = 0.0
+    priv guessed: bool = false
+    /// The lines in view.
+    priv first: u64 = 0
+    priv end: u64 = 0
+}
+
+/// How many lines out of view one draw sets, and how many new words it may ask for.
+priv const PAGE_AHEAD: u64 = 200
+priv const PAGE_WORDS: u64 = 200
+
+/// Whether the page still needs a frame, and how far its view has to move to stay where it was.
+pub fn Page.settle(mut p: Page) -> (bool, f32) { (std.mem.replace(mut p.guessed, false), std.mem.replace(mut p.grew, 0.0)) }
+
+/// A line's type and the height of its rows.
+priv fn line_type(kind: LineKind, body: Type) -> (Type, f32) {
+    match kind {
+        .Heading { level: 1 } => (Type { size: body.size + 9.0, ..body.at(650.0) }, 34.0)
+        .Heading { level: 2 } => (Type { size: body.size + 5.0, ..body.at(650.0) }, 28.0)
+        .Heading { level: 3 } => (Type { size: body.size + 2.0, ..body.at(650.0) }, 24.0)
+        .Heading(_) => (body.at(600.0), LINE_H)
+        _ => (body, LINE_H)
+    }
+}
+
+priv fn dab_type(d: Dab, line: Type) -> Type {
+    if !d.strong && !d.slanted && !d.code { return line }
+    let t = line.at(if d.strong { std.num.max(line.weight, 600.0) } else { line.weight })
+    t.italic = d.slanted
+    if d.code { t.font = .Mono; t.size = std.f32.round(t.size * 9.2) / 10.0 }
+    t
+}
+
+/// The stretch `at` is in.
+priv fn dab_at(dabs: [Dab], at: u64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, dabs.len())
+    while lo + 1 < hi { let mid = (lo + hi) / 2; if dabs[mid].from <= at { lo = mid } else { hi = mid } }
+    lo
+}
+
+/// Reads `text` again where it changed.
+priv fn Page.read(mut p: Page, text: str, width: f32, body: Type) {
+    let hash = std.hash.fnv1a(text)
+    let same = p.width == width && p.body == body
+    if same && p.text == hash && !p.lines.is_empty() { return }
+    let old = std.mem.replace(mut p.lines, [])
+    let count = text.count("\n") + 1
+    let open = Fenced {}
+    let from: u64 = 0
+    for i in 0..count {
+        let to = text.find_from("\n", from) ?? text.len()
+        let line: view str = text[from..to]
+        // It is where it was from the start of the text, or from the end.
+        let was = if i < old.len() && old[i].text == line { i } else if i + old.len() >= count { i + old.len() - count } else { old.len() }
+        let kept = if was < old.len() && old[was].text == line && old[was].open == open { std.mem.replace(mut old[was], PageLine { text: "\n" }) } else { PageLine { text: line.to_owned(), open, look: read_md_line(line, open) } }
+        if !same || kept.rows.is_empty() { kept.rows = []; kept.sure = false; kept.h = guess_h(kept, width, body) }
+        open = kept.look.after
+        p.lines.push(move kept)
+        from = to + 1
+    }
+    p.text = hash
+    p.width = width
+    p.body = body
+    p.place()
+}
+
+priv fn guess_h(l: PageLine, width: f32, body: Type) -> f32 {
+    let (type_, h) = line_type(l.look.kind, body)
+    std.f32.max(std.f32.ceil(l.text.len().to_f32() * type_.size * 0.52 / std.f32.max(width, 1.0)), 1.0) * h
+}
+
+/// Whether two pages came to the same.
+fn Page.shows(p: Page, q: Page) -> bool {
+    if p.lines.len() != q.lines.len() || p.tall != q.tall { return false }
+    for i in 0..p.lines.len() {
+        let a = p.lines[i]
+        let b = q.lines[i]
+        if a.text != b.text || a.from != b.from || a.top != b.top || a.look.dabs != b.look.dabs || a.look.after != b.look.after { return false }
+    }
+    true
+}
+
+/// Puts the lines under each other.
+priv fn Page.place(mut p: Page) {
+    let (from, top): (u64, f32) = (0, 0.0)
+    for l in mut p.lines {
+        l.from = from
+        l.top = top
+        from += l.text.len() + 1
+        top += l.h
+    }
+    p.tall = top
+}
+
+/// Sets line `i` in rows, and returns how much higher it is than it was.
+priv fn set_line<Msg>(mut p: Page, mut widths: Widths, mut v: ui.View<Msg>, i: u64) -> f32 {
+    let before = widths.missed
+    let l = std.mem.replace(mut p.lines[i], PageLine {})
+    let (type_, h) = line_type(l.look.kind, p.body)
+    let out = AreaRows {}
+    // A list's later rows start under its words.
+    let lead = l.look.leading.body
+    let hang: f32 = if lead > 0 && !(l.look.leading.lead is .Heading(_)) { span_w(mut widths, mut v, l, type_, 0, lead) } else { 0.0 }
+    wrap_line(mut out, l.text, 0, p.width, if hang < p.width / 2.0 { hang } else { 0.0 }) { a, b => span_w(mut widths, mut v, l, type_, a, b) }
+    for k in 0..out.all.len() { out.all[k].top = k.to_f32() * h; out.all[k].h = h }
+    let was = l.h
+    l.h = out.all.len().to_f32() * h
+    l.rows = std.mem.replace(mut out.all, [])
+    l.sure = widths.missed == before
+    let grew = l.h - was
+    p.lines[i] = move l
+    grew
+}
+
+/// How wide `from..to` of a line is, each stretch in its own style.
+priv fn span_w<Msg>(mut widths: Widths, mut v: ui.View<Msg>, l: PageLine, type_: Type, from: u64, to: u64) -> f32 {
+    let w: f32 = 0.0
+    let k = dab_at(l.look.dabs, from)
+    while k < l.look.dabs.len() && l.look.dabs[k].from < to {
+        let d = l.look.dabs[k]
+        w += widths.of(mut v, l.text[std.num.max(d.from, from)..std.num.min(d.to, to)], dab_type(d, type_))
+        k += 1
+    }
+    w
+}
+
+/// The line that holds `at`.
+priv fn Page.line_of(p: Page, at: u64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, p.lines.len())
+    while lo + 1 < hi { let mid = (lo + hi) / 2; if p.lines[mid].from <= at { lo = mid } else { hi = mid } }
+    lo
+}
+
+/// The rows of lines `first..end`, in the whole text's bytes.
+priv fn Page.rows(p: Page, first: u64, end: u64) -> AreaRows {
+    let out = AreaRows {}
+    for i in first..std.num.min(end, p.lines.len()) {
+        let l = p.lines[i]
+        for r in l.rows { out.all.push(AreaRow { from: r.from + l.from, to: r.to + l.from, wraps: r.wraps, stops: [(s.0 + l.from, s.1) for s in r.stops], top: r.top + l.top, h: r.h }) }
+    }
+    out
+}
+
+/// What the page shows: the text, with what is being composed in place of the selection.
+priv fn TextArea.mixed(a: TextArea) -> Option<str> {
+    let .Some(c) = a.composing else { return .None }
+    .Some("${a.text[0..a.selection.start()]}${c.text}${a.text[a.selection.end()..a.text.len()]}")
+}
+
+/// Reads and sets what `port` (how far down, and how much) shows of the page, `wide` across, and
+/// returns how far down it is with what came to be known of the lines above.
+pub fn note_page<Msg>(mut look: Look, mut v: ui.View<Msg>, a: TextArea, wide: f32, port: (f32, f32)) -> f32 {
+    let p = std.mem.replace(mut look.texts.page, Page {})
+    let room = wide - 2.0 * AREA_PAD_X
+    if a.mixed() is .Some(text) { p.read(text, room, look.style.types.body) } else { p.read(a.text, room, look.style.types.body) }
+    let at = p.line_of(a.selection.caret)
+    let from = port.0 + p.grew
+    let first: u64 = 0
+    while first + 1 < p.lines.len() && p.lines[first + 1].top + AREA_PAD_Y <= from { first += 1 }
+    let y = p.lines[first].top + AREA_PAD_Y
+    let end = first
+    while end < p.lines.len() && y < from + port.1 {
+        if !p.lines[end].sure { let _ = set_line(mut p, mut look.texts.widths, mut v, end) }
+        y += p.lines[end].h
+        end += 1
+    }
+    // One more either side, and the caret's own with its neighbours, for the keys and the pointer.
+    for i in [if first > 0 { first - 1 } else { 0 }, end, if at > 0 { at - 1 } else { 0 }, at, at + 1] {
+        if i < p.lines.len() && !p.lines[i].sure { let more = set_line(mut p, mut look.texts.widths, mut v, i); if i < first { p.grew += more } }
+    }
+    let (ahead, missed) = (0u64, look.texts.widths.missed)
+    p.guessed = false
+    for i in 0..p.lines.len() {
+        if p.lines[i].sure { continue }
+        if ahead < PAGE_AHEAD && look.texts.widths.missed - missed < PAGE_WORDS {
+            ahead += 1
+            let more = set_line(mut p, mut look.texts.widths, mut v, i)
+            if i < first { p.grew += more }
+        }
+        if !p.lines[i].sure { p.guessed = true }
+    }
+    p.place()
+    p.first = first
+    p.end = end
+    let to = port.0 + p.grew
+    look.texts.page = move p
+    to
+}
+
+/// What `key` does in a note, before what it does in any area.
+pub fn format_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Format> {
+    if key is .Tab { return if mods.cmd || mods.ctrl || mods.opt { .None } else if mods.shift { .Some(.Outdent) } else { .Some(.Indent) } }
+    if key is .Enter { return if mods.ctrl || mods.opt || mods.shift { .None } else if mods.cmd { .Some(.Check) } else { .Some(.Break) } }
+    let .Char(typed) = key else { return .None }
+    if !mods.cmd || mods.ctrl { return .None }
+    let ch = if typed >= 'A' && typed <= 'Z' { typed + 32 } else { typed }
+    if mods.opt {
+        if mods.shift { return .None }
+        if ch >= '1' && ch <= '3' { return .Some(.Heading((ch - '0').to_u64())) }
+        return if ch == 'c' { .Some(.Fence) } else { .None }
+    }
+    if mods.shift {
+        // A Linux host may name the key by what ⇧ makes of it.
+        return match ch { 's' => .Some(.Strike), 'b' => .Some(.Quote), '7' | '&' => .Some(.Numbers), '8' | '*' => .Some(.Bullets), '9' | '(' => .Some(.Tasks), _ => .None }
+    }
+    match ch { 'b' => .Some(.Bold), 'i' => .Some(.Italic), 'e' => .Some(.Code), 'l' => .Some(.Link), _ => .None }
+}
+
+/// The link in line `i` at column `x` of the text, as its address.
+priv fn Page.link_at(p: Page, at: u64) -> Option<str> {
+    let l = p.lines[p.line_of(at)]
+    for k in l.look.links { if at >= l.from + k.from && at < l.from + k.to { return .Some(l.text[k.url_from..k.url_to].clone()) } }
+    .None
+}
+
+/// The task whose box is under `x`, `y`.
+priv fn Page.box_at(p: Page, x: f32, y: f32) -> Option<u64> {
+    for i in p.first..p.end {
+        let l = p.lines[i]
+        if y < l.top || y >= l.top + l.h || l.rows.is_empty() { continue }
+        let .Task { box, .. } = l.look.leading.lead else { return .None }
+        let r = l.rows[0]
+        return if y < l.top + r.h && x >= r.x_of(box) - 5.0 && x < r.x_of(box + 3) + 5.0 { .Some(l.from) } else { .None }
+    }
+    .None
+}
+
+/// The page itself, after `note_page`; `port` as that returned it. `keys` is whether the keyboard
+/// is its own, not an open menu's.
+pub fn note_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, port: (f32, f32), keys: bool, send: |move AreaEdit| -> Msg) {
+    let p = std.mem.replace(mut look.texts.page, Page {})
+    let sel = a.selection
+    // Where the field is; what is composed starts there.
+    let at = if a.composing is .Some(_) { sel.start() } else { sel.caret }
+    let line = p.line_of(at)
+    let near = p.rows(if line > 0 { line - 1 } else { 0 }, line + 2)
+    let seen = p.rows(if p.first > 0 { p.first - 1 } else { 0 }, p.end + 1)
+    let row = near.row_of(at, a.tail)
+    let (top, row_h) = (near.all[row].top, near.all[row].h)
+    let (from, to, face) = p.stretch(line, near.all[row], at)
+    let left = near.all[row].x_of(from)
+    if a.composing is .Some(_) { to = std.num.max(from, std.num.min(sel.end(), line_around(a.text, sel.start()).1)) }
+    let shown = ui.FieldSelection { anchor: std.num.clamp(sel.anchor, from, to) - from, caret: std.num.clamp(sel.caret, from, to) - from }
+    let tall = std.num.max(port.1, p.tall + 2.0 * AREA_PAD_Y)
+    look.area = AreaSeen { tall, caret: AREA_PAD_Y + top, caret_h: row_h, view: port.1, window: look.area.window }
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(tall) }) { mut v =>
+        v.col("caret-place", ui.Box { w: .Fill, h: .Hug, pad: insets(AREA_PAD_X + left, AREA_PAD_Y + top, 2.0, 0.0) }) { mut v =>
+            let clear = ui.Style {
+                font: face.face()
+                color: .Some(ui.Color.clear())
+                caret_ink: .Some(if a.composing is .Some(_) { ui.Color.clear() } else { look.caret() })
+                pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
+                bg: .Some(ui.Color.clear())
+                blocks_input: false
+            }
+            let field = ui.TextField { value: a.text[from..to].clone(), rev: a.rev, selection: shown }
+            v.text_field("caret", "", field, ui.FieldSpec { h: .Fixed(row_h), style: v.style(clear) }) { move change => send(.Field { from, shown, change }) }
+            v.on_input { move e => match e.kind {
+                .Key { key, .. } => if !keys { .Pass } else if format_key(key, e.mods) is .Some(how) { .Send(send(.Format(how))) } else { match area_key(a, near, key, e.mods) { .Some(edit) => .Send(send(edit)), .None => .Pass } }
+                .Composing { text, caret } => .Send(send(.Composing { text: text.clone(), caret }))
+                .Focus => .Send(send(.Focus(true)))
+                .Blur => .Send(send(.Focus(false)))
+                _ => .Pass
+            } }
+        }
+        if a.text.is_empty() && a.composing is .None {
+            v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(AREA_PAD_X, AREA_PAD_Y) }) { mut v => v.text_box("text", hint, .Fill, .Fixed(LINE_H), v.style(ui.Style { font: p.body.face(), color: .Some(look.palette.of(.SecondaryText)), blocks_input: false })) }
+        }
+        // The native field marks what is selected in its own stretch.
+        let field = if a.focused { (from, to) } else { (to, to) }
+        for i in p.first..p.end {
+            for k in 0..p.lines[i].rows.len() {
+                let y = p.lines[i].top + p.lines[i].rows[k].top
+                if y + p.lines[i].rows[k].h + AREA_PAD_Y < port.0 || y + AREA_PAD_Y > port.0 + port.1 { continue }
+                if p.lines[i].look.kind is .Fence | .Code { p.draw_block(look, mut v, i, k, i * 8192 + 4096 + k) }
+                v.col_ix(i * 8192 + k, ui.Box { w: .Fill, h: .Hug, pad: insets(AREA_PAD_X, AREA_PAD_Y + y, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+                    v.stack("row", ui.Box { w: .Fill, h: .Fixed(p.lines[i].rows[k].h) }) { mut v => p.draw_row(look, mut v, i, k, a, field) }
+                }
+            }
+        }
+        if a.composing is .Some(c) {
+            let end = sel.start() + c.caret
+            let r = seen.all[seen.row_of(end, true)]
+            v.col("composing", ui.Box { w: .Fill, h: .Hug, pad: insets(AREA_PAD_X + r.x_of(end), AREA_PAD_Y + r.top, 0.0, 0.0) }) { mut v => v.rect("caret", ui.Box { w: .Fixed(1.5), h: .Fixed(r.h), style: v.style(ui.Style { bg: .Some(look.caret()), blocks_input: false }) }) }
+        }
+        // As in `area.blood`: over everything, so the pointer goes by the rows.
+        v.rect("pane", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }) })
+        v.on_input { move e =>
+            let (x, y) = (e.x - AREA_PAD_X, e.y - AREA_PAD_Y)
+            match e.kind {
+                .Down { button: .Left, clicks } => {
+                    let hit = seen.hit(x, y)
+                    let on: Option<str> = if e.mods == primary() { p.link_at(seen.under(x, y)) } else { .None }
+                    .Send(send(if p.box_at(x, y) is .Some(task) { .Tick(task) } else if on is .Some(url) { .Follow(url) } else { .Place(match clicks {
+                        1 => AreaPlace { anchor: if e.mods.shift { sel.anchor } else { hit.0 }, caret: hit.0, tail: hit.1, held: true }
+                        2 => { let (lo, hi) = ui.edit_run(std.bytes.of_str(a.text), 0, a.text.len(), seen.under(x, y)); AreaPlace { anchor: lo, caret: hi, tail: true } }
+                        _ => { let (lo, hi) = line_around(a.text, hit.0); AreaPlace { anchor: lo, caret: hi, tail: true } }
+                    }) }))
+                }
+                .Move => if a.held {
+                    let hit = seen.hit(x, y)
+                    if hit.0 == sel.caret && hit.1 == a.tail { .Take } else { .Send(send(.Place(AreaPlace { anchor: sel.anchor, caret: hit.0, tail: hit.1, held: true }))) }
+                } else { .Pass }
+                .Up { .. } | .Cancel => if a.held { .Send(send(.LetGo)) } else { .Pass }
+                _ => .Pass
+            }
+        }
+    }
+    look.texts.page = move p
+}
+
+/// What the field at `at` in row `r` of `line` covers, and in which type: as much around the caret as
+/// is in one.
+priv fn Page.stretch(p: Page, line: u64, r: AreaRow, at: u64) -> (u64, u64, Type) {
+    let l = p.lines[line]
+    let type_ = line_type(l.look.kind, p.body).0
+    let dabs = l.look.dabs
+    if dabs.is_empty() { return (r.from, r.to, type_) }
+    // The caret is drawn as tall and typed text goes on as what is before it.
+    let ix = dab_at(dabs, if at > r.from { at - l.from - 1 } else { at - l.from })
+    let face = dab_type(dabs[ix], type_)
+    let (lo, hi) = (ix, ix)
+    while lo > 0 && dab_type(dabs[lo - 1], type_) == face { lo -= 1 }
+    while hi + 1 < dabs.len() && dab_type(dabs[hi + 1], type_) == face { hi += 1 }
+    (std.num.max(r.from, l.from + dabs[lo].from), std.num.min(r.to, l.from + dabs[hi].to), face)
+}
+
+/// What a code block's row lies on, a little wider than its text.
+priv fn Page.draw_block<Msg>(p: Page, look: Look, mut v: ui.View<Msg>, i: u64, k: u64, ix: u64) {
+    let l = p.lines[i]
+    let fence = l.look.kind is .Fence
+    let over: f32 = if fence && k == 0 && !l.open.open() { 6.0 } else { 0.0 }
+    let under: f32 = if k + 1 == l.rows.len() && (fence && l.open.open() || i + 1 == p.lines.len()) { 6.0 } else { 0.0 }
+    let fill = ui.Style { bg: .Some(look.palette.over(look.palette.ground(), .Control)), radii: .Some(ui.CornerRadii { tl: over, tr: over, br: under, bl: under }), blocks_input: false }
+    v.col_ix(ix, ui.Box { w: .Fill, h: .Hug, pad: insets(AREA_PAD_X - 6.0, AREA_PAD_Y + l.top + l.rows[k].top, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v => v.rect("fill", ui.Box { w: .Fixed(p.width + 12.0), h: .Fixed(l.rows[k].h), style: v.style(fill) }) }
+}
+
+/// Row `k` of line `i`. `field` is what the native field covers.
+priv fn Page.draw_row<Msg>(p: Page, look: Look, mut v: ui.View<Msg>, i: u64, k: u64, a: TextArea, field: (u64, u64)) {
+    let l = p.lines[i]
+    let r = l.rows[k]
+    let pal = look.palette
+    let block = pal.over(pal.ground(), .Control)
+    if a.composing is .Some(c) { p.mark(mut v, "composed", i, k, a.selection.start(), a.selection.start() + c.text.len(), pal.of(.Text), 1.5) }
+    else if a.focused && !a.selection.empty() {
+        p.mark(mut v, "before", i, k, a.selection.start(), std.num.min(a.selection.end(), field.0), selected_ink(), r.h)
+        p.mark(mut v, "after", i, k, std.num.max(a.selection.start(), field.1), a.selection.end(), selected_ink(), r.h)
+    }
+    let type_ = line_type(l.look.kind, p.body).0
+    for n in dab_at(l.look.dabs, r.from)..l.look.dabs.len() {
+        let d = l.look.dabs[n]
+        if d.from >= r.to { break }
+        let (from, to) = (std.num.max(d.from, r.from), std.num.min(d.to, r.to))
+        let x = r.x_of(from)
+        let w = r.x_of(to) - x
+        let t = dab_type(d, type_)
+        let h = std.f32.ceil(t.size * 1.25)
+        let ink = pal.of(match d.ink { .Text => .Text, .Soft => .SecondaryText, .Sign => .TertiaryText, .Marker | .Link => .Accent })
+        v.row_at("at", n, ui.Box { w: .Fill, h: .Fixed(r.h), align: .Center, pad: insets(x, 0.0, 0.0, 0.0) }) { mut v =>
+            if d.ink is .Marker && l.look.leading.lead is .Task { done, box, .. } && from == box { draw_box(look, mut v, r.x_of(std.num.min(box + 3, r.to)) - x, done); return }
+            v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                if d.code && l.look.kind is .Plain | .Heading(_) { v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(block), radius: 3.0, blocks_input: false }) }) }
+                v.text_box("text", l.text[from..to], .Fixed(w + 24.0), .Fixed(h), v.style(ui.Style { font: t.face(), color: .Some(ink), skip_text_measure: true, blocks_input: false }))
+                if d.struck { v.col("line", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ink), blocks_input: false }) }) } }
+            }
+        }
+    }
+}
+
+/// Marks `from..to` of the text where it is in row `k` of line `i`, `h` high from the foot.
+priv fn Page.mark<Msg>(p: Page, mut v: ui.View<Msg>, key: str, i: u64, k: u64, from: u64, to: u64, ink: ui.Color, h: f32) {
+    let l = p.lines[i]
+    let r = l.rows[k]
+    let (start, end) = (l.from + r.from, l.from + r.to)
+    // A row whose line break is selected too shows a little past its end.
+    let past: f32 = if to > end && from <= end && !r.wraps && h > 2.0 { 5.0 } else { 0.0 }
+    let (lo, hi) = (std.num.max(start, from), std.num.min(end, to))
+    if from >= to || lo > hi || (lo == hi && past == 0.0) { return }
+    let x = r.x_of(lo - l.from)
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(r.h), justify: .End, pad: insets(x, 0.0, 0.0, 0.0) }) { mut v => v.rect("mark", ui.Box { w: .Fixed(r.x_of(hi - l.from) - x + past), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ink), blocks_input: false }) }) }
+}
+
+/// A task's box, in the middle of the `w` its signs take.
+priv fn draw_box<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, done: bool) {
+    let p = look.palette
+    let style = ui.Style { radius: 4.0, border_w: 1.2, border: .Some(p.of(if done { .Accent } else { .SecondaryText })), blocks_input: false }
+    if done { style.bg = .Some(p.of(.Accent)) }
+    v.row("box", ui.Box { w: .Fixed(13.0), h: .Fixed(13.0), align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
+        if done { v.text_box("tick", "✓", .Hug, .Hug, v.style(ui.Style { font: Type { size: 9.5, weight: 700.0 }.face(), color: .Some(p.of(.Raised)), blocks_input: false })) }
+    }
+}

@@ -14,14 +14,18 @@ pub const ASK_NS: u64 = 300_000_000_000
 pub const PREVIEW_NS: u64 = 60_000_000_000
 /// What the client allows on top, so the app's own timeout is what it hears about.
 priv const GRACE_NS: u64 = 1_000_000_000
-/// How many clients are served at once.
-priv const CLIENTS: u64 = 4
+/// How many clients are served at once. Each connected browser keeps one waiting (`browser.next`).
+priv const CLIENTS: u64 = 8
+/// How long that waits, and how long a chat's own tool may: it waits for the person, who gets less
+/// time in the app, so that the model hears why.
+pub const NEXT_NS: u64 = 600_000_000_000
+priv const TOOL_NS: u64 = 60_000_000_000
 
 pub fn socket_path(data: str) -> str { "${data}/control.sock" }
 
 /// How long the app may take to answer.
 pub fn Command.timeout_ns(c: Command) -> u64 {
-    match c { .Ai(.Ask { .. }) => ASK_NS, .Panel(.Preview { .. }) => PREVIEW_NS, _ => REPLY_NS }
+    match c { .Ai(.Ask { .. }) => ASK_NS, .Panel(.Preview { .. }) => PREVIEW_NS, .Browser(.Next { .. }) => NEXT_NS, .Tool { .. } => TOOL_NS, _ => REPLY_NS }
 }
 
 @derive(std.Json)
@@ -128,15 +132,19 @@ pub fn Listener.close(move l: Listener) needs { std.sys.Fs } {
 pub fn Listener.number(l: Listener) -> i32 { l.socket }
 
 /// Answers clients until `stop` is set and `wake` connects. Each request goes to `ui`, the UI
-/// thread's queue, and `Poke` wakes that thread. Four of these at most run at once, so a stuck
+/// thread's queue, and `Poke` wakes that thread. Eight of these at most run at once, so a stuck
 /// client never blocks `status`.
 pub fn serve(socket: i32, ui: std.sync.Sink<Asked>, stop: std.sync.Atomic<bool>) needs { Poke, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.tasks.Tasks } {
-    scope(max_concurrency = 4) {
+    scope(max_concurrency = 8) {
         let a = fork { serve_one(socket, ui, stop) }
         let b = fork { serve_one(socket, ui, stop) }
         let c = fork { serve_one(socket, ui, stop) }
         let d = fork { serve_one(socket, ui, stop) }
-        let _ = (a.join(), b.join(), c.join(), d.join())
+        let e = fork { serve_one(socket, ui, stop) }
+        let f = fork { serve_one(socket, ui, stop) }
+        let g = fork { serve_one(socket, ui, stop) }
+        let h = fork { serve_one(socket, ui, stop) }
+        let _ = (a.join(), b.join(), c.join(), d.join(), e.join(), f.join(), g.join(), h.join())
     }
 }
 

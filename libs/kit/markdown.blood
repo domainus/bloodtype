@@ -74,6 +74,8 @@ pub struct Texts {
     pub tall: f32 = 0.0
     priv clock: u64 = 0
     priv guessed: bool = false
+    /// The open note's page (`area_page.blood`).
+    pub page: Page = Page {}
 }
 
 priv const MOST_SHEETS: u64 = 256

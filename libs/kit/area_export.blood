@@ -1,0 +1,27 @@
+/// A note's Markdown as something else.
+namespace bloodtype.kit
+
+/// As HTML, whatever HTML it holds itself shown as text.
+pub fn note_html(text: str) -> str { md.to_html_with(text, md.Options.gfm()) }
+
+/// Its words without Markdown's signs. A list keeps its own: they are how plain text writes one.
+pub fn note_plain(text: str) -> str {
+    let open = Fenced {}
+    let out = ""
+    for line in text.split("\n") {
+        let l = read_md_line(line, open)
+        open = l.after
+        if l.kind is .Fence { continue }
+        for d in l.dabs { if !(d.ink is .Sign) { out.push(line[d.from..d.to]) } }
+        out.push("\n")
+    }
+    out.trim().clone()
+}
+
+test "a note as HTML and as plain text" {
+    let text = "# Plan\n\n- [x] **Book** the `room`\n- see [the site](https://a.b/c)\n\n> quoted\n\n```sh\nls *.md\n```\n"
+    assert(note_plain(text) == "Plan\n\n[x] Book the room\n- see the site\n\nquoted\n\nls *.md")
+    let html = note_html(text)
+    for part in ["<h1>Plan</h1>", "<strong>Book</strong>", "<a href=\"https://a.b/c\">the site</a>", "<blockquote>", "ls *.md"] { assert(html.contains(part)) }
+    assert(!note_html("<script>x</script>").contains("<script>"))
+}

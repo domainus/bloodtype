@@ -70,18 +70,19 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
             // fires over it), unless that is Blood Type itself: then the app it opened over (Tinycast's
             // `WindowTarget`).
             let target: Option<i64> = if arg(call, 0).as_f64() is .Some(pid) { .Some(pid.to_i64()) } else { .None }
-            if target is .None { target = if in_front(session) is .Some(f) { .Some(f.pid) } else { front } }
-            let .Some(pid) = target else { return .Null }
-            if bloodtype.os.Accessibility.focused_window(pid)? is .Some(w) { window_json(w) } else { .Null }
+            // Plasma tells by itself which window is in front.
+            if target is .None && std.os.macos() { target = if in_front(session) is .Some(f) { .Some(f.pid) } else { front } }
+            if bloodtype.os.Accessibility.focused_window(session, target)? is .Some(w) { window_json(w) } else { .Null }
         }
         .WindowsFocus => { bloodtype.os.Accessibility.focus(session, window_ref(arg(call, 0)))?; .Null }
         .WindowsMinimize => { bloodtype.os.Accessibility.minimize(session, window_ref(arg(call, 0)))?; .Null }
         .WindowsClose => { bloodtype.os.Accessibility.close(session, window_ref(arg(call, 0)))?; .Null }
-        .WindowsMove => frame_json(bloodtype.os.Accessibility.place(window_ref(arg(call, 0)), placement(arg(call, 1), arg(call, 2)))?)
+        .WindowsMove => frame_json(bloodtype.os.Accessibility.place(session, window_ref(arg(call, 0)), placement(arg(call, 1), arg(call, 2)))?)
+        .WindowsMoveToDesktop => .Bool(bloodtype.os.Accessibility.to_desktop(session, window_ref(arg(call, 0)), (arg(call, 1).as_f64() ?? 0.0).to_i64())?)
         .WindowsSetFullscreen => { bloodtype.os.Accessibility.set_fullscreen(session, window_ref(arg(call, 0)), arg(call, 1).as_bool() ?? false)?; .Null }
         _ => {
             let out: Vec<std.json.Value> = []
-            for d in bloodtype.os.Accessibility.screens()? {
+            for d in bloodtype.os.Accessibility.screens(.Some(session.clone()))? {
                 let o = std.json.object()
                 o.push("id", std.json.Value.from_u64(d.id.to_u64()))
                 o.push("frame", frame_json(d.frame))
@@ -93,33 +94,52 @@ fn windows_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method
     }
 }
 
-/// One read of the calendars, over a connection of its own.
+/// One read of the calendars or change to them, over a connection of its own.
 fn calendar_call(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { bloodtype.os.Calendars } fails { bloodtype.os.Refused } {
     let port = bloodtype.os.Calendars.open()?
     defer bloodtype.os.Calendars.close(port)
     let out: Vec<std.json.Value> = []
     match m {
-        .CalendarCalendars => for c in bloodtype.os.Calendars.calendars(port) {
-            let o = std.json.object()
-            o.push("id", .Str(c.id.clone()))
-            o.push("title", .Str(c.title.clone()))
-            o.push("color", .Str(c.color.clone()))
-            o.push("source", .Str(c.source.clone()))
-            o.push("writable", .Bool(c.writable))
-            out.push(std.json.ObjectBuilder.finish(move o))
-        }
+        .CalendarSave => { bloodtype.os.Calendars.save(port, read_draft(arg(call, 0)))?; return .Null }
+        .CalendarDelete => { bloodtype.os.Calendars.delete(port, text_arg(call, 0))?; return .Null }
+        .CalendarCalendars => for c in bloodtype.os.Calendars.calendars(port) { out.push(calendar_json(c)) }
         .CalendarEvents => for e in bloodtype.os.Calendars.events(port, (arg(call, 0).as_f64() ?? 0.0).to_i64(), (arg(call, 1).as_f64() ?? 0.0).to_i64()) { out.push(event_json(e)) }
-        _ => for a in bloodtype.os.Calendars.attendees(port, text_arg(call, 0))? {
-            let o = std.json.object()
-            o.push("name", .Str(a.name.clone()))
-            o.push("email", text_or_null(a.email))
-            o.push("status", .Str(a.status.name()))
-            o.push("organizer", .Bool(a.organizer))
-            o.push("me", .Bool(a.me))
-            out.push(std.json.ObjectBuilder.finish(move o))
-        }
+        _ => for a in bloodtype.os.Calendars.attendees(port, text_arg(call, 0))? { out.push(attendee_json(a)) }
     }
     listed(move out)
+}
+
+/// A `CalendarDraft`: a member that isn't there leaves the event's own, and null clears it.
+fn read_draft(v: std.json.Value) -> bloodtype.os.CalendarDraft {
+    bloodtype.os.CalendarDraft {
+        id: member(v, "id"), title: member(v, "title"), start: moment_at(v, "start"), end: moment_at(v, "end")
+        all_day: if v.get_view("allDay") is .Some(x) { x.as_bool() } else { .None }
+        calendar: member(v, "calendar"), location: text_or_clear(v, "location"), url: text_or_clear(v, "url"), notes: text_or_clear(v, "notes")
+        reminder: if v.get_view("reminder") is .Some(x) { .Some(x.as_f64()) } else { .None }
+    }
+}
+
+priv fn moment_at(v: std.json.Value, key: str) -> Option<i64> { if at(v, key) is .Some(ms) { .Some(ms.to_i64()) } else { .None } }
+priv fn text_or_clear(v: std.json.Value, key: str) -> Option<Option<str>> { if v.get_view(key) is .Some(x) { .Some(x.as_str()) } else { .None } }
+
+fn calendar_json(c: bloodtype.os.CalendarInfo) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", .Str(c.id.clone()))
+    o.push("title", .Str(c.title.clone()))
+    o.push("color", .Str(c.color.clone()))
+    o.push("source", .Str(c.source.clone()))
+    o.push("writable", .Bool(c.writable))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+fn attendee_json(a: bloodtype.os.Attendee) -> std.json.Value {
+    let o = std.json.object()
+    o.push("name", .Str(a.name.clone()))
+    o.push("email", text_or_null(a.email))
+    o.push("status", .Str(a.status.name()))
+    o.push("organizer", .Bool(a.organizer))
+    o.push("me", .Bool(a.me))
+    std.json.ObjectBuilder.finish(move o)
 }
 
 fn event_json(e: bloodtype.os.CalendarEvent) -> std.json.Value {
@@ -137,5 +157,6 @@ fn event_json(e: bloodtype.os.CalendarEvent) -> std.json.Value {
     o.push("url", text_or_null(e.url))
     o.push("location", text_or_null(e.location))
     o.push("notes", text_or_null(e.notes))
+    o.push("repeats", .Bool(e.repeats))
     std.json.ObjectBuilder.finish(move o)
 }

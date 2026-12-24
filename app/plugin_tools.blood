@@ -1,0 +1,228 @@
+/// The tools plugins give Quick AI (`ctx.AddTool`). A chat reaches a plugin's tools only once the user
+/// named it with `@<id>`, and a tool with a `confirm` runs only after a yes in Blood Type's own window.
+namespace bloodtype
+
+/// OpenCode gives a tool call up after 30 s: before that the model hears that it isn't over, and asks again.
+priv const TOOL_WAIT_MS: u64 = 25_000
+priv const MOST_RESULT: u64 = 100_000
+
+pub enum ToolPhase {
+    /// The tool's `confirm` runs.
+    Weighing
+    /// The user reads its question.
+    Asking
+    Running
+    /// The result waits for whoever asked.
+    Over { end: Result<str, str> }
+}
+
+/// What happens to a run.
+pub enum ToolStep {
+    /// `confirm` answered: a question, or null for none.
+    Weighed { said: Result<std.json.Value, str> }
+    Answered { yes: bool }
+    Ran { said: Result<std.json.Value, str> }
+}
+
+/// What a step leads to.
+pub enum ToolNext { Ask { question: std.json.Value }, Run, Rest }
+
+/// One call of one tool. It goes on when the model's own call has timed out.
+pub struct ToolRun {
+    pub id: u64
+    pub chat: str
+    pub plugin: str
+    pub tool: str
+    pub input: std.json.Value
+    pub phase: ToolPhase
+    /// The call that waits for it.
+    pub waiting: Option<u64>
+}
+
+pub struct ToolRuns { pub all: Vec<ToolRun> = [], pub last: u64 = 0 }
+
+/// The one place a run moves on. A step that doesn't fit the phase changes nothing.
+pub fn ToolPhase.step(mut p: ToolPhase, move step: ToolStep) -> ToolNext {
+    if p is .Weighing {
+        if move step is .Weighed(said) {
+            match said {
+                .Err(why) => p = .Over(.Err(why.clone()))
+                .Ok(.Null) => { p = .Running; return .Run }
+                .Ok(question) => { p = .Asking; return .Ask(question.clone()) }
+            }
+        }
+        return .Rest
+    }
+    if p is .Asking {
+        if step is .Answered(yes) {
+            if yes { p = .Running; return .Run }
+            p = .Over(.Err("The user said no. Don't try it again unless they ask for it."))
+        }
+        return .Rest
+    }
+    if p is .Running {
+        if move step is .Ran(said) { p = .Over(match said { .Ok(value) => .Ok(match value { .Str(text) => text.clone(), .Null => "Done.", _ => value.encode() }), .Err(why) => .Err(why.clone()) }) }
+    }
+    .Rest
+}
+
+/// A chat called one of the tools that are no commands.
+fn chat_tool(mut s: State, name: str, args: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    if name != "extension_tools" && name != "extension_run" { return page_tool(mut s, name, args, mut cmds) }
+    let extension = (member(args, "extension") ?? "").trim().trim_matches("@").lower()
+    // A call doesn't say which chat made it, so every one that answers must have named it.
+    let live = answering(s)
+    if live.is_empty() || live.any({ id => !named_in(s, id, extension) }) { return .Error { code: .Invalid, message: "The user hasn't named @${extension} in this chat, so its tools aren't yours to use. They can, by writing @${extension} in a question" } }
+    let known: Vec<bloodtype.plugins.ToolInfo> = if s.plugins.get(extension) is .Some(p) { p.adds.tools.clone() } else { [] }
+    if known.is_empty() { return .Error { code: .NotFound, message: "${extension} isn't running, or has no tools" } }
+    if name == "extension_tools" { return .Answer { text: told_tools(known) } }
+    let tool = member(args, "tool") ?? ""
+    let .Some(at) = known.find_index({ t => t.id == tool }) else { return .Error { code: .NotFound, message: "${extension} has no tool “${tool}”: see extension_tools" } }
+    let input = match args.get_view("input") { .Some(v) => v.to_owned(), .None => std.json.Value.Null }
+    // Some models write an object as text.
+    if input is .Str(text) { input = std.json.Value.parse(text) ?? input.clone() }
+    if input is .Null { input = std.json.Value.parse("{}") ?? .Null }
+    if !(input is .Object { .. }) { return .Error { code: .Invalid, message: "`input` must be an object" } }
+    let ticket = promise(mut s)
+    let run = s.tools.last + 1
+    // The same call again asks for what came of the first one.
+    if s.tools.all.find_index({ r => r.chat == live[0] && r.plugin == extension && r.tool == tool && r.input == input }) is .Some(i) {
+        run = s.tools.all[i].id
+        if s.tools.all[i].waiting is .Some(_) { keep_promise(mut s, ticket, .Error { code: .Busy, message: "That call is already under way" }); return .Done("asked") }
+        s.tools.all[i].waiting = .Some(ticket)
+    } else {
+        s.tools.last = run
+        let asks = known[at].asks
+        s.tools.all.push(ToolRun { id: run, chat: live[0].clone(), plugin: extension.clone(), tool: tool.clone(), input: input.clone(), phase: if asks { .Weighing } else { .Running }, waiting: .Some(ticket) })
+        invoke(mut s, extension, .Tool { id: tool, hook: if asks { .Confirm } else { .Run } }, [input], .Tool { run })
+    }
+    tool_told(mut s, run)
+    ring_in(mut s, TOOL_WAIT_MS, .ToolSlow { ticket })
+    .Done("asked")
+}
+
+/// Whether the user's own words in chat `id` name `extension`.
+priv fn named_in(s: State, id: str, extension: str) -> bool {
+    let e = s.ai.engine
+    if e.live.chat.id == id { return e.live.chat.turns.any({ t => names_it(t.prompt, extension) }) }
+    e.background.any({ l => l.chat.id == id && l.chat.turns.any({ t => names_it(t.prompt, extension) }) })
+}
+
+fn names_it(text: str, extension: str) -> bool {
+    if extension.is_empty() { return false }
+    for word in text.lower().split_whitespace() { if word.trim_matches(".,:;!?()") == "@${extension}" { return true } }
+    false
+}
+
+priv fn told_tools(known: Vec<bloodtype.plugins.ToolInfo>) -> str {
+    let out: Vec<str> = [t.instructions.clone() ?? "" for t in known if t.instructions is .Some(_)]
+    for t in known { out.push("## ${t.id}\n${t.description}${if t.input is .Null { "" } else { "\ninput: ${t.input.encode()}" }}") }
+    std.text.join(out, "\n\n")
+}
+
+/// Steps run `id` and does what follows. A run whose chat is gone is gone too.
+priv fn tool_step(mut s: State, id: u64, move step: ToolStep, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.tools.all.find_index({ r => r.id == id }) else { return }
+    match s.tools.all[i].phase.step(move step) {
+        .Ask(question) => ask_tool(mut s, i, question, mut cmds)
+        .Run => { let (plugin, tool, input) = (s.tools.all[i].plugin.clone(), s.tools.all[i].tool.clone(), s.tools.all[i].input.clone()); invoke(mut s, plugin, .Tool { id: tool, hook: .Run }, [input], .Tool { run: id }) }
+        .Rest => {}
+    }
+    tool_told(mut s, id)
+}
+
+/// Hands the result over once there is one and someone waits for it.
+priv fn tool_told(mut s: State, id: u64) {
+    let .Some(i) = s.tools.all.find_index({ r => r.id == id }) else { return }
+    let .Over(end) = s.tools.all[i].phase else { return }
+    let .Some(ticket) = s.tools.all[i].waiting else { return }
+    let plugin = s.tools.all[i].plugin.clone()
+    let reply: bloodtype.control.Reply = match end {
+        .Ok(text) => .Answer { text: if text.char_count() > MOST_RESULT { bloodtype.browser.plain(text, MOST_RESULT) } else { text.clone() } }
+        .Err(why) => .Error { code: .Failed, message: "${plugin}: ${why}" }
+    }
+    let _ = s.tools.all.try_remove(i)
+    keep_promise(mut s, ticket, reply)
+}
+
+/// A plugin's answer to `confirm` or `run`.
+fn tool_answered(mut s: State, id: u64, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.tools.all.find_index({ r => r.id == id }) else { return }
+    let said: Result<std.json.Value, str> = match result { .Ok(v) => .Ok(v.clone()), .Err(why) => .Err(why.clone()) }
+    tool_step(mut s, id, if s.tools.all[i].phase is .Weighing { .Weighed { said } } else { .Ran { said } }, mut cmds)
+}
+
+priv fn ask_tool(mut s: State, i: u64, question: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let (id, plugin, tool) = (s.tools.all[i].id, s.tools.all[i].plugin.clone(), s.tools.all[i].tool.clone())
+    let title = tool.clone()
+    if s.plugins.get(plugin) is .Some(p) { for t in p.adds.tools { if t.id == tool { title = t.title.clone() } } }
+    let lines: Vec<str> = ["Quick AI wants to run “${title}”."]
+    if question.get_view("info") is .Some(info) { if info is .List { items } { for one in std.buf.view_of(items) { if member(one, "value") is .Some(v) { lines.push("${bloodtype.browser.plain(member(one, "name") ?? "", 60)}: ${bloodtype.browser.plain(v, 300)}") } } } }
+    let red = question.get_view("destructive") is .Some(d) && d is .Bool(true)
+    ring_in(mut s, 600, .Armed)
+    ask_user(mut s, Alert {
+        plugin
+        title: bloodtype.browser.plain(member(question, "message") ?? "Let Quick AI run “${title}”?", 300)
+        message: .Some(std.text.join(lines, "\n"))
+        yes: .Some(AlertButton { title: "Run", tone: if red { .Danger } else { .Primary } })
+        no: AlertButton { title: "Don't Run", tone: .Plain }
+        then: .Tool { run: id }
+        armed: false
+    }, mut cmds)
+}
+
+/// The answer to that question. A program's yes never gets here (`answer_question`).
+fn tool_question_answered(mut s: State, id: u64, yes: bool, mut cmds: ui.Cmds<Msg>) { tool_step(mut s, id, .Answered(yes), mut cmds) }
+
+/// The call has waited long enough.
+fn tool_slow(mut s: State, ticket: u64) {
+    let .Some(i) = s.tools.all.find_index({ r => r.waiting == .Some(ticket) }) else { return }
+    s.tools.all[i].waiting = .None
+    let what = if s.tools.all[i].phase is .Running { "It is still running" } else { "The user hasn't answered yet" }
+    keep_promise(mut s, ticket, .Answer { text: "${what}. Make the same call again, with the same input, to wait on." })
+}
+
+/// Drops the runs of chats whose answer is over.
+fn tools_follow(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.tools.all.is_empty() { return }
+    let live = answering(s)
+    drop_runs(mut s, [r.id for r in s.tools.all if !live.contains(r.chat)], mut cmds)
+}
+
+/// Drops the runs of `plugin`, which stopped, or of all.
+fn tools_left(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    drop_runs(mut s, [r.id for r in s.tools.all if plugin is .None || plugin == .Some(r.plugin.clone())], mut cmds)
+}
+
+priv fn drop_runs(mut s: State, move gone: Vec<u64>, mut cmds: ui.Cmds<Msg>) {
+    if gone.is_empty() { return }
+    for id in gone {
+        let .Some(i) = s.tools.all.find_index({ r => r.id == id }) else { continue }
+        if s.tools.all[i].waiting is .Some(ticket) { keep_promise(mut s, ticket, .Error { code: .Failed, message: "It was stopped" }) }
+        let _ = s.tools.all.try_remove(i)
+    }
+    s.host.gate.alerts.retain { a => !(a.then is .Tool(run) && gone.contains(run)) }
+    answered(mut s, mut cmds)
+}
+
+/// Adds the plugins with tools to root search's rows for a query that starts with `@`.
+fn with_extensions(s: State, move rows: Option<Vec<bloodtype.launcher.Row>>) -> Option<Vec<bloodtype.launcher.Row>> {
+    let q = s.query.value.trim_start().clone()
+    if !q.starts_with("@") { return move rows }
+    let typed: Vec<str> = [w.clone() for w in q.split_whitespace()]
+    let more: Vec<bloodtype.launcher.Row> = []
+    for p in s.plugins.running {
+        if p.adds.tools.is_empty() { continue }
+        let id = p.manifest.id.clone()
+        if typed.len() == 1 && !q.ends_with(" ") && (id.starts_with(typed[0][1..].lower()) || p.manifest.name.lower().starts_with(typed[0][1..].lower())) {
+            more.push(bloodtype.launcher.Row { target: .Mention(id.clone()), title: "@${id}", detail: "Ask ${p.manifest.name}", icon: .Glyph("@"), group: .Mentions, kind: "Extension" })
+        } else if names_it(typed[0], id) && rows is .None {
+            let rest = q[typed[0].len()..].trim().clone()
+            more.push(bloodtype.launcher.Row { target: .AskAi, title: if rest.is_empty() { "Ask ${p.manifest.name}" } else { "Ask ${p.manifest.name} “${rest}”" }, icon: .Glyph("@"), group: .Mentions, kind: "Quick AI" })
+        }
+    }
+    if more.is_empty() { return move rows }
+    let all = move rows ?? []
+    all.append_move(move more)
+    .Some(move all)
+}

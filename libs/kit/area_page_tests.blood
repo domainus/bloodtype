@@ -1,0 +1,126 @@
+/// A note's page as the window drives it: keys, an input method and the pointer through `ui`'s own
+/// scene, with its headless widths.
+namespace bloodtype.kit
+
+priv enum PadMsg { Edit { edit: AreaEdit }, Close, Down }
+
+priv struct Pad { area: TextArea, follows: str = "", keys: bool = true, downs: u64 = 0 }
+
+priv const PAD_W: f32 = 300.0
+
+priv fn pad_look() -> Look { Look { palette: Palette.base(.Dark), icons: Icons.new("", 2.0) } }
+
+priv fn pad_draw(p: Pad, mut v: ui.View<PadMsg>) {
+    let look = pad_look()
+    v.key(.Escape, ui.Mods {}, .Close)
+    if !p.keys { for key in [ui.KeyIn.Down, ui.KeyIn.Enter] { v.key(key, ui.Mods {}, .Down) } }
+    v.col("page", ui.Box { w: .Fixed(PAD_W), h: .Fixed(400.0) }) { mut v =>
+        let from = note_page(mut look, mut v, p.area, PAD_W, (0.0, 400.0))
+        note_area(mut look, mut v, "text", "Start typing…", p.area, PAD_W, (from, 400.0), p.keys, { move edit => .Edit(edit) })
+    }
+}
+
+priv fn pad_on(mut p: Pad, move msg: PadMsg, move cmds: ui.Cmds<PadMsg>) -> ui.Cmds<PadMsg> {
+    match msg {
+        .Edit(edit) => { let done = p.area.apply(edit); if done.follows is .Some(url) { p.follows = url.clone() } }
+        .Close => {}
+        .Down => p.downs += 1
+    }
+    cmds
+}
+
+priv struct Typist { w: ui.Scene<PadMsg>, sh: ui.FakeShell, pad: Pad }
+
+priv fn Typist.of(text: str) -> Typist {
+    let t = Typist { w: ui.Scene.open<PadMsg>(4096, PAD_W, 400.0), sh: ui.FakeShell {}, pad: Pad { area: TextArea.of(text) } }
+    t.w.prefer(.Instant)
+    t.draw()
+    t.send(.Focus { id: area_caret(ui.key("page").child("text")) })
+    t
+}
+
+priv fn Typist.draw(mut t: Typist) { t.w.invalidate(); let _ = t.w.step_with(t.pad, mut t.sh, ui.OutlineText {}, pad_draw) }
+
+priv fn Typist.send(mut t: Typist, ev: ui.Input) { t.w.input_with(mut t.pad, ev, pad_draw, pad_on); t.draw() }
+
+priv fn Typist.press(mut t: Typist, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { t.send(.Key { key, mods }) }
+
+priv fn Typist.at(mut t: Typist, at: u64) { let _ = t.pad.area.apply(.Place(AreaPlace { anchor: at, caret: at })); t.draw() }
+
+test "typing goes in where the caret is, in whichever style that is" {
+    let t = Typist.of("# Plan\n\nBuy **milk** and `tea`")
+    assert(t.pad.area.focused)
+    t.at(4)
+    t.send(.Commit { text: "X" })
+    assert(t.pad.area.text == "# PlXan\n\nBuy **milk** and `tea`")
+    t.at(16)
+    t.send(.Commit { text: "Y" })
+    assert(t.pad.area.text.contains("**mYilk**"))
+}
+
+test "enter goes on with a list, and a shortcut formats in one step to undo" {
+    let t = Typist.of("- one")
+    t.press(.Enter)
+    t.send(.Commit { text: "two" })
+    assert(t.pad.area.text == "- one\n- two")
+    let _ = t.pad.area.apply(.Place(AreaPlace { anchor: 8, caret: 11 }))
+    t.draw()
+    t.press(.Char('b'), primary())
+    assert(t.pad.area.text == "- one\n- **two**")
+    t.press(.Char('z'), primary())
+    assert(t.pad.area.text == "- one\n- two")
+    t.press(.Tab)
+    assert(t.pad.area.text == "- one\n    - two")
+    t.press(.Tab, ui.Mods { shift: true })
+    assert(t.pad.area.text == "- one\n- two")
+}
+
+test "what an input method composes shows without being in the text until it is settled" {
+    let t = Typist.of("a **b** c")
+    t.at(5)
+    t.send(.Preedit { text: "ni", cursor_start: 2, cursor_end: 2 })
+    assert(t.pad.area.text == "a **b** c" && t.pad.area.composing == .Some(Composing { text: "ni", caret: 2 }))
+    t.send(.Commit { text: "日", composed: true })
+    assert(t.pad.area.text == "a **b日** c" && t.pad.area.composing is .None)
+}
+
+test "a click ticks a task or places the caret, and with ⌘ follows a link" {
+    let t = Typist.of("- [ ] buy\n\n[site](https://a.b)")
+    let look = pad_look()
+    let v: ui.View<PadMsg> = ui.View.new(64, PAD_W, 400.0)
+    let row = area_rows("- [ ] buy", PAD_W, { text => look.texts.widths.of(mut v, text, look.style.types.body) })
+    let x = AREA_PAD_X + row.all[0].x_of(3) + 2.0
+    t.send(.Down { x, y: AREA_PAD_Y + 10.0 })
+    t.send(.Up { x, y: AREA_PAD_Y + 10.0 })
+    assert(t.pad.area.text.starts_with("- [x] buy"))
+    t.send(.Down { x: PAD_W - 5.0, y: AREA_PAD_Y + 10.0 })
+    t.send(.Up { x: PAD_W - 5.0, y: AREA_PAD_Y + 10.0 })
+    assert(t.pad.area.selection.caret == 9 && t.pad.area.text.starts_with("- [x] buy"))
+}
+
+test "with the menu open the keys are not the text's" {
+    let t = Typist.of("one\ntwo")
+    t.at(0)
+    t.pad.keys = false
+    t.draw()
+    t.press(.Down)
+    t.press(.Enter)
+    assert(t.pad.downs == 2 && t.pad.area.selection.caret == 0 && t.pad.area.text == "one\ntwo")
+}
+
+/// A page read through `edits` is what a fresh one reads.
+test "a page read edit by edit is the page read whole" {
+    let a = TextArea.of("# One\n\n```\ncode *x*\n```\n- [ ] two words that wrap because they are long enough to\nend")
+    let look = pad_look()
+    let v: ui.View<PadMsg> = ui.View.new(4096, PAD_W, 400.0)
+    let edits: Vec<(u64, u64, str)> = [(7, 10, ""), (0, 0, "new\n\n"), (12, 13, "\n"), (3, 9, "```\n"), (20, 60, "a\nb\nc\n")]
+    for e in edits {
+        let _ = note_page(mut look, mut v, a, PAD_W, (0.0, 400.0))
+        let _ = a.apply(.Place(AreaPlace { anchor: e.0, caret: e.1 }))
+        let _ = a.apply(.Pasted(e.2.clone()))
+        let _ = note_page(mut look, mut v, a, PAD_W, (0.0, 400.0))
+        let fresh = pad_look()
+        let _ = note_page(mut fresh, mut v, a, PAD_W, (0.0, 400.0))
+        assert(look.texts.page.shows(fresh.texts.page))
+    }
+}

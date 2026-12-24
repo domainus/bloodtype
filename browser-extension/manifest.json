@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Blood Type",
+  "version": "0.1.0",
+  "description": "Lets Blood Type read a page or use a tab after you say yes to it there.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtquxMkHpu0cT9/p7lrtNu8VRByrFY+rN4gCBodkr2lkXqOE7X1WJ2X1tYKXtyrobm2zYqE8YWJM5A3SF/S9SXvzNLknZllBvnrR/HkSsqY8pUnMWsMHrrjXB9hE5yZQutjPsn9qOgTuVZ6b2epj61AQn+wWpTNV3UYFXtV3ldXoYN4PK4VVgo7zu7b/VFaXjHM9/WrN/oKyS8rI48zGEHzMl7BZL+vYMQPDIyCWHkFt/KYUDQggYo1oxRSl9Y5/1SDqkBBfXA24bkAHrGDONMI8v+2/JsHJk1imqu8Z1ir3KpkKlV9QmTOBmBQYk5OXr4RtXbZ2tkKKo9bsFp67eXQIDAQAB",
+  "browser_specific_settings": { "gecko": { "id": "browser-extension@bloodtype", "strict_min_version": "121.0" } },
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["nativeMessaging", "tabs", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "action": { "default_title": "Blood Type", "default_popup": "popup.html" },
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" }
+}

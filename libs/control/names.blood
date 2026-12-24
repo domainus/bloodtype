@@ -12,6 +12,9 @@ impl std.Json for Command {
             .Plugins { does } => std.Json.to_json(does, mut out, mut at)
             .App { does } => std.Json.to_json(does, mut out, mut at)
             .Ai { does } => std.Json.to_json(does, mut out, mut at)
+            .Browser { does } => std.Json.to_json(does, mut out, mut at)
+            // No family reads this name back.
+            .Tool { .. } => std.Json.to_json(Tag { command: "tool" }, mut out, mut at)
         }
     }
 
@@ -22,6 +25,7 @@ impl std.Json for Command {
         let tag: Tag = std.Json.from_json_at(bytes, mut peek, depth)?
         let family = try { tag.command.split_once(".")?.before.clone() } catch { std.NotFound {} => tag.command.clone() }
         match family {
+            "browser" => .Browser(std.Json.from_json_at(bytes, mut at, depth)?)
             "ai" => .Ai(std.Json.from_json_at(bytes, mut at, depth)?)
             "plugins" | "tasks" | "prefs" | "permissions" => .Plugins(std.Json.from_json_at(bytes, mut at, depth)?)
             "hotkeys" | "aliases" | "favorites" | "usage" => .Items(std.Json.from_json_at(bytes, mut at, depth)?)
@@ -41,6 +45,8 @@ pub fn Command.name(c: Command) -> str {
         .Plugins { does } => plugins_name(does)
         .App { does } => app_name(does)
         .Ai { does } => ai_name(does)
+        .Browser { does } => browser_name(does)
+        .Tool { name, .. } => name.clone()
     }
 }
 
@@ -108,6 +114,8 @@ priv fn app_name(c: AppCommand) -> str {
         .SettingsOpen { .. } => "settings.open"
         .AppsRescan => "apps.rescan"
         .AppsUninstall(_) => "apps.uninstall"
+        .AppsDo { .. } => "apps.do"
+        .AppsHotkeys { .. } => "apps.hotkeys"
         .WelcomeReset => "welcome.reset"
         .WindowReset => "window.reset"
         .DiagCapture { .. } => "diag.capture"
@@ -133,6 +141,8 @@ priv fn app_name(c: AppCommand) -> str {
         .NotesNew { .. } => "notes.new"
         .NotesOpen { .. } => "notes.open"
         .NotesToggle => "notes.toggle"
+        .NotesDaily => "notes.daily"
+        .NotesPin { .. } => "notes.pin"
         .NotesDelete { .. } => "notes.delete"
         .Link { .. } => "link"
         .Quit => "quit"
@@ -163,5 +173,29 @@ priv fn ai_name(c: AiCommand) -> str {
         .Model { .. } => "ai.model"
         .Attach { .. } => "ai.attach"
         .Servers => "ai.servers"
+        .Window { .. } => "ai.window"
+        .Edit { .. } => "ai.edit"
+        .Branch { .. } => "ai.branch"
+        .Unqueue { .. } => "ai.unqueue"
+        .Rename { .. } => "ai.rename"
+        .Pin { .. } => "ai.pin"
+        .Export { .. } => "ai.export"
+        .Projects => "ai.projects"
+        .ProjectNew { .. } => "ai.project.new"
+        .ProjectSet { .. } => "ai.project.set"
+        .ProjectAdd { .. } => "ai.project.add"
+        .ProjectRemove { .. } => "ai.project.remove"
+        .ProjectDelete { .. } => "ai.project.delete"
+        .ProjectChat { .. } => "ai.project.chat"
+        .ProjectMove { .. } => "ai.project.move"
+        .Instructions { .. } => "ai.instructions"
+        .Memory => "ai.memory"
+        .MemorySwitch { .. } => "ai.memory.switch"
+        .MemoryAdd { .. } => "ai.memory.add"
+        .MemoryEdit { .. } => "ai.memory.edit"
+        .MemoryDelete { .. } => "ai.memory.delete"
+        .MemoryPropose { .. } => "ai.memory.propose"
+        .MemoryDecide { .. } => "ai.memory.decide"
+        .ServersImport { .. } => "ai.servers.import"
     }
 }

@@ -19,7 +19,7 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "plugins.save", usage: "plugins save ID DIR", example: "plugins save my-links plugins/quicklinks"
             about: "write the files under DIR as your plugin ID (replacing its folder), reload, and report what loaded; built-in ids are refused"
-            ai: .Act, args: "{\"id\":\"kitchen\",\"files\":{\"plugin.toml\":\"id = \\\"kitchen\\\"\",\"init.js\":\"\"}}", reply: "plugin"
+            ai: .Act, destroys: true, args: "{\"id\":\"kitchen\",\"files\":{\"plugin.toml\":\"id = \\\"kitchen\\\"\",\"init.js\":\"\"}}", reply: "plugin"
             tool: "Create or replace one of the user's plugins: writes `files` as the whole plugin folder, reloads plugins, and reports whether it loaded, its errors (load and calculator), and the commands, calculator sets and fallbacks it added. Built-in plugin ids are refused: make a new plugin instead. Load the `bloodtype` skill first."
             params: [
                 Param { name: "id", kind: .Text, required: true, about: "The plugin id: lowercase kebab-case, equal to `id` in plugin.toml." }
@@ -38,7 +38,7 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "plugins.uninstall", usage: "plugins uninstall ID", example: "plugins uninstall my-plugin"
             about: "uninstall your plugin ID: its folder, saved data, preferences and permissions; built-in plugins can't be uninstalled"
-            ai: .Act, args: "{\"id\":\"kitchen\"}"
+            ai: .Act, destroys: true, args: "{\"id\":\"kitchen\"}"
             tool: "Uninstall one of the user's plugins: deletes its folder, its saved data, preferences and permission answers, and reloads. Built-in plugins can't be uninstalled (disable them instead). Only when the user asks for it."
             params: [
                 Param { name: "id", kind: .Text, required: true, about: "The plugin id." }
@@ -106,7 +106,7 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "prefs.set", usage: "prefs set PLUGIN ID VALUE", example: "prefs set clipboard-history limit 200"
             about: "set a preference; VALUE is JSON, else text"
-            ai: .Act, args: "{\"plugin\":\"clipboard-history\",\"id\":\"limit\",\"value\":200}"
+            ai: .Act, destroys: true, args: "{\"plugin\":\"clipboard-history\",\"id\":\"limit\",\"value\":200}"
             tool: "Set a plugin preference. Secrets can't be set this way."
             params: [
                 Param { name: "plugin", kind: .Text, required: true, about: "The plugin id." }
@@ -158,8 +158,23 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "apps.uninstall", usage: "apps uninstall ACTION", example: "apps uninstall app:com.apple.Safari"
             about: "show an app and the files it would leave behind, for you to move to the Trash (macOS only)"
-            ai: .Act, plugin: .Act, args: "{\"action\":\"app:com.apple.Safari\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"action\":\"app:com.apple.Safari\"}"
             tool: "Open the launcher on the uninstall screen for an app (its action id, `app:...`): the app and the files it leaves behind. Nothing is removed until the user chooses and confirms there. macOS only."
+        }
+        Def {
+            name: "apps.do", usage: "apps hide|quit|force-quit|restart ACTION", example: "apps quit app:com.apple.Notes"
+            about: "hide, quit or restart a running app"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"does\":\"quit\",\"action\":\"app:com.apple.Notes\"}"
+            tool: "Hide, quit, force quit or restart a running app. Quitting lets the app ask about unsaved work; force-quit loses it, so only when the user asked for that."
+            params: [
+                Param { name: "does", kind: .Text, required: true, about: "`hide`, `quit`, `force-quit` or `restart`." }
+                Param { name: "action", kind: .Text, required: true, about: "The app's action id (`app:...`), from `search` or `actions`." }
+            ]
+        }
+        Def {
+            name: "apps.hotkeys", usage: "apps hotkeys hide|open", example: "apps hotkeys open"
+            about: "whether an app's hotkey hides the app when it is already in front, or always opens it"
+            args: "{\"hide\":false}"
         }
         Def {
             name: "theme.list", usage: "theme [list]", example: "theme"
@@ -197,7 +212,7 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "theme.change", usage: "theme change KEY VALUE [KEY VALUE...]", example: "theme change accent #ff69b4"
             about: "change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text"
-            ai: .Act, plugin: .Act, args: "{\"set\":{\"accent\":\"#ff69b4\",\"row\":{\"size\":15}}}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"set\":{\"accent\":\"#ff69b4\",\"row\":{\"size\":15}}}"
             tool: "Change only what the user asks for in the theme showing, keeping everything else about it (on Luxe, \"make the green pink\" stays Luxe with pink). Changes add to earlier ones and are kept until `theme_reset`. Never write theme files for this."
             params: [
                 Param { name: "set", kind: .Json, required: true, about: "An object of keys to new values: a colour token to sRGB hex (`{\"accent\": \"#ff69b4\", \"selection\": \"#ff69b433\"}`), a style setting to its value (`{\"row_height\": 44}`), a text style to the parts that change (`{\"row\": {\"size\": 15}}`). Keys as `theme_show` lists them; `colors.`, `style.` or `type.` in front is optional." }
@@ -206,7 +221,7 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "theme.reset", usage: "theme reset [THEME...]", example: "theme reset luxe"
             about: "drop every change to a theme (the one showing when left out), so it looks as it comes"
-            ai: .Act, plugin: .Act, args: "{\"theme\":\"luxe\"}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"theme\":\"luxe\"}"
             tool: "Put a theme back as it comes (the one showing when `theme` is left out), dropping every change the user made to it."
             params: [
                 Param { name: "theme", kind: .Text, required: false, about: "The theme's id or name, from `theme.list`." }
@@ -378,20 +393,20 @@ fn plugin_rows() -> Vec<Def> {
         Def {
             name: "widgets.set", usage: "widgets set ID...|none", example: "widgets set my-schedule.next now-playing.track"
             about: "show the widgets ID over root search, in that order (three at most), or none"
-            ai: .Act, plugin: .Act, args: "{\"ids\":[\"my-schedule.next\"]}"
+            ai: .Act, destroys: true, plugin: .Act, args: "{\"ids\":[\"my-schedule.next\"]}"
             tool: "Choose the widgets over root search: replaces the list. An empty list shows none."
             params: [Param { name: "ids", kind: .Json, required: true, about: "Widget ids from `widgets.list`, left to right, at most three." }]
         }
         Def {
             name: "notes.list", usage: "notes [list [WORDS...]]", example: "notes list groceries"
-            about: "the notes (Markdown files in one folder), or those with every one of WORDS, the last changed first"
+            about: "the notes (Markdown files in one folder), or those with every one of WORDS: the pinned ones, then the one opened or changed last"
             ai: .Act, plugin: .Act, args: "{\"query\":\"groceries\"}", reply: "items"
-            tool: "The user's notes, the last changed first: `detail` is a note's name, `text` how it starts. `query` keeps those with every one of its words."
+            tool: "The user's notes, the pinned ones and then the one opened or changed last first: `detail` is a note's name, `text` how it starts. `query` keeps those with every one of its words."
             params: [Param { name: "query", kind: .Text, required: false, about: "Words a note must have." }]
         }
         Def {
-            name: "notes.show", usage: "notes show NAME", example: "notes show Groceries"
-            about: "the text of note NAME"
+            name: "notes.show", usage: "notes show|html|plain NAME", example: "notes show Groceries"
+            about: "the text of note NAME, or that as HTML or without Markdown's signs"
             ai: .Act, plugin: .Act, args: "{\"name\":\"Groceries\"}", reply: "answer"
             tool: "The whole text of one note."
             params: [Param { name: "name", kind: .Text, required: true, about: "The note's name: its `detail` in `notes.list`." }]
@@ -414,6 +429,16 @@ fn plugin_rows() -> Vec<Def> {
             name: "notes.toggle", usage: "notes toggle", example: "notes toggle"
             about: "show the floating note, or close it"
             plugin: .Act
+        }
+        Def {
+            name: "notes.daily", usage: "notes daily", example: "notes daily"
+            about: "open today's note in the floating window, made the first time"
+            plugin: .Act
+        }
+        Def {
+            name: "notes.pin", usage: "notes pin|unpin NAME", example: "notes pin Groceries"
+            about: "pin note NAME to the top of the notes, or take it off"
+            plugin: .Act, args: "{\"name\":\"Groceries\",\"on\":true}"
         }
         Def {
             name: "notes.delete", usage: "notes delete NAME", example: "notes delete Groceries"

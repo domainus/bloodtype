@@ -1,0 +1,98 @@
+/// The chat window's two pages: a project (its name, instructions, files and model), and Personalization
+/// (what the user tells every chat, and what is remembered).
+namespace bloodtype
+
+priv const PAGE: str = "page"
+
+fn page_id() -> ui.Id { ui.key("chat").child("page").child("main").child("body").child("center").child(PAGE) }
+pub fn about_id() -> ui.Id { page_id().child("section-Instructions").child("card").child("about").child("text") }
+pub fn fact_id() -> ui.Id { page_id().child("section-Memory").child("card").child("new").child("fact-box").child("fact") }
+
+/// A page's column: as Settings', it scrolls and keeps to a readable width.
+priv fn page_of(mut look: kit.Look, mut v: ui.View<Msg>, body: |f32, mut kit.Look, mut ui.View<Msg>| -> ()) {
+    let room = std.num.min(main_place(v.width()).1, kit.PAGE_MAX_W) - 48.0
+    v.scroll("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("center", ui.Box { justify: .Center }) { mut v =>
+            v.col(PAGE, ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, gap: 22.0, pad: insets(24.0, 4.0, 24.0, 28.0) }) { mut v => body(room, mut look, mut v) }
+        }
+    }
+}
+
+priv fn instructions(s: State, hint: str, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    kit.section(mut look, mut v, "Instructions") { mut look, mut v =>
+        let place = v.open_col("about", ui.Box { pad: ui.Insets.all(12.0) })
+        kit.form_area(mut look, mut v, "text", hint, s.chat.about, room - 24.0, { move edit => .Chat(.About(edit)) })
+        v.end(move place)
+    }
+}
+
+fn project_page(s: State, p: bloodtype.ai.Project, mut look: kit.Look, mut v: ui.View<Msg>) { page_of(mut look, mut v) { room, mut look, mut v => project_rows(s, p, room, mut look, mut v) } }
+
+priv fn project_rows(s: State, p: bloodtype.ai.Project, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    let e = s.ai.engine
+    kit.section(mut look, mut v, "") { mut look, mut v =>
+        kit.setting(mut look, mut v, "name", kit.Words { title: "Name", first: true }) { mut look, mut v =>
+            kit.boxed_field(look, mut v, "field", "Name", s.chat.name, .Fixed(260.0), { move change => .Chat(.Name(change)) })
+        }
+        let model = match p.model { .Some(m) => if e.models is .Loaded { catalog } { catalog.name_of(m) } else { m.text() }, .None => "Same as Other Chats" }
+        kit.setting(mut look, mut v, "model", kit.Words { title: "Model", about: "What its chats ask, unless one has its own." }) { mut look, mut v =>
+            let name = look.texts.widths.cut(mut v, model, look.style.types.button, 220.0)
+            kit.push(look, mut v, "pick", name, .Some(.Chat(.Float(.Menu { of: .ProjectModels { project: p.id.clone() }, at: .None, on: 0, reader: 0.0 }))), ground)
+        }
+        let n = e.project_chats(p.id)
+        kit.setting(mut look, mut v, "chats", kit.Words { title: "Chats", about: if n == 1 { "1 chat" } else { "${n} chats" } }) { mut look, mut v => kit.push(look, mut v, "new", "New Chat", .Some(.Chat(.New)), ground) }
+    }
+    instructions(s, "What the model should know and do in every chat of this project", room, mut look, mut v)
+    kit.section(mut look, mut v, "Files") { mut look, mut v =>
+        kit.setting(mut look, mut v, "add", kit.Words { title: "Context files", about: "Copied here, and sent to the model at the start of each chat of the project.", first: true }) { mut look, mut v =>
+            kit.push(look, mut v, "pick", "Add Files…", .Some(.Chat(.AddFiles(.Some(p.id.clone())))), ground)
+        }
+        for i in 0..p.files.len() {
+            let f = p.files[i]
+            kit.plain_row(mut look, mut v, "file-${i}", false) { mut look, mut v =>
+                look.icons.draw(mut v, "icon", if f.is_image() { "image" } else { "file-text" }, 15.0, look.palette.rgba(.SecondaryText))
+                let name = look.texts.widths.cut(mut v, f.name, look.style.types.body, room - 140.0)
+                kit.label(look, mut v, "name", name, look.style.types.body, .Text, .Fill)
+                kit.push(look, mut v, "remove", "Remove", .Some(.Ai(.Tell(.TakeFromProject { id: p.id.clone(), path: f.path.clone() }))), ground)
+            }
+        }
+    }
+    v.row("delete", ui.Box { h: .Hug, justify: .End }) { mut v => kit.push(look, mut v, "button", "Delete Project…", .Some(.Chat(.Float(.Dialog { ask: .DeleteProject { id: p.id.clone() } }))), look.palette.ground(), .Danger) }
+}
+
+fn personal_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) { page_of(mut look, mut v) { room, mut look, mut v => personal_rows(s, room, mut look, mut v) } }
+
+priv fn personal_rows(s: State, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    let e = s.ai.engine
+    instructions(s, "Who you are and how you like answers: “Short answers. Metric units.”", room, mut look, mut v)
+    kit.section(mut look, mut v, "Memory") { mut look, mut v =>
+        kit.setting(mut look, mut v, "on", kit.Words { title: "Remember things about me", about: "While this is on, everything listed here is sent to the model you chose, with each chat. The model may suggest something to remember, and you decide. The list is one file on this computer, memory.md.", first: true }) { mut look, mut v =>
+            kit.switch(look, mut v, "switch", e.personal.memory, .Some(.Ai(.Tell(.SetMemory { on: !e.personal.memory }))), ground)
+        }
+        for i in 0..e.facts.len() {
+            let fact = e.facts[i]
+            if s.chat.fact == .Some(fact.clone()) { continue }
+            kit.plain_row(mut look, mut v, "fact-${i}", false) { mut look, mut v =>
+                let words = v.open_col("words", ui.Box { w: .Fill, pad: ui.Insets.xy(0.0, 6.0) })
+                kit.paragraph(look, mut v, "text", fact, look.style.types.body, if e.personal.memory { .Text } else { .SecondaryText })
+                v.end(move words)
+                kit.push(look, mut v, "edit", "Edit", .Some(.Chat(.Fact(.Some(fact.clone())))), ground)
+                kit.push(look, mut v, "forget", "Forget", .Some(.Ai(.Tell(.Facts { change: .Forget { fact: fact.clone() } }))), ground)
+            }
+        }
+        kit.plain_row(mut look, mut v, "new", false) { mut look, mut v =>
+            kit.boxed_field(look, mut v, "fact", if s.chat.fact is .Some(_) { "What it should say" } else { "Something to remember" }, s.chat.name, .Fill, { move change => .Chat(.Name(change)) })
+            v.on_key(.Enter, ui.Mods {}, .Chat(.SaveFact))
+            if s.chat.fact is .Some(_) { kit.push(look, mut v, "cancel", "Cancel", .Some(.Chat(.Fact(.None))), ground) }
+            kit.push(look, mut v, "add", if s.chat.fact is .Some(_) { "Save" } else { "Add" }, if s.chat.name.value.trim().is_empty() { .None } else { .Some(.Chat(.SaveFact)) }, ground)
+        }
+    }
+    if !e.facts.is_empty() { v.row("clear", ui.Box { h: .Hug, justify: .End }) { mut v => kit.push(look, mut v, "button", "Forget Everything…", .Some(.Chat(.Float(.Dialog { ask: .ForgetAll }))), look.palette.ground(), .Danger) } }
+    kit.section(mut look, mut v, "MCP Servers") { mut look, mut v =>
+        kit.setting(mut look, mut v, "import", kit.Words { title: "Import from a JSON file", about: "The “mcpServers” of Claude Code, Cursor or Raycast, added to OpenCode's configuration. You see what it adds first.", first: true }) { mut look, mut v =>
+            kit.push(look, mut v, "pick", "Import…", .Some(.Chat(.ImportServers)), ground)
+        }
+    }
+}

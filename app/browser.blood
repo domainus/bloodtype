@@ -1,0 +1,398 @@
+/// Web pages in the user's browsers: who asks for one, the question the person answers, and the lines to
+/// and from each browser's extension. What may happen is decided in `libs/browser/leases.blood`; this does
+/// what that says. `browser_tools.blood` turns the askers' words into orders and answers.
+///
+/// Nothing on the command line or the socket asks for a page, and a yes given by a program doesn't count.
+namespace bloodtype
+
+/// A question waits at most this long before a chat's tool call goes on without an answer.
+priv const ANSWER_MS: u64 = 25_000
+/// How long the browser may take over one order.
+priv const ORDER_MS: u64 = 30_000
+/// A host that hasn't fetched its lines by then is dead.
+priv const FETCH_MS: u64 = 5_000
+priv const MOST_BROWSERS: u64 = 3
+priv const ARM_BROWSER_MS: u64 = 700
+
+/// A browser whose extension is connected.
+pub struct Conn {
+    /// Its host's process number.
+    pub id: str
+    pub name: str
+    /// Lines it hasn't fetched for sure, numbered.
+    pub queue: Vec<(u64, std.json.Value)> = []
+    pub last: u64 = 0
+    /// Its `browser.next`, waiting.
+    pub waiting: Option<u64> = .None
+    /// When the user was last in it.
+    pub front_ms: u64
+}
+
+/// Who gets what comes of an order.
+pub enum ErrandFor {
+    /// A chat's tool call, by its promise.
+    Chat { promise: u64 }
+    Plugin { to: Caller }
+    /// Ask About This Page.
+    Page
+}
+
+/// A request's order, and what came of it.
+pub struct Errand {
+    pub id: u64
+    pub to: ErrandFor
+    /// The order's own members, for the extension.
+    pub order: std.json.Value
+    pub title: str = ""
+    pub url: str = ""
+    pub said: Option<bloodtype.browser.Said> = .None
+    /// How many orders went out for it.
+    pub turn: u64 = 0
+}
+
+pub struct Browsing {
+    pub leases: bloodtype.browser.Leases = bloodtype.browser.Leases {}
+    pub conns: Vec<Conn> = []
+    pub errands: Vec<Errand> = []
+    priv last: u64 = 0
+    /// Whether a timer for the next lease to end is set.
+    priv ringing: bool = false
+    pub root: Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct BrowserChoice { on: bool = false }
+
+@derive(Copy, Eq)
+pub enum BrowserMsg {
+    /// A lease may be over.
+    Idle
+    /// A tool call waited long enough for the person.
+    Patience { id: u64 }
+    /// The browser took too long.
+    Slow { id: u64, turn: u64 }
+    /// Line `n` should have been fetched.
+    Fetched { host: u64, n: u64 }
+}
+
+pub fn Browsing.load(store: bloodtype.store.Store) -> Browsing needs { std.sys.Fs } {
+    Browsing { leases: bloodtype.browser.Leases { on: (store.read<BrowserChoice>("browser") ?? BrowserChoice {}).on } }
+}
+
+fn browser_msg(mut s: State, msg: BrowserMsg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Idle => { s.browser.ringing = false; browser_step(mut s, .Tick, mut cmds) }
+        .Patience(id) => if s.browser.leases.requests.any({ r => r.id == id && r.phase is .Asking(_) }) { browser_step(mut s, .Tired(id), mut cmds) }
+        .Slow { id, turn } => if s.browser.errands.any({ e => e.id == id && e.turn == turn }) && !s.browser.leases.requests.any({ r => r.id == id && r.phase is .Asking(_) }) { browser_step(mut s, .Failed { id, why: "The browser didn't answer" }, mut cmds) }
+        .Fetched { host, n } => if s.browser.conns.any({ c => c.id == "${host}" && c.queue.any({ q => q.0 == n }) }) { drop_conn(mut s, "${host}", mut cmds) }
+    }
+}
+
+/// Steps the machine and does what it says.
+fn browser_step(mut s: State, move event: bloodtype.browser.Event, mut cmds: ui.Cmds<Msg>) {
+    for e in s.browser.leases.step(event, s.now_ms) {
+        match e {
+            .Find(id) => {
+                let .Some(at) = errand_at(s, id) else { continue }
+                let order = s.browser.errands[at].order.clone()
+                let o = bridge_line("order", id)
+                o.push("do", .Str("find"))
+                if order.get_view("tab") is .Some(tab) { o.push("tab", tab.to_owned()) }
+                if member(order, "do") == .Some("act") { o.push("act", order.clone()) }
+                send_order(mut s, id, move o)
+            }
+            .Ask { question, who, about } => ask_page(mut s, question, who, about, mut cmds)
+            .Unask(question) => {
+                s.host.gate.alerts.retain { a => !(a.then is .Browser(q) && q == question) }
+                answered(mut s, mut cmds)
+            }
+            .Order { id, spot, sure } => {
+                let .Some(at) = errand_at(s, id) else { continue }
+                let o = bridge_line("order", id)
+                if s.browser.errands[at].order is .Object { keys, values } { for i in 0..keys.len() { if keys[i] != "tab" || spot.tab == 0 { o.push(keys[i], values[i].clone()) } } }
+                if spot.tab != 0 { o.push("tab", whole_json(spot.tab)); o.push("site", .Str(spot.site.clone())) }
+                if sure is .Some(what) { o.push("sure", .Str(what.clone())) }
+                if !(s.browser.errands[at].to is .Page) { o.push("bar", .Bool(true)) }
+                send_order(mut s, id, move o)
+            }
+            .Settle { id, end } => {
+                let .Some(at) = errand_at(s, id) else { continue }
+                let done = try { s.browser.errands.remove(at)? } catch { std.NotFound { .. } => continue }
+                errand_done(mut s, done, end, mut cmds)
+            }
+            .Release(spot) => {
+                let o = std.json.object()
+                o.push("type", .Str("release"))
+                o.push("tab", whole_json(spot.tab))
+                o.push("site", .Str(spot.site.clone()))
+                send_line(mut s, spot.browser, std.json.ObjectBuilder.finish(move o))
+            }
+        }
+    }
+    // One timer, set for the lease that ends first; none while no page is in use.
+    if !s.browser.ringing && s.browser.leases.next_ms() is .Some(at) {
+        s.browser.ringing = true
+        ring_in(mut s, std.num.max(at, s.now_ms + 1000) - s.now_ms, .Browser(.Idle))
+    }
+}
+
+priv fn bridge_line(kind: str, id: u64) -> std.json.ObjectBuilder {
+    let o = std.json.object()
+    o.push("type", .Str(kind.clone()))
+    o.push("id", whole_json(id))
+    o
+}
+
+fn whole_json(n: u64) -> std.json.Value { std.json.Value.parse("${n}") ?? .Null }
+
+priv fn errand_at(s: State, id: u64) -> Option<u64> { s.browser.errands.find_index { e => e.id == id } }
+
+priv fn send_order(mut s: State, id: u64, move o: std.json.ObjectBuilder) {
+    let .Some(at) = s.browser.leases.requests.find_index({ r => r.id == id }) else { return }
+    let browser = s.browser.leases.requests[at].spot.browser.clone()
+    let .Some(e) = errand_at(s, id) else { return }
+    s.browser.errands[e].turn += 1
+    let turn = s.browser.errands[e].turn
+    ring_in(mut s, ORDER_MS, .Browser(.Slow { id, turn }))
+    send_line(mut s, browser, std.json.ObjectBuilder.finish(move o))
+}
+
+fn send_line(mut s: State, browser: str, move line: std.json.Value) {
+    let .Some(i) = s.browser.conns.find_index({ c => c.id == browser }) else { return }
+    s.browser.conns[i].last += 1
+    let n = s.browser.conns[i].last
+    s.browser.conns[i].queue.push((n, move line))
+    if std.mem.replace(mut s.browser.conns[i].waiting, .None) is .Some(promise) {
+        let reply = lines_reply(s.browser.conns[i])
+        keep_promise(mut s, promise, reply)
+    }
+    ring_in(mut s, FETCH_MS, .Browser(.Fetched { host: std.num.parse_u64(browser) ?? 0, n }))
+}
+
+priv fn lines_reply(c: Conn) -> bloodtype.control.Reply {
+    .Answer { text: std.json.encode(bloodtype.control.BrowserLines { last: c.last, lines: [q.1.clone() for q in c.queue] }) }
+}
+
+/// Starts a request, in the browser the user was in last or the one `tab` names.
+fn want_page(mut s: State, who: bloodtype.browser.Asker, want: bloodtype.browser.Want, browser: Option<str>, order: std.json.Value, move to: ErrandFor, by_hand: bool, mut cmds: ui.Cmds<Msg>) {
+    s.browser.last += 1
+    let id = s.browser.last
+    let host = browser.clone() ?? front_browser(s)
+    s.browser.errands.push(Errand { id, to: move to, order: order.clone() })
+    let off = !s.browser.leases.on
+    if !off && !s.browser.conns.any({ c => c.id == host }) {
+        let done = try { s.browser.errands.pop()? } catch { std.NotFound { .. } => return }
+        let why = if browser is .Some(_) { "That tab's browser is no longer connected" } else { "No browser is connected: open Connect a Browser" }
+        errand_done(mut s, done, .Refused { why }, mut cmds)
+        return
+    }
+    let is_chat = who is .Chat(_)
+    browser_step(mut s, .Want { id, who: who.clone(), want: want.clone(), spot: bloodtype.browser.Spot { browser: host }, by_hand }, mut cmds)
+    if is_chat && errand_at(s, id).is_some() { ring_in(mut s, ANSWER_MS, .Browser(.Patience(id))) }
+}
+
+fn front_browser(s: State) -> str {
+    let best: Option<u64> = .None
+    for i in 0..s.browser.conns.len() { if best is .None || s.browser.conns[i].front_ms >= s.browser.conns[best ?? 0].front_ms { best = .Some(i) } }
+    if best is .Some(i) { s.browser.conns[i].id.clone() } else { "" }
+}
+
+/// The question, in Blood Type's own window. Sites and buttons are named as the browser gave them.
+priv fn ask_page(mut s: State, question: u64, who: bloodtype.browser.Asker, about: bloodtype.browser.About, mut cmds: ui.Cmds<Msg>) {
+    let (plugin, name, until) = match who {
+        .Plugin { id } => (id.clone(), s.plugins.name(id), "It keeps this until five minutes pass without use, the tab goes to another site, or you press Stop.")
+        _ => ("", "Quick AI", "This ends with its answer, when the tab goes to another site, or when you press Stop in the tab.")
+    }
+    let page = ""
+    let address = ""
+    for e in s.browser.errands { if e.id == question { page = bloodtype.browser.plain(e.title, 80); address = bloodtype.browser.plain(member(e.order, "url") ?? "", 160) } }
+    let (title, says, yes) = match about {
+        .Lease { spot, .. } if spot.tab == 0 => ("Let ${name} see your open tabs?", "It gets their titles and addresses.", "Allow")
+        .Lease { spot, right: .Look } => ("Let ${name} read ${site_name(spot.site)}?", "The page: “${page}”.", "Allow")
+        .Lease { spot, .. } => ("Let ${name} use ${site_name(spot.site)}?", "It can read, click and type in the tab “${page}”. It asks again before it sends, buys, posts or deletes.", "Allow")
+        .Site { site, .. } => ("Let ${name} open ${site_name(site)}?", "It goes to ${address} and can then read, click and type there.", "Allow")
+        .Risk { spot, what } => ("Let ${name} press “${bloodtype.browser.plain(what, 60)}” on ${site_name(spot.site)}?", "This may send, buy, post or delete something.", "Press It")
+    }
+    ring_in(mut s, ARM_BROWSER_MS, .Armed)
+    ask_user(mut s, Alert {
+        plugin
+        icon: bloodtype.catalog.Icon.symbol("globe")
+        title
+        message: .Some(if about is .Risk { .. } { says } else { "${says} ${until}" })
+        yes: .Some(AlertButton { title: yes, tone: if about is .Risk { .. } { .Danger } else { .Primary } })
+        no: AlertButton { title: "Don't Allow", tone: .Plain }
+        then: .Browser(question)
+        armed: false
+    }, mut cmds)
+}
+
+/// The end of a long name is what tells whose site it is.
+fn site_name(site: str) -> str {
+    let n = site.char_count()
+    if n <= 60 { return bloodtype.browser.plain(site, 60) }
+    let tail = ""
+    let i: u64 = 0
+    for c in site.chars() { i += 1; if i > n - 59 { tail.push_char(c) } }
+    "…${bloodtype.browser.plain(tail, 60)}"
+}
+
+/// A yes to turning it on, or to question `question`.
+fn page_answered(mut s: State, question: u64, yes: bool, mut cmds: ui.Cmds<Msg>) {
+    let by_hand = s.host.hand is .Person
+    if question != 0 { browser_step(mut s, .Answer { question, yes, by_hand }, mut cmds); return }
+    if yes && by_hand { switch_pages(mut s, true, mut cmds) }
+}
+
+priv fn switch_pages(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+    save(mut s, s.store.save("browser", BrowserChoice { on }))
+    browser_step(mut s, .Switch(on), mut cmds)
+    for c in [c.id.clone() for c in s.browser.conns] { send_line(mut s, c, state_line(on)) }
+}
+
+priv fn state_line(on: bool) -> std.json.Value { std.json.Value.parse("{\"type\":\"state\",\"app\":true,\"on\":${on}}") ?? .Null }
+
+/// A chat's answer ended, so its leases do.
+fn pages_follow(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let l = s.browser.leases
+    if l.held.is_empty() && l.requests.is_empty() && l.refused.is_empty() { return }
+    let chats: Vec<str> = []
+    for h in l.held { if h.who is .Chat { id } { chats.push(id.clone()) } }
+    for r in l.requests { if r.who is .Chat { id } { chats.push(id.clone()) } }
+    for r in l.refused { if r.0 is .Chat { id } { chats.push(id.clone()) } }
+    let live = answering(s)
+    for id in chats { if !live.contains(id) { browser_step(mut s, .Ended(.Chat { id: id.clone() }), mut cmds) } }
+}
+
+/// The chats with an answer under way.
+fn answering(s: State) -> Vec<str> {
+    let e = s.ai.engine
+    let out: Vec<str> = []
+    if e.live.run is .Answering | .Approving { .. } | .Asked { .. } { out.push(e.live.chat.id.clone()) }
+    for l in e.background { if l.run is .Answering | .Approving { .. } | .Asked { .. } { out.push(l.chat.id.clone()) } }
+    out
+}
+
+/// Plugin `plugin` stopped, or all did.
+fn pages_left(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
+    let who: Vec<bloodtype.browser.Asker> = []
+    for h in s.browser.leases.held { who.push(h.who.clone()) }
+    for r in s.browser.leases.requests { who.push(r.who.clone()) }
+    for w in move who {
+        let its = match w { .Plugin { id } => plugin is .None || plugin == .Some(id.clone()), _ => false }
+        if its { browser_step(mut s, .Ended(move w), mut cmds) }
+    }
+}
+
+fn browser_answer(mut s: State, command: bloodtype.control.BrowserCommand, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    match command {
+        .Next { browser, name, got } => browser_next(mut s, browser, name, got)
+        .Say { browser, said } => { browser_said(mut s, browser, said, mut cmds); .Done("heard") }
+        .Status => browser_job(mut s, .Look, "")
+        .Connect { browser } => browser_job(mut s, .Add, browser)
+        .Disconnect { browser } => browser_job(mut s, .Remove, browser)
+        .Off => {
+            if !s.browser.leases.on { return .Unchanged("web pages are already off") }
+            switch_pages(mut s, false, mut cmds)
+            .Done("web pages are off")
+        }
+        .Stop => {
+            if s.browser.leases.held.is_empty() && s.browser.leases.requests.is_empty() { return .Unchanged("no tab is in use") }
+            browser_step(mut s, .StopAll, mut cmds)
+            .Done("stopped using every tab")
+        }
+        .On => {
+            if s.browser.leases.on { return .Unchanged("web pages are already on: each use asks") }
+            if s.host.gate.alerts.any({ a => a.then is .Browser(0) }) { return .Unchanged("the question is showing") }
+            ring_in(mut s, ARM_BROWSER_MS, .Armed)
+            ask_user(mut s, Alert {
+                plugin: ""
+                icon: bloodtype.catalog.Icon.symbol("globe")
+                title: "Use web pages in your browser?"
+                message: .Some("Quick AI and plugins may then ask to read a page or use a tab. You are asked each time, with the site's name. Passwords, codes and payment fields stay private.")
+                yes: .Some(AlertButton { title: "Turn On", tone: .Primary })
+                no: AlertButton { title: "Cancel", tone: .Plain }
+                then: .Browser(0)
+                armed: false
+            }, mut cmds)
+            .Done("asked in Blood Type's window")
+        }
+    }
+}
+
+priv fn browser_job(mut s: State, does: BrowserFile, browser: str) -> bloodtype.control.Reply {
+    let ticket = promise(mut s)
+    // A drawn scene presses keys too, and must leave the user's browsers alone.
+    let drawn = s.store.mode is .ReadOnly
+    s.jobs.push(.Host(.Browser { files: BrowserFiles { does: if drawn { .Look } else { does }, writes: !drawn, data: s.store.dir.clone(), resources: s.resources.clone(), root: s.browser.root.clone(), promise: ticket }, browser: browser.clone() }))
+    .Done("asked")
+}
+
+/// The files are written, or looked at.
+fn browsers_found(mut s: State, ticket: u64, move found: Vec<bloodtype.control.BrowserInfo>, trouble: Option<str>) {
+    if trouble is .Some(why) { keep_promise(mut s, ticket, .Error { code: .Failed, message: why.clone() }); return }
+    let in_use = ["${if h.spot.tab == 0 { "the list of tabs" } else { h.spot.site.clone() }} (${match h.who { .Plugin { id } => s.plugins.name(id), _ => "Quick AI" }})" for h in s.browser.leases.held]
+    keep_promise(mut s, ticket, .Browsers { report: bloodtype.control.BrowsersReport { on: s.browser.leases.on, browsers: found, live: [c.name.clone() for c in s.browser.conns], in_use, extension: extension_folder(s.store.dir) } })
+}
+
+/// A browser's host waits for its next lines.
+priv fn browser_next(mut s: State, id: str, name: str, got: u64) -> bloodtype.control.Reply {
+    let known = s.browser.conns.find_index { c => c.id == id }
+    if known is .None {
+        if s.browser.conns.len() >= MOST_BROWSERS { return .Error { code: .Busy, message: "three browsers are connected already" } }
+        if (std.num.parse_u64(id) ?? 0) == 0 { return .Error { code: .Invalid, message: "not a browser's host" } }
+        s.browser.conns.push(Conn { id: id.clone(), name: bloodtype.browser.plain(name, 40), front_ms: s.now_ms, last: 1, queue: [(1, state_line(s.browser.leases.on))] })
+    }
+    let i = known ?? s.browser.conns.len() - 1
+    if known is .Some(_) { s.browser.conns[i].queue.retain { q => q.0 > got } }
+    if std.mem.replace(mut s.browser.conns[i].waiting, .None) is .Some(old) { keep_promise(mut s, old, .Unchanged("asked again")) }
+    if !s.browser.conns[i].queue.is_empty() { return lines_reply(s.browser.conns[i]) }
+    let ticket = promise(mut s)
+    s.browser.conns[i].waiting = .Some(ticket)
+    .Done("waiting")
+}
+
+priv fn drop_conn(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.browser.conns.find_index({ c => c.id == id }) else { return }
+    if s.browser.conns[i].waiting is .Some(ticket) { keep_promise(mut s, ticket, .Unchanged("bye")) }
+    let _ = s.browser.conns.try_remove(i)
+    browser_step(mut s, .Gone(id.clone()), mut cmds)
+}
+
+/// The extension spoke. It can end a permission here, and never give one.
+priv fn browser_said(mut s: State, browser: str, line: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let .Some(said) = bloodtype.browser.read_said(line) else { return }
+    let .Some(at) = s.browser.conns.find_index({ c => c.id == browser }) else { return }
+    let spot = bloodtype.browser.Spot { browser: browser.clone(), tab: said.tab, site: said.site.clone() }
+    match said.kind {
+        "bye" => drop_conn(mut s, browser, mut cmds)
+        "front" => s.browser.conns[at].front_ms = s.now_ms
+        "moved" => browser_step(mut s, .Moved(spot), mut cmds)
+        "closed" => browser_step(mut s, .Closed { browser: browser.clone(), tab: said.tab }, mut cmds)
+        "stopped" => browser_step(mut s, .Stopped { browser: browser.clone(), tab: said.tab }, mut cmds)
+        "result" => {
+            // Only the browser that has the order answers it.
+            let .Some(r) = s.browser.leases.requests.find({ r => r.id == said.id && r.spot.browser == browser }) else { return }
+            let .Some(e) = errand_at(s, said.id) else { return }
+            if !said.ok {
+                if said.risk is .Some(what) { browser_step(mut s, .Risky { id: said.id, what: what.clone() }, mut cmds) } else { browser_step(mut s, .Failed { id: said.id, why: bloodtype.browser.plain(said.why, 400) }, mut cmds) }
+                return
+            }
+            if r.phase is .Finding {
+                s.browser.errands[e].title = said.title.clone()
+                s.browser.errands[e].url = said.url.clone()
+                // Judged here too: neither the page's script nor the model decides alone.
+                let clicks = member(s.browser.errands[e].order, "action") == .Some("click")
+                let risk: Option<str> = if said.risk is .Some(what) { .Some(what.clone()) } else if clicks { bloodtype.browser.risk_of(said.label, said.role) } else { .None }
+                browser_step(mut s, .Found { id: said.id, spot, risk }, mut cmds)
+            } else {
+                // The list of tabs belongs to no tab.
+                if r.spot.tab == 0 && r.bound is .None { spot = r.spot.clone() }
+                let id = said.id
+                if member(s.browser.errands[e].order, "do") == .Some("tabs") { said.value = named_tabs(said.value, browser, match s.browser.conns.find_index({ c => c.id == browser }) { .Some(i) => s.browser.conns[i].name.clone(), .None => "" }) }
+                s.browser.errands[e].said = .Some(said.clone())
+                browser_step(mut s, .Done { id, spot }, mut cmds)
+            }
+        }
+        _ => {}
+    }
+}

@@ -21,6 +21,8 @@ pub struct HotkeyRefusal { pub id: u32, pub why: str }
 @derive(Eq, Show)
 pub enum HotkeyEvent {
     Pressed(u32)
+    /// Modifiers alone were pressed, whether or not that is bound (`gestures.blood`).
+    Made(Gesture)
     /// The last `bind` has taken hold; these chords didn't.
     Bound(Vec<HotkeyRefusal>)
     /// The port is closed: stop waiting.
@@ -68,10 +70,13 @@ pub layer Hotkeys.Native: Hotkeys needs { Cf, Carbon, std.os.Libc, std.sys.Net, 
         let ready: Vec<(u32, Keys)> = []
         let wayland: Vec<WaylandKey> = []
         for k in keys {
+            let title = if k.title.is_empty() { k.chord.clone() } else { k.title.clone() }
+            // `Gestures` hears these where it can. Plasma's worker takes those of several modifiers, and
+            // says why it can't take the rest.
+            if Gesture.parse(k.chord) is .Some(g) { wayland.push(WaylandKey { id: k.id, chord: k.chord.clone(), title, qt: g.qt(), qt_alt: 0, trigger: "" }); continue }
             try {
                 let parsed = Keys.parse(k.chord, std.os.macos())?
                 ready.push((k.id, parsed))
-                let title = if k.title.is_empty() { k.chord.clone() } else { k.title.clone() }
                 wayland.push(WaylandKey { id: k.id, chord: k.chord.clone(), title, qt: qt_shortcut(parsed) ?? 0, qt_alt: qt_shifted(parsed) ?? 0, trigger: portal_trigger(parsed) })
             } catch { Refused { why } => refused.push(HotkeyRefusal { id: k.id, why }) }
         }
@@ -126,5 +131,6 @@ priv fn pack_keys(keys: [(u32, Keys)]) -> Vec<u8> {
 
 /// Why `chord` can't be a global shortcut here, or `.None` when it can be asked for.
 pub fn chord_problem(chord: str) -> Option<str> {
+    if Gesture.parse(chord) is .Some(_) { return .None }
     try { let _ = Keys.parse(chord, std.os.macos())?; .None } catch { Refused { why } => .Some(why) }
 }

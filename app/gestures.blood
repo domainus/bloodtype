@@ -1,0 +1,145 @@
+/// Hotkeys of modifiers alone (`bloodtype.os`'s `gestures.blood`): when to listen for them, what a press
+/// runs or records, and why one can't be used.
+namespace bloodtype
+
+/// The listener runs only while one of them is bound, or being recorded.
+pub enum GestureListener {
+    Off
+    /// A worker is starting it.
+    Starting
+    On { port: bloodtype.os.GesturePort }
+    /// Tried again when hotkeys change, and when one is recorded.
+    Failed { why: str }
+}
+
+/// How long the recorder waits after a tap for a second: until that one is over.
+priv const RECORD_MS: u64 = bloodtype.os.TAP_MS * 2 + 50
+
+/// Whether the listener is what hears `g` here.
+priv fn heard_here(h: HotkeyState, g: bloodtype.os.Gesture) -> bool {
+    match h.session { .Some(session) => bloodtype.os.gesture_home(session, g) is .Listener, .None => true }
+}
+
+priv fn wants_listener(s: State) -> bool {
+    // Whatever is recorded, a double tap is what the least can hear.
+    if s.settings.recorder.listens().is_some() && heard_here(s.native.hotkeys, .Double { of: .Alt }) { return true }
+    let keys = s.native.hotkeys.changes
+    keys.actions().any { a => if keys.chord(a) is .Some(chord) { if bloodtype.os.Gesture.parse(chord) is .Some(g) { heard_here(s.native.hotkeys, g) } else { false } } else { false } }
+}
+
+fn tend_gestures(mut s: State, ears: std.sync.Sink<Ear>) needs { bloodtype.os.Gestures } {
+    let wanted = wants_listener(s)
+    match s.native.hotkeys.listener {
+        .Off => {
+            if !wanted { return }
+            let .Some(session) = s.native.hotkeys.session else { return }
+            let order: Ear = .Gestures { session: session.clone() }
+            s.native.hotkeys.listener = .Starting
+            let _ = ears.send(move order)
+        }
+        // Whoever starts it says when it is on; this runs again then.
+        .Starting => {}
+        .On(_) => if !wanted { end_gestures(mut s) }
+        .Failed(_) => if !wanted { s.native.hotkeys.listener = .Off }
+    }
+}
+
+fn end_gestures(mut s: State) needs { bloodtype.os.Gestures } {
+    if std.mem.replace(mut s.native.hotkeys.listener, .Off) is .On(port) { bloodtype.os.Gestures.stop(port) }
+}
+
+fn gestures_on(mut s: State, on: Result<bloodtype.os.GesturePort, str>) {
+    s.native.hotkeys.listener = match on { .Ok(port) => .On { port }, .Err(why) => .Failed { why: why.clone() } }
+    s.host.watch.stale = true
+}
+
+/// The hotkeys changed, or one is about to be recorded: the permission may have come since.
+fn retry_gestures(mut s: State) {
+    if s.native.hotkeys.listener is .Failed(_) { s.native.hotkeys.listener = .Off }
+    s.host.watch.stale = true
+}
+
+/// Starts the listener and hands on what it hears until it is stopped.
+fn hear_gestures(session: bloodtype.platform.Session, done: std.sync.Sink<Landed>) needs { bloodtype.os.Gestures, bloodtype.control.Poke } {
+    let on: Result<bloodtype.os.GesturePort, str> = try { .Ok(bloodtype.os.Gestures.start(session)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
+    let _ = done.send(.Host(.Heard(.Gestures { on: on.clone() })))
+    bloodtype.control.Poke.poke()
+    let .Ok(port) = on else { return }
+    let watch = bloodtype.os.GestureWatch.new()
+    while bloodtype.os.Gestures.next(session, port, mut watch) is .Some(g) { let _ = done.send(.Native(.Hotkey(.Made(g)))); bloodtype.control.Poke.poke() }
+}
+
+/// Modifiers alone were pressed: recorded, or run if they are bound.
+fn gesture_made(mut s: State, g: bloodtype.os.Gesture, mut cmds: ui.Cmds<Msg>) {
+    let chord = g.text()
+    if s.settings.recorder.listens() is .Some(wanted) {
+        if g is .Tap { .. } {
+            s.native.hotkeys.taps += 1
+            let serial = s.native.hotkeys.taps
+            record_hotkey(mut s, .Tapped { chord, serial })
+            ring_in(mut s, RECORD_MS, .TapOver(serial))
+            return
+        }
+        let owner = s.native.hotkeys.changes.owner(chord, wanted)
+        record_hotkey(mut s, .Pressed { chord, owner })
+        return
+    }
+    let keys = s.native.hotkeys.changes
+    for a in keys.actions() { if keys.chord(a) is .Some(c) && normal(c) == chord && gesture_problem(s, g) is .None { press_hotkey(mut s, a, mut cmds); return } }
+}
+
+/// No second tap came in time: the one is what was meant.
+fn tap_over(mut s: State, serial: u64) {
+    let .Tapped { action, chord, .. } = s.settings.recorder.clone() else { return }
+    let owner = s.native.hotkeys.changes.owner(chord, action)
+    record_hotkey(mut s, .Settled { serial, owner })
+}
+
+/// Why `g` can't be a hotkey here, whatever else is bound.
+fn gesture_problem(s: State, g: bloodtype.os.Gesture) -> Option<str> {
+    if s.native.hotkeys.session is .Some(session) { if bloodtype.os.gesture_home(session, g) is .Nowhere(why) { return .Some(why) } }
+    if s.settings.hyper.choice.config() is .Some(hyper) && std.os.macos() && g.needs_key(hyper.key) { return .Some("That key is your Hyper Key") }
+    .None
+}
+
+/// Every hotkey that doesn't work, as its action and why: what the system refused, then what this file knows.
+fn refused_hotkeys(s: State) -> Vec<(str, str)> {
+    let h = s.native.hotkeys
+    let out = [(r.0.clone(), r.1.clone()) for r in h.refused]
+    for a in h.changes.actions() {
+        let .Some(chord) = h.changes.chord(a) else { continue }
+        let .Some(g) = bloodtype.os.Gesture.parse(chord) else { continue }
+        if out.any({ r => r.0 == a }) { continue }
+        if gesture_problem(s, g) is .Some(why) { out.push((a.clone(), "${chord}: ${why}")) }
+        else if h.listener is .Failed(why) && heard_here(h, g) { out.push((a.clone(), "${chord}: ${why}")) }
+    }
+    out
+}
+
+/// Whether two hotkeys can't both work, though they differ.
+fn clashes(a: str, b: str) -> bool {
+    let .Some(one) = bloodtype.os.Gesture.parse(a) else { return false }
+    if bloodtype.os.Gesture.parse(b) is .Some(other) { one.clashes(other) } else { false }
+}
+
+/// A hotkey in a sentence: `⌥ Space`, `Alt+Space`.
+fn hotkey_words(s: State, chord: str) -> str { std.text.join(caps_of(s, .Some(chord.clone())), if std.os.macos() { " " } else { "+" }) }
+
+/// Why the recorder asks before it takes `chord` from `owner`.
+fn taken_words(s: State, chord: str, owner: str) -> str {
+    let title = hotkey_info(s, owner).title
+    let theirs = s.native.hotkeys.changes.chord(owner) ?? ""
+    if clashes(theirs, chord) { "${hotkey_words(s, chord)} can't work beside ${hotkey_words(s, theirs)}, used by ${title}" } else { "${hotkey_words(s, chord)} is already used by ${title}" }
+}
+
+/// What the recorder takes on this system.
+fn recorder_words(s: State) -> str {
+    let alone: Option<str> = if s.native.hotkeys.session is .Some(session) { match bloodtype.os.gesture_home(session, .Double { of: .Alt }) {
+        .Listener => .None
+        // `ui` hears no modifier by itself on Wayland, so what Plasma takes can only be typed.
+        _ => if bloodtype.os.gesture_home(session, .Together { set: 3 }) is .Desktop { .Some("Several modifiers alone, such as Alt+Super, can be set with “bloodtype hotkeys bind”; Plasma has no double taps or single sides for apps.") } else { .Some("This desktop has no hotkeys of modifiers alone.") }
+    } } else { .None }
+    let keys = if std.os.macos() { "⌘ ⌥ ⌃ ⇧" } else { "Ctrl, Alt, Shift or Super" }
+    if alone is .Some(why) { return "Use at least one modifier (${keys}), or a function key. ${why} Esc cancels." }
+    "Use a modifier (${keys}) with a key, a function key, or modifiers alone: a double tap, one side, both sides, or several. Esc cancels."
+}

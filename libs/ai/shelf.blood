@@ -1,0 +1,52 @@
+/// Keeping the list of chats in order: names, pins and finding one. The list (`chats.json`) is what
+/// counts for a chat's title, pin and project, so none of these has to read the chat's own file.
+namespace bloodtype.ai
+
+/// Changes the chat `id` where it is loaded: the one showing, or one behind it.
+priv fn each_named(mut ai: Ai, id: str, change: |mut Chat| -> ()) {
+    if ai.live.chat.id == id { change(mut ai.live.chat) }
+    for i in 0..ai.background.len() { if ai.background[i].chat.id == id { change(mut ai.background[i].chat) } }
+}
+
+priv fn rename(mut ai: Ai, id: str, title: str, mut out: Out) {
+    let name = first_chars(std.text.join(words(title), " "), 120)
+    if name.is_empty() { return }
+    each_named(mut ai, id) { mut c => c.title = name.clone() }
+    for i in 0..ai.chats.len() { if ai.chats[i].id == id { ai.chats[i].title = name.clone() } }
+    save_list(ai, mut out)
+}
+
+priv fn pin(mut ai: Ai, id: str, on: bool, mut out: Out) {
+    for i in 0..ai.chats.len() { if ai.chats[i].id == id { ai.chats[i].pinned = on } }
+    save_list(ai, mut out)
+}
+
+priv fn save_list(ai: Ai, mut out: Out) {
+    store(ai.store.save("chats", ai.chats), mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+/// The chats whose title has every word of `query`, pinned ones first; in `project` only, when given.
+pub fn Ai.listed(ai: Ai, query: str, project: Option<str>) -> Vec<Entry> {
+    let want = words(query.lower())
+    let out: Vec<Entry> = []
+    for pinned in [true, false] {
+        for e in ai.chats {
+            if e.pinned != pinned || (project.is_some() && e.project != project) { continue }
+            let title = e.title.lower()
+            if want.all({ w => title.contains(w) }) { out.push(e.clone()) }
+        }
+    }
+    out
+}
+
+/// The other chats that may show the same files as `id`: its family.
+priv fn kin(chats: Vec<Entry>, id: str) -> Vec<str> {
+    let root = id.clone()
+    for e in chats { if e.id == id { root = e.root() } }
+    let out: Vec<str> = []
+    for e in chats { if e.id != id && e.root() == root { out.push(e.id.clone()) } }
+    out
+}
+
+fn Entry.root(e: Entry) -> str { if e.parted is .Some(p) { p.root.clone() } else { e.id.clone() } }

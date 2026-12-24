@@ -24,6 +24,9 @@ pub shareable extern service TapSys {
     @c_symbol("bloodtype_os_tap_thread") fn thread_work() -> std.ffi.CFn<fn(Option<Ref>) -> Option<Ref>>
     @c_symbol("bloodtype_os_tap_stop") fn stop_work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>
     @c_symbol("bloodtype_os_monitor") fn monitor_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
+    /// Whether a password is being typed somewhere.
+    fn secret() -> u8 = "IsSecureEventInputEnabled"
+    @c_symbol("bloodtype_os_gestures") fn gestures_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
     @c_symbol("bloodtype_os_hyper") fn hyper_work() -> std.ffi.CFn<fn(Option<Ref>, u32, Option<Ref>, Option<Ref>) -> Option<Ref>>
 }
 
@@ -33,9 +36,13 @@ const TAP_FD: u64 = 0
 const TAP_PORT: u64 = 8
 priv const TAP_LOOP: u64 = 16
 priv const TAP_THREAD: u64 = 24
-priv const TAP_IS_HYPER: u64 = 32
+priv const TAP_KIND: u64 = 32
 const AT_OWN: u64 = 40
 priv const TAP_BYTES: u64 = 256
+
+/// What a tap is for.
+@derive(Copy, Eq)
+enum TapKind { Monitor, Hyper, Gestures }
 
 /// `CGEventType`.
 const KEY_DOWN: u32 = 10
@@ -52,11 +59,11 @@ const FIELD_USER: u32 = 42
 priv const TAP_READY: u32 = 100
 
 /// Starts the tap's thread and waits until it listens. `own` fills in the kind's own memory first.
-fn tap_start(pipe: Pipe, hyper: bool, own: [(u64, u64)]) -> Option<Ref> needs { Cf, TapSys, std.sys.Net } {
+fn tap_start(pipe: Pipe, kind: TapKind, own: [(u64, u64)]) -> Option<Ref> needs { Cf, TapSys, std.sys.Net } {
     if !(std.os.target() is .MacOs) { return .None }
     let context = Cf.calloc(TAP_BYTES, 1)
     poke(context, TAP_FD, pipe.write.to_u64())
-    poke(context, TAP_IS_HYPER, if hyper { 1 } else { 0 })
+    poke(context, TAP_KIND, match kind { .Monitor => 0, .Hyper => 1, .Gestures => 2 })
     for o in own { poke(context, o.0, o.1) }
     let made: Option<Ref> = .None
     let failed = TapSys.thread(mut made, .None, TapSys.thread_work(), context) != 0
@@ -99,10 +106,11 @@ priv fn serve_tap(context: Ref) needs { Cf, TapSys, MainSys, std.os.Libc } {
     let keys = 1u64 << KEY_DOWN.to_u64()
     // Where the hardware's events come in, ahead of other taps. Only the Hyper key changes them (0);
     // the monitor listens (1), to presses and to both mouse buttons going down.
-    let made = if peek(context, TAP_IS_HYPER) == 1 {
-        TapSys.create(0, 0, 0, keys | 1 << KEY_UP.to_u64() | 1 << FLAGS_CHANGED.to_u64(), TapSys.hyper_work(), context)
-    } else {
-        TapSys.create(0, 0, 1, keys | 1 << 1 | 1 << 3, TapSys.monitor_work(), context)
+    let made = match peek(context, TAP_KIND) {
+        1 => TapSys.create(0, 0, 0, keys | 1 << KEY_UP.to_u64() | 1 << FLAGS_CHANGED.to_u64(), TapSys.hyper_work(), context)
+        // After the Hyper key's, whose modifiers count too: modifiers, keys, and any mouse button.
+        2 => TapSys.create(1, 1, 1, keys | 1 << FLAGS_CHANGED.to_u64() | 1 << 1 | 1 << 3 | 1 << 25, TapSys.gestures_work(), context)
+        _ => TapSys.create(0, 0, 1, keys | 1 << 1 | 1 << 3, TapSys.monitor_work(), context)
     }
     let .Some(tap) = made else { pipe_send(pipe, TAP_READY, [0]); return }
     defer Cf.release(tap)
@@ -130,7 +138,7 @@ fn tap_was_off(context: Ref, kind: u32) -> bool needs { Cf, TapSys } {
 
 fn mac_monitor_start() -> KeyPort needs { Cf, TapSys, std.os.Libc, std.sys.Net } fails { Refused } {
     let pipe = pipe_open()?
-    let .Some(context) = tap_start(pipe, false, []) else {
+    let .Some(context) = tap_start(pipe, .Monitor, []) else {
         pipe_finish(pipe)
         close_raw(pipe.read)
         fail Refused { why: "Text expansion needs Blood Type turned on under System Settings → Privacy & Security → Accessibility" }

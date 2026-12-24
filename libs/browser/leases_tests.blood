@@ -1,0 +1,236 @@
+/// Proves the rules of `leases.blood` over every short history of two askers, one tab and two sites.
+namespace bloodtype.browser
+
+priv fn chat() -> Asker { .Chat { id: "c1" } }
+priv fn plugin() -> Asker { .Plugin { id: "p" } }
+priv fn on(site: str) -> Spot { Spot { browser: "b", tab: 1, site: site.clone() } }
+
+/// What really happened, kept apart from what the machine remembers.
+priv struct Room {
+    l: Leases = Leases {}
+    site: str = "a"
+    now: u64 = 0
+    asked: u64 = 0
+    odd: u64 = 0
+    /// Every place a person said yes to, for whom, and when it was last used.
+    yes: Vec<(Asker, Spot, Right, u64)> = []
+    /// Requests that carry something irreversible, and those a person agreed to just now.
+    grave: Vec<u64> = []
+    agreed: Vec<u64> = []
+    /// Requests let go to site `b`.
+    going: Vec<u64> = []
+    wrong: str = ""
+    /// How it came to this, for a failure's message.
+    path: str = ""
+}
+
+@derive(Copy, Eq, Show)
+priv enum Turn {
+    On
+    Off
+    Want { plugin: bool, does: u64 }
+    Person { hand: bool }
+    Found { risk: bool }
+    Answer { yes: bool, hand: bool }
+    /// The extension finds the act irreversible after all.
+    Risky
+    Done
+    Leave
+    Stop
+    End
+    Wait
+    Tire
+}
+
+priv fn Room.key(r: Room) -> str {
+    let k = "${r.l.on}${r.site}${r.now}.${r.asked}.${r.odd}.${r.wrong}|"
+    for h in r.l.held { k.push("${h}") }
+    for q in r.l.requests { k.push("${q}") }
+    for f in r.l.refused { k.push("${f.0}${f.1}") }
+    for y in r.yes { k.push("${y.0}${y.1}${y.2}${y.3}") }
+    k.push("${r.grave}${r.agreed}${r.going}")
+    k
+}
+
+impl std.Eq for Room { fn eq(a: Self, b: Self) -> bool { a.key() == b.key() } }
+impl std.Hash for Room { fn hash(x: Self) -> u64 { x.key().hash() } }
+
+priv fn Room.hear(mut r: Room, event: Event) {
+    for e in r.l.step(event, r.now) {
+        let .Order { id, spot, sure } = e else { continue }
+        let .Some(q) = r.l.requests.find({ q => q.id == id }) else { r.wrong = "an order for nothing"; continue }
+        if q.who is .Person { if !(q.want is .Read) { r.wrong = "the person's own shortcut did more than read" }; continue }
+        // A yes from this very event is noted before it is heard (`Answer`).
+        let right: Right = match q.want { .Tabs | .Focus | .Read => .Look, _ => .Use }
+        // A yes to the very act is one for its place too, however long the question stood.
+        let let_in = r.going.contains(id) || r.agreed.contains(id) || r.yes.any({ y => y.0 == q.who && y.1 == spot && y.2.covers(right) && r.now < y.3 + IDLE_MS })
+        if !let_in { r.wrong = "an order without a person's yes" }
+        if r.grave.contains(id) && !(sure is .Some(_) && r.agreed.contains(id)) { r.wrong = "something irreversible wasn't asked about" }
+        r.agreed.retain { a => a != id }
+        for y in mut r.yes { if y.0 == q.who && y.1.same_tab(spot) { y.3 = r.now } }
+    }
+}
+
+priv struct Rules {}
+
+impl verify.Model<Room, Turn> for Rules {
+    fn init(_m: Self, mut out: Vec<Room>) { out.push(Room {}) }
+
+    fn actions(_m: Self, r: Room, mut out: Vec<Turn>) {
+        if r.odd < 2 { out.push(if r.l.on { .Off } else { .On }) }
+        if r.asked < 3 {
+            for does in 0..3 { out.push(.Want { plugin: false, does }) }
+            out.push(.Want { plugin: true, does: 1 })
+            if r.asked == 0 { out.push(.Person { hand: true }); out.push(.Person { hand: false }) }
+        }
+        if r.l.requests.any({ q => q.phase is .Finding }) { out.push(.Found { risk: false }); out.push(.Found { risk: true }) }
+        if r.l.requests.any({ q => q.phase is .Asking(_) }) {
+            out.push(.Answer { yes: true, hand: true })
+            out.push(.Answer { yes: true, hand: false })
+            out.push(.Answer { yes: false, hand: true })
+            if r.odd < 2 { out.push(.Tire) }
+        }
+        if r.l.requests.any({ q => q.phase is .Working }) { out.push(.Done); if r.odd < 2 { out.push(.Risky) } }
+        if r.odd < 2 { out.push(.Leave); out.push(.Stop); out.push(.End); out.push(.Wait) }
+    }
+
+    fn step(_m: Self, r: Room, a: Turn) -> Option<Room> {
+        let n = r.clone()
+        n.path.push(" ${a}")
+        match a {
+            .On => { n.odd += 1; n.hear(.Switch { on: true }) }
+            .Off => { n.odd += 1; n.yes = []; n.going = []; n.hear(.Switch { on: false }) }
+            .Want { plugin: by_plugin, does } => {
+                n.asked += 1
+                let want: Want = match does { 0 => .Read, 1 => .Use, _ => .Go { site: "b" } }
+                n.hear(.Want { id: n.asked, who: if by_plugin { plugin() } else { chat() }, want, spot: Spot { browser: "b" }, by_hand: false })
+            }
+            .Person(hand) => { n.asked += 1; n.hear(.Want { id: n.asked, who: .Person, want: .Read, spot: Spot { browser: "b" }, by_hand: hand }); if !hand && !n.l.requests.is_empty() { n.wrong = "a program read a page as the person" } }
+            .Found(risk) => {
+                let .Some(i) = r.l.requests.find_index({ q => q.phase is .Finding }) else { return .None }
+                let id = r.l.requests[i].id
+                if risk { n.grave.push(id) }
+                n.hear(.Found { id, spot: on(n.site), risk: if risk { .Some("Send") } else { .None } })
+            }
+            .Answer { yes, hand } => {
+                let .Some(i) = r.l.requests.find_index({ q => q.phase is .Asking(_) }) else { return .None }
+                let q = r.l.requests[i].clone()
+                let .Asking(about) = q.phase else { return .None }
+                if yes && hand {
+                    match about {
+                        .Lease { spot, right } => n.yes.push((q.who.clone(), spot.clone(), right, n.now))
+                        .Site { .. } => n.going.push(q.id)
+                        .Risk { .. } => n.agreed.push(q.id)
+                    }
+                }
+                n.hear(.Answer { question: q.question, yes, by_hand: hand })
+                if yes && !hand && n.l.requests != r.l.requests { n.wrong = "a program's yes counted" }
+            }
+            .Risky => {
+                let .Some(i) = r.l.requests.find_index({ q => q.phase is .Working }) else { return .None }
+                n.odd += 1
+                n.grave.push(r.l.requests[i].id)
+                n.hear(.Risky { id: r.l.requests[i].id, what: "Send" })
+            }
+            .Done => {
+                let .Some(i) = r.l.requests.find_index({ q => q.phase is .Working }) else { return .None }
+                let q = r.l.requests[i].clone()
+                if n.going.contains(q.id) {
+                    n.site = "b"
+                    n.yes.retain { y => y.1.site == "b" }
+                    n.yes.push((q.who.clone(), on("b"), .Use, n.now))
+                    n.hear(.Moved { spot: on("b") })
+                }
+                n.hear(.Done { id: q.id, spot: on(n.site) })
+            }
+            .Leave => { n.odd += 1; n.site = if n.site == "a" { "b" } else { "a" }; n.yes = []; n.hear(.Moved { spot: on(n.site) }) }
+            .Stop => { n.odd += 1; n.yes = []; n.going = []; n.hear(.Stopped { browser: "b", tab: 1 }) }
+            .End => { n.odd += 1; n.yes.retain { y => y.0 != chat() }; n.hear(.Ended { who: chat() }) }
+            .Wait => {
+                n.odd += 1
+                n.now += IDLE_MS
+                // A tab being worked in isn't idle.
+                for y in mut n.yes { if r.l.requests.any({ q => q.phase is .Working && q.who == y.0 }) { y.3 = n.now } }
+                n.hear(.Tick)
+            }
+            .Tire => {
+                let .Some(i) = r.l.requests.find_index({ q => q.phase is .Asking(_) }) else { return .None }
+                n.odd += 1
+                n.hear(.Tired { id: r.l.requests[i].id })
+            }
+        }
+        .Some(n)
+    }
+
+    fn check(_m: Self, r: Room, mut broken: Vec<verify.FailureId>) {
+        if !r.wrong.is_empty() { broken.push(verify.FailureId.invariant("leases", .Custom("${r.wrong}:${r.path}"))) }
+        if !r.l.on && (!r.l.held.is_empty() || !r.l.requests.is_empty()) { broken.push(verify.FailureId.invariant("leases", .Custom("nothing is held while it is off"))) }
+        for h in r.l.held {
+            if h.spot.site != r.site { broken.push(verify.FailureId.invariant("leases", .Custom("a lease ends with its site"))) }
+            for o in r.l.held { if o.who != h.who && o.right is .Use && h.right is .Use { broken.push(verify.FailureId.invariant("leases", .Custom("one task controls a tab"))) } }
+        }
+    }
+}
+
+test "no page is read or touched without a person's yes for it" {
+    let _ = verify.spec<Rules, Room, Turn>(Rules {}).explore(name: "leases")
+}
+
+priv fn started(move want: Want, move spot: Spot, move risk: Option<str>) -> Leases {
+    let l = Leases { on: true }
+    assert(l.step(.Want { id: 1, who: chat(), want, spot: Spot { browser: "b" }, by_hand: false }, 0) == [Effect.Find { id: 1 }])
+    let asked = l.step(.Found { id: 1, spot, risk }, 0)
+    assert(asked.len() == 1 && asked[0] is .Ask { .. })
+    l
+}
+
+test "off, nothing is asked of the browser" {
+    let l = Leases {}
+    assert(l.step(.Want { id: 1, who: chat(), want: .Read, spot: Spot { browser: "b" }, by_hand: false }, 0) == [Effect.Settle { id: 1, end: .Refused { why: OFF } }])
+}
+
+test "a yes is for the tab, the site and what was asked" {
+    let l = started(.Read, on("a"), .None)
+    assert(l.step(.Answer { question: 1, yes: true, by_hand: true }, 0) == [Effect.Order { id: 1, spot: on("a"), sure: .None }])
+    assert(l.step(.Done { id: 1, spot: on("a") }, 0) == [Effect.Settle { id: 1, end: .Done }])
+    assert(l.allows(chat(), on("a"), .Look) && !l.allows(chat(), on("a"), .Use) && !l.allows(plugin(), on("a"), .Look))
+    // Five idle minutes end it, and the bar goes.
+    assert(l.step(.Tick, IDLE_MS) == [Effect.Release { spot: on("a") }])
+}
+
+test "a send is asked about after the tab, and again the next time" {
+    let l = started(.Use, on("a"), .Some("Send"))
+    let next = l.step(.Answer { question: 1, yes: true, by_hand: true }, 0)
+    assert(next == [Effect.Ask { question: 1, who: chat(), about: .Risk { spot: on("a"), what: "Send" } }])
+    assert(l.step(.Answer { question: 1, yes: true, by_hand: true }, 0) == [Effect.Order { id: 1, spot: on("a"), sure: .Some("Send") }])
+    let _ = l.step(.Done { id: 1, spot: on("a") }, 0)
+    let _ = l.step(.Want { id: 2, who: chat(), want: .Use, spot: Spot { browser: "b" }, by_hand: false }, 0)
+    assert(l.step(.Found { id: 2, spot: on("a"), risk: .Some("Send") }, 0)[0] is .Ask { .. })
+}
+
+test "a call that gave up leaves its question for the next one" {
+    let l = started(.Read, on("a"), .None)
+    assert(l.step(.Tired { id: 1 }, 0) == [Effect.Settle { id: 1, end: .Refused { why: NOT_YET } }])
+    let _ = l.step(.Want { id: 2, who: chat(), want: .Read, spot: Spot { browser: "b" }, by_hand: false }, 0)
+    assert(l.step(.Found { id: 2, spot: on("a"), risk: .None }, 0).is_empty())
+    assert(l.step(.Answer { question: 1, yes: true, by_hand: true }, 0) == [Effect.Order { id: 2, spot: on("a"), sure: .None }])
+}
+
+test "Stop and no stand until the answer ends" {
+    let l = started(.Use, on("a"), .None)
+    let _ = l.step(.Answer { question: 1, yes: true, by_hand: true }, 0)
+    let ended = l.step(.Stopped { browser: "b", tab: 1 }, 0)
+    assert(ended.len() == 2 && ended[1] == Effect.Release { spot: on("a") })
+    assert(l.step(.Want { id: 2, who: chat(), want: .Read, spot: Spot { browser: "b" }, by_hand: false }, 0)[0] is .Settle { .. })
+    let _ = l.step(.Ended { who: chat() }, 0)
+    assert(l.step(.Want { id: 3, who: chat(), want: .Read, spot: Spot { browser: "b" }, by_hand: false }, 0) == [Effect.Find { id: 3 }])
+}
+
+test "a new tab that lands elsewhere isn't agreed to" {
+    let l = Leases { on: true }
+    let asked = l.step(.Want { id: 1, who: chat(), want: .Open { site: "a" }, spot: Spot { browser: "b" }, by_hand: false }, 0)
+    assert(asked == [Effect.Ask { question: 1, who: chat(), about: .Site { spot: Spot { browser: "b" }, site: "a" } }])
+    let _ = l.step(.Answer { question: 1, yes: true, by_hand: true }, 0)
+    let _ = l.step(.Done { id: 1, spot: Spot { browser: "b", tab: 7, site: "evil" } }, 0)
+    assert(l.held.is_empty())
+}

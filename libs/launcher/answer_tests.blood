@@ -1,0 +1,13 @@
+namespace bloodtype.launcher
+
+test "a colour answer copies as every format, a conversion swaps its units" {
+    let c = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let color = Swatch { rgba: 0xFF6347FF, formats: [("Hex", "#FF6347"), ("HSL", "hsl(9.13, 100%, 63.92%)")] }
+    let row = Row { target: .Answer { text: "#FF6347", copy: "#FF6347", note: .None, question: "tomato as hex", swapped: .None, color: .Some(color) }, title: "", detail: "", icon: .None, group: .Calculator, kind: "Calculator" }
+    let all = for_row(c, row, true, [], [])
+    assert([a.title.clone() for a in all] == ["Copy Answer", "Paste Answer", "Copy Color As…", "Copy Question and Answer", "Put Answer in Search Bar"])
+    assert([a.title.clone() for a in submenu(all[2].does)] == ["Hex: #FF6347", "HSL: hsl(9.13, 100%, 63.92%)"])
+    row.target = .Answer { text: "3.048 m", copy: "3.048 m", note: .None, question: "10 ft in m", swapped: .Some("10 m in ft"), color: .None }
+    let last = for_row(c, row, true, [], [])
+    assert(last[4].title == "Swap Units" && last[4].does is .Retype("10 m in ft"))
+}

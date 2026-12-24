@@ -136,7 +136,7 @@ test "deleting every chat stops them and saves none again" {
     let _ = step(mut ai, .New { now_ms: NOW })
     let gone = step(mut ai, .Delete { chat: .None, now_ms: NOW })
     assert(jobs(gone).any({ j => j is .Interrupt { session, .. } && session == "s1" }))
-    assert(gone.any { e => e == .Store { task: .Forget { chat: "c1000" } } })
+    assert(gone.any { e => e == .Store { task: .Forget { chat: "c1000", kin: [] } } })
     assert(!(gone.any { e => e is .Store { task: .Write { change } } && change.path().contains("c1000") }))
     assert(ai.background.is_empty() && ai.chats.is_empty())
     // What the worker still says of it changes nothing.

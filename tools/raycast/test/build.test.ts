@@ -98,13 +98,13 @@ test("a bad manifest stops the build and says why", async () => {
   await expect(build(temp())).rejects.toThrow("has no package.json");
 });
 
-test("a menu-bar command becomes a list, and tools and widgets are skipped", async () => {
+test("a menu-bar command becomes a list, and a tool that lacks something is left out", async () => {
   const bar = { name: "bar", title: "Bar", mode: "menu-bar" };
   const built = await build(extension({ commands: [...one.commands, bar], tools: [{ name: "t" }] }, { "src/main.tsx": VIEW, "src/bar.tsx": VIEW }));
   expect(built.extension.config.commands.map((c) => c.mode)).toEqual(["view", "menu-bar"]);
   const said = built.diagnostics.map((d) => d.message).join("\n");
   expect(said).toContain('Command "bar" is for the menu bar: it becomes a list that root search opens');
-  expect(said).toContain("Its tools are skipped");
+  expect(said).toContain('Tool "t" is left out');
 });
 
 test("a name Raycast has and Blood Type hasn't fails only where it is used", async () => {

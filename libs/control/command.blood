@@ -229,17 +229,26 @@ pub enum AppCommand {
     @std.Json(rename: "widgets.list") WidgetsList
     /// The widgets over root search, in order: at most three.
     @std.Json(rename: "widgets.set") WidgetsSet { ids: Vec<str> }
-    /// The notes, those with every word of `query`, the last changed first.
+    /// The notes, those with every word of `query`: the pinned ones, then the one opened or changed last.
     @std.Json(rename: "notes.list") NotesList { @std.Json(omit_empty: true) query: Option<str> = .None }
-    @std.Json(rename: "notes.show") NotesShow { name: str }
+    /// The text of note `name`; `form` is `markdown` (or left out), `html` or `plain`.
+    @std.Json(rename: "notes.show") NotesShow { name: str, @std.Json(omit_empty: true) form: Option<str> = .None }
     /// Save a note that says `text`, or open an empty one in the floating window.
     @std.Json(rename: "notes.new") NotesNew { @std.Json(omit_empty: true) text: Option<str> = .None }
     /// Show note `name`, or the last one, in the floating window.
     @std.Json(rename: "notes.open") NotesOpen { @std.Json(omit_empty: true) name: Option<str> = .None }
     /// Show the floating window, or close it.
     @std.Json(rename: "notes.toggle") NotesToggle
+    /// Open today's note, made the first time.
+    @std.Json(rename: "notes.daily") NotesDaily
+    /// Pin note `name` to the top of the list, or take it off.
+    @std.Json(rename: "notes.pin") NotesPin { name: str, on: bool }
     /// Move note `name` to the Trash.
     @std.Json(rename: "notes.delete") NotesDelete { name: str }
+    /// `hide`, `quit`, `force-quit` or `restart` the running app `action`.
+    @std.Json(rename: "apps.do") AppsDo { does: str, action: str }
+    /// Whether an app's hotkey hides the app when it is in front already.
+    @std.Json(rename: "apps.hotkeys") AppsHotkeys { hide: bool }
     /// Follow a `bloodtype://` link, as a click on one does: what it runs is asked about first.
     @std.Json(rename: "link") Link { url: str }
     @std.Json(rename: "quit") Quit
@@ -291,6 +300,45 @@ pub enum AiCommand {
     @std.Json(rename: "ai.attach") Attach { files: Vec<str> }
     /// The MCP servers set up in OpenCode, which `@name` and "Ask <name>" ask with.
     @std.Json(rename: "ai.servers") Servers
+    /// Show the chat window, on `chat` when it's given. `on_top` keeps it over other windows (macOS).
+    @std.Json(rename: "ai.window") Window { @std.Json(omit_empty: true) chat: Option<str> = .None, @std.Json(omit_empty: true) on_top: Option<Switch> = .None }
+    /// Ask question `turn` (from 1) as `text`, in a branch of the current chat.
+    @std.Json(rename: "ai.edit") Edit { turn: u64, text: str }
+    /// Go on from answer `turn` (from 1; the last without it) in a branch.
+    @std.Json(rename: "ai.branch") Branch { @std.Json(omit_empty: true) turn: Option<u64> = .None }
+    /// Take waiting question `n` (from 1) out.
+    @std.Json(rename: "ai.unqueue") Unqueue { n: u64 }
+    @std.Json(rename: "ai.rename") Rename { chat: str, title: str }
+    @std.Json(rename: "ai.pin") Pin { chat: str, on: bool }
+    /// A chat as Markdown (`Reply.Answer`).
+    @std.Json(rename: "ai.export") Export { @std.Json(omit_empty: true) chat: Option<str> = .None }
+    @std.Json(rename: "ai.projects") Projects
+    @std.Json(rename: "ai.project.new") ProjectNew { name: str }
+    /// Change `key` (`name`, `instructions` or `model`) of a project, by its id or name.
+    @std.Json(rename: "ai.project.set") ProjectSet { project: str, key: str, value: str }
+    /// Copy these files (absolute paths) into a project.
+    @std.Json(rename: "ai.project.add") ProjectAdd { project: str, files: Vec<str> }
+    @std.Json(rename: "ai.project.remove") ProjectRemove { project: str, file: str }
+    @std.Json(rename: "ai.project.delete") ProjectDelete { project: str }
+    /// Start a chat in a project.
+    @std.Json(rename: "ai.project.chat") ProjectChat { project: str }
+    /// Put a chat in a project, or in none.
+    @std.Json(rename: "ai.project.move") ProjectMove { chat: str, @std.Json(omit_empty: true) project: Option<str> = .None }
+    /// The user's own instructions for every chat: read, or set to `text` (empty clears them).
+    @std.Json(rename: "ai.instructions") Instructions { @std.Json(omit_empty: true) text: Option<str> = .None }
+    @std.Json(rename: "ai.memory") Memory
+    @std.Json(rename: "ai.memory.switch") MemorySwitch { on: bool }
+    @std.Json(rename: "ai.memory.add") MemoryAdd { fact: str }
+    /// Change fact `n` (from 1), delete it, or delete them all.
+    @std.Json(rename: "ai.memory.edit") MemoryEdit { n: u64, fact: str }
+    @std.Json(rename: "ai.memory.delete") MemoryDelete { @std.Json(omit_empty: true) n: Option<u64> = .None }
+    /// What the model does: ask the user to keep `fact`.
+    @std.Json(rename: "ai.memory.propose") MemoryPropose { fact: str }
+    /// The user's answer to proposal `n` (from 1).
+    @std.Json(rename: "ai.memory.decide") MemoryDecide { n: u64, keep: bool }
+    /// Add the MCP servers in `file` (absolute) to OpenCode's configuration. Only shows what would change
+    /// without `confirm`.
+    @std.Json(rename: "ai.servers.import") ServersImport { file: str, confirm: bool = false }
 }
 
 /// Everything the running app can be asked to do.
@@ -303,4 +351,7 @@ pub enum Command {
     Plugins { does: PluginCommand }
     App { does: AppCommand }
     Ai { does: AiCommand }
+    Browser { does: BrowserCommand }
+    /// A chat called one of the tools only chats have (`chat_tools`). Never read from the wire.
+    Tool { name: str, args: std.json.Value }
 }

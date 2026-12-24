@@ -10,6 +10,7 @@ priv const PAUSE_MS: u64 = 90
 /// Root search's text changed, or the panel closed.
 fn files_typed(mut s: State) {
     if !s.stack.is_empty() { return }
+    tasks_typed(mut s)
     let asks = !(s.phase is .Hidden) && !(bloodtype.os.FileQuery.parse(s.query.value, s.home) is .Ignored) && (files_pref(s, "rootSearch").as_bool() ?? false)
     files_event(mut s, if asks { .Typed(s.query.value.trim().clone()) } else { .Cleared })
 }
@@ -30,7 +31,7 @@ fn root_list(s: State) -> Vec<bloodtype.launcher.Row> {
     let rows: Vec<bloodtype.launcher.Row> = []
     if calc_answer(s, query) is .Some(a) {
         let icon = bloodtype.catalog.Icon.Image(Box.new(bloodtype.catalog.Image { source: .Symbol("equal"), dark: .None, mask: .None, tint: .None, fallback: .None }))
-        rows.push(bloodtype.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note() }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
+        rows.push(bloodtype.launcher.Row { target: .Answer { text: a.text.clone(), copy: a.copy.clone(), note: a.note(), question: query.trim().clone(), swapped: calc_swapped(s, query), color: if a.color is .Some(c) { .Some(bloodtype.launcher.Swatch { rgba: c.packed(), formats: c.formats() }) } else { .None } }, title: a.text.clone(), detail: a.note() ?? "Calculator", icon, group: .Calculator, kind: "Calculator" })
     }
     rows.append_move(bloodtype.launcher.root_rows(s.catalog, query, s.now_ms, offers(s, query), s.host.files.shown(query.trim())))
     hotkey_badges(s, mut rows)
@@ -46,7 +47,7 @@ priv fn hotkey_badges(s: State, mut rows: Vec<bloodtype.launcher.Row>) {
         let .Action(id) = rows[i].target else { continue }
         let key = id.text()
         if !named.any({ a => a == key }) { continue }
-        if keys.chord(key) is .Some(text) { if bloodtype.launcher.Chord.parse(text) is .Some(c) { rows[i].badge = .Some(c.hotkey_text(std.os.macos(), s.settings.hyper.choice.cap())) } }
+        if keys.chord(key) is .Some(text) { rows[i].badge = .Some(hotkey_words(s, text)) }
     }
 }
 
@@ -69,7 +70,7 @@ fn file_scope(s: State) -> (Vec<str>, Vec<str>) {
 }
 
 /// A preference's text split at commas and new lines.
-priv fn entries(v: std.json.Value) -> Vec<str> {
+fn entries(v: std.json.Value) -> Vec<str> {
     let out: Vec<str> = []
     for part in (v.as_str() ?? "").replace("\n", ",").split(",") { let one = part.trim(); if !one.is_empty() { out.push(one.clone()) } }
     out

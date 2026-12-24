@@ -2,7 +2,8 @@
 // (https://manual.raycast.com/auto-quit). Never by force: an app with unsaved work asks about it.
 //
 // Nothing runs until an app is picked. Then macOS reports each app that comes to the front, and a look
-// once a minute finds the ones that are due. Linux reports neither, so there it only says so.
+// once a minute finds the ones that are due. One that plays or records sound is left alone. Linux reports
+// neither, so there it only says so.
 
 const plugin = require("@bloodtype/plugin");
 const idle = require("./idle");
@@ -52,10 +53,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         // Asked again right before: an app brought forward this moment, or before Blood Type started, stays.
         const r = await Process.Run("osascript", ["-l", "JavaScript", "-e", FRONT], { timeout: 10 });
         const front = Number(r.stdout.trim());
+        // Before macOS 14.2 nobody can say, and then sound keeps no app open.
+        const sounding = await Apps.UsingSound().catch(() => /** @type {string[]} */ ([]));
         if (r.status !== 0 || !front) throw new Error(`Can't tell which app is in front, so nothing was quit. ${r.stderr.trim()}`);
         for (const rule of due) {
             const pid = pids.get(rule.key);
             if (pid === undefined) continue;
+            // `look` counts it again from now, so it is asked once more after its whole time.
+            if (idle.uses(rule.key, sounding)) continue;
             if (pid === front) watch = idle.front(watch, rule.key, Date.now());
             else await Apps.Quit(pid).then(() => Log.Info(`Asked ${rule.name} to quit`), (e) => Log.Warn(e.message));
         }
@@ -129,6 +134,50 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
+    // On every app in root search.
+    ctx.AddAppAction({ id: "app", title: "Auto Quit…", icon: { symbol: "power" }, command: "app" });
+    ctx.AddView({
+        id: "app",
+        title: "Auto Quit",
+        hidden: true,
+        render(props) {
+            const { key, name } = picked(props), rule = rules().find((r) => r.key === key);
+            const why = !mac ? "Blood Type can't tell on Linux when an app comes to the front." : NEVER.includes(key) ? `${name} is never quit by itself.` : "";
+            if (why) return { kind: "list", items: [], emptyView: { icon: { symbol: "power" }, title: "Not This One", description: why } };
+            return {
+                kind: "list",
+                placeholder: `Quit ${name} when it hasn't been in front for…`,
+                selectedItemId: `time-${rule ? rule.minutes : USUAL}`,
+                items: [
+                    ...TIMES.map((m) => ({ id: `time-${m}`, title: idle.span(m), icon: { symbol: "clock" }, accessories: rule && rule.minutes === m ? [{ icon: { symbol: "check" } }] : [], actions: [{ id: `time-${m}`, title: `Quit After ${idle.span(m)}` }] })),
+                    ...(rule ? [{ id: "off", title: "Never", icon: { symbol: "ban" }, actions: [{ id: "off", title: "Turn Off Auto Quit" }] }] : []),
+                ],
+            };
+        },
+        async onAction(action, _item, props) {
+            const app = picked(props);
+            if (action === "off") {
+                Store.Set("rules", rules().filter((r) => r.key !== app.key));
+                listen();
+                Toast.Show(`${app.name} stays open`);
+                return { pop: true };
+            }
+            return (await add(app, Number(action.slice("time-".length)))) ? { pop: true } : undefined;
+        },
+    });
+
+    /** The app an app's row hands over. @param {{ app: AppRef }} props */
+    const picked = (props) => ({ key: props.app.action.slice("app:".length), name: props.app.name, path: props.app.path });
+
+    /** Saves the rule, once the user has agreed where quitting can end work. @param {{ key: string, name: string, path?: string }} app @param {number} minutes */
+    async function add(app, minutes) {
+        if (TERMINALS.test(app.key) && !(await Alert.Confirm({ title: `Quit ${app.name} by itself?`, message: "Quitting a terminal can end what runs in it.", primaryAction: { title: "Add Anyway", style: "destructive" } }))) return false;
+        Store.Set("rules", [...rules().filter((r) => r.key !== app.key), { name: app.name, key: app.key, path: app.path || "", minutes }].sort((a, b) => a.name.localeCompare(b.name)));
+        listen();
+        Toast.Show(`${app.name} quits after ${idle.span(minutes).toLowerCase()} out of use`);
+        return true;
+    }
+
     ctx.AddView({
         id: "add",
         title: "Add App to Auto Quit",
@@ -139,7 +188,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 kind: "list",
                 placeholder: "Search apps",
                 sections: [{
-                    title: "An app that only plays music or syncs counts as unused too",
+                    title: "An app stays open while it plays or records sound. One that only syncs counts as unused",
                     items: items.map((i) => ({ key: i.action.slice("app:".length), name: i.title, path: i.path })).filter((a) => !taken.has(a.key) && !NEVER.includes(a.key)).sort((a, b) => a.name.localeCompare(b.name)).map((a) => ({
                         id: a.key, title: a.name, icon: { app: a.path || a.key },
                         actions: [{ id: `time-${USUAL}`, title: `Quit After ${idle.span(USUAL)}` }, times("Quit After…", USUAL)],
@@ -150,12 +199,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         async onAction(action, key) {
             const { items } = await BloodType.Run("actions", { prefix: "app:" }), app = items.find((i) => i.action === `app:${key}`);
             if (!app || !key) return { reload: true };
-            const minutes = Number(action.slice("time-".length));
-            if (TERMINALS.test(key) && !(await Alert.Confirm({ title: `Quit ${app.title} by itself?`, message: "Quitting a terminal can end what runs in it.", primaryAction: { title: "Add Anyway", style: "destructive" } }))) return undefined;
-            Store.Set("rules", [...rules().filter((r) => r.key !== key), { name: app.title, key, path: app.path || "", minutes }].sort((a, b) => a.name.localeCompare(b.name)));
-            listen();
-            Toast.Show(`${app.title} quits after ${idle.span(minutes).toLowerCase()} out of use`);
-            return { pop: true };
+            return (await add({ key, name: app.title, path: app.path }, Number(action.slice("time-".length)))) ? { pop: true } : undefined;
         },
     });
 

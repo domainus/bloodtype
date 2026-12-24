@@ -94,7 +94,7 @@ fn note_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, m
         if look.icons.settle(mut w) { again = true }
     }
     if drag_note(mut s) { again = true }
-    if settle_note(mut s, look) { again = true }
+    if settle_note(mut s, mut look) { again = true }
     if move std.mem.replace(mut s.notes.clip, .None) is .Some(clip) {
         let window = r.window_handle(.Note)
         match clip {
@@ -129,19 +129,22 @@ priv fn drag_note(mut s: State) -> bool needs { bloodtype.os.Desktop } {
 }
 
 /// Takes in what the last draw measured, and keeps the caret in view as it moves.
-priv fn settle_note(mut s: State, look: kit.Look) -> bool {
+fn settle_note(mut s: State, mut look: kit.Look) -> bool {
     let seen = look.area
     if seen.view <= 0.0 { return false }
+    let (guessed, grew) = look.texts.page.settle()
     // The desktop sized it.
     if !std.os.macos() { s.notes.place.w = seen.window.w; s.notes.place.h = seen.window.h }
     let was = s.notes.reader.offset
+    // What is in view stays, as the lines above it come to their height.
+    s.notes.reader.offset += grew
     s.notes.reader.tall = seen.tall
     s.notes.reader.view = seen.view
     if std.mem.replace(mut s.notes.follow, false) {
-        s.notes.reader.offset = std.num.min(std.num.max(was, seen.caret + kit.LINE_H + 10.0 - seen.view), std.num.max(seen.caret - 10.0, 0.0))
+        s.notes.reader.offset = std.num.min(std.num.max(was + grew, seen.caret + seen.caret_h + 10.0 - seen.view), std.num.max(seen.caret - 10.0, 0.0))
     }
     s.notes.reader.scroll(0.0)
-    s.notes.reader.offset != was
+    guessed || s.notes.reader.offset != was
 }
 
 pub fn note_area() -> ui.Id { ui.key("note").child("page").child("wheel").child("scrolled").child("text") }
@@ -149,36 +152,40 @@ pub fn note_area() -> ui.Id { ui.key("note").child("page").child("wheel").child(
 pub fn draw_note(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     look.caret_on = s.aids.caret.shows()
     let (wide, tall) = (v.width(), v.height())
-    v.key(.Escape, ui.Mods {}, .Note(.Close))
+    if s.notes.menu is .Some(_) {
+        v.key(.Escape, ui.Mods {}, .Note(.Menu(.Shut)))
+        v.key(.Up, ui.Mods {}, .Note(.Menu(.Step(-1))))
+        v.key(.Down, ui.Mods {}, .Note(.Menu(.Step(1))))
+        v.key(.Enter, ui.Mods {}, .Note(.Menu(.Press)))
+    } else { v.key(.Escape, ui.Mods {}, .Note(.Close)) }
     v.key(.Char('w'), kit.primary(), .Note(.Close))
     v.key(.Char('n'), kit.primary(), .Note(.New))
     v.key(.Char('p'), kit.primary(), .Note(.Search))
+    v.key(.Char('k'), kit.primary(), .Note(.Menu(.Open)))
+    v.key(.Char('p'), kit.mods(true, false, false, true), .Note(.Pin))
+    v.key(.Char('['), kit.primary(), .Note(.Turn(true)))
+    v.key(.Char(']'), kit.primary(), .Note(.Turn(false)))
+    for i in 0..9u64 { v.key(.Char('1' + i.to_u32()), kit.primary(), .Note(.Pinned(i))) }
     let surface = kit.panel_surface(look, .Panel)
     // The desktop draws the frame there, and no glass shows through.
     if !std.os.macos() { surface.radius = 0.0; surface.border_w = 0.0; surface.bg = .Some(look.palette.ground().with_alpha(1.0)) }
     v.stack("note", ui.Box { w: .Fill, h: .Fill, style: v.style(surface) }) { mut v =>
         v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.stack("bar", ui.Box { w: .Fill, h: .Fixed(NOTE_BAR) }) { mut v => note_bar(s, wide, mut look, mut v) }
-            let foot: f32 = if s.notes.paper.said is .Some(_) { NOTE_FOOT } else { 0.0 }
-            let view = tall - NOTE_BAR - foot
-            let from = s.notes.reader.offset
+            let view = tall - NOTE_BAR - NOTE_FOOT
+            let from = kit.note_page(mut look, mut v, s.notes.paper.area, wide, (s.notes.reader.offset, view))
             let wheel = v.open_col("wheel", ui.Box { w: .Fill, h: .Fixed(view) })
             let list = v.open_list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - from, sticky: .None, count: 1 })
-            kit.note_area(mut look, mut v, "text", "Start typing…", s.notes.paper.area, wide, (from, view), { move edit => .Note(.Edit(edit)) })
+            kit.note_area(mut look, mut v, "text", "Start typing…", s.notes.paper.area, wide, (from, view), s.notes.menu is .None, { move edit => .Note(.Edit(edit)) })
             v.end(move list)
             v.end(move wheel)
             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Note(.Wheel(dy))), _ => .Pass } }
             look.area.window = ui.Size { w: wide, h: tall }
-            if s.notes.paper.said is .Some(said) {
-                v.row("said", ui.Box { w: .Fill, h: .Fixed(NOTE_FOOT), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                    let small = look.style.types.label
-                    let words = look.texts.widths.cut(mut v, said.0, small, wide - 32.0)
-                    kit.label(look, mut v, "text", words, small, if said.1 { .Danger } else { .SecondaryText }, .Fill)
-                }
-            }
+            note_foot(s, wide, mut look, mut v)
         }
         if s.notes.reader.offset > 0.0 { v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: NOTE_BAR, right: 0.0, bottom: 0.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => if !look.palette.fades() { kit.fade(look, mut v, "fade", 16.0, true) } } }
         if std.os.macos() { note_edges(mut v) }
+        draw_note_menu(s, mut look, mut v, wide, tall)
         draw_tip(s, mut look, mut v, .Note, wide, tall)
     }
 }
@@ -200,6 +207,18 @@ priv fn note_bar(s: State, wide: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
         v.spacer("between", .Fill, .Fixed(1.0))
         note_button(s, mut look, mut v, "search", "search", "Search Notes  ${std.text.join(kit.caps("cmd+p"), "")}", .Search)
         note_button(s, mut look, mut v, "new", "plus", "New Note  ${std.text.join(kit.caps("cmd+n"), "")}", .New)
+    }
+}
+
+/// What there is to tell, or how long the note is, and the format menu at the right.
+priv fn note_foot(s: State, wide: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.row("foot", ui.Box { w: .Fill, h: .Fixed(NOTE_FOOT), align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 2.0, specified: true } }) { mut v =>
+        let small = look.style.types.label
+        let NoteCount { words, chars } = s.notes.paper.count
+        let said = s.notes.paper.said ?? ("${words} ${if words == 1 { "word" } else { "words" }} · ${chars} ${if chars == 1 { "character" } else { "characters" }}", false)
+        let text = look.texts.widths.cut(mut v, said.0, small, wide - 60.0)
+        kit.label(look, mut v, "said", text, small, if said.1 { .Danger } else { .SecondaryText }, .Fill)
+        note_button(s, mut look, mut v, "format", "type", "Format  ${std.text.join(kit.caps("cmd+k"), "")}", .Menu(.Open))
     }
 }
 
@@ -228,11 +247,19 @@ priv fn note_edges(mut v: ui.View<Msg>) {
     }
 }
 
-/// A note open, for `--snap`.
-fn note_scene(mut s: State, aside: bool) {
-    let text = "# Launch week\n\n- [x] Book the room\n- [ ] Send Mira the final deck, with the two slides on pricing she asked for\n- [ ] Order cake for Thursday\n\nQuestions for the call:\n1. Who writes the changelog?\n2. When do we tell the testers?\n"
-    s.notes.paper = Paper { id: 1, folder: "/", name: "Launch week", area: kit.TextArea.of(text), base: .Some(text) }
+/// A note open, for `--snap`: `note`, `note-aside` (another program changed it too), `note-code`
+/// (code, a quote and a selection) and `note-menu`.
+fn note_scene(mut s: State, scene: str) {
+    let text = if scene == "note-code" { "## Deploy\n\n> Ask **Mira** before the *first* one.\n> She has the keys.\n\n```sh\nbun run build\nssh staging \"systemctl restart web\"\n```\n\nThen see `docs/deploy.md` or [the runbook](https://example.com/runbook).\n\n---\n\n### After\n- Watch the ~~graphs~~ logs\n    - for ***ten*** minutes\n" }
+        else { "# Launch week\n\n- [x] Book the room\n- [ ] Send **Mira** the final deck, with the two slides on pricing she asked for\n- [ ] Order cake for *Thursday*\n\n## Questions for the call\n1. Who writes the `changelog`?\n2. When do we tell the [testers](https://example.com)?\n" }
+    s.notes.place.h = NOTE_H
+    s.notes.paper = Paper { id: 1, folder: "/", name: "Launch week", area: kit.TextArea.of(text), count: note_count(text), base: .Some(text) }
     s.notes.paper.area.focused = true
-    if aside { s.notes.paper.said = .Some(("Also changed elsewhere: see “Launch week (other copy)”", false)) }
+    match scene {
+        "note-aside" => s.notes.paper.said = .Some(("Also changed elsewhere: see “Launch week (other copy)”", false))
+        "note-menu" => s.notes.menu = .Some(NoteMenu { pick: 2 })
+        "note-code" => { let _ = s.notes.paper.area.apply(.Place(kit.AreaPlace { anchor: 20, caret: 95 })) }
+        _ => {}
+    }
     s.notes.shown = true
 }

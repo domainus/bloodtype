@@ -62,8 +62,23 @@ export const WindowManagement = {
   },
 };
 
-const NO_BROWSER = "Blood Type has no browser extension, so it can't read browser tabs";
+// Raycast's tabs have numbers. Blood Type's ids are kept by the number handed out for each.
+const tabIds: string[] = [];
+function tabNumber(id: string): number {
+  const at = tabIds.indexOf(id);
+  return at < 0 ? tabIds.push(id) : at + 1;
+}
+
+/** Through Blood Type's own browser extension (docs/browser.md): the user is asked for each site. */
 export const BrowserExtension = {
-  async getTabs(): Promise<any[]> { throw new Error(NO_BROWSER); },
-  async getContent(): Promise<string> { throw new Error(NO_BROWSER); },
+  async getTabs(): Promise<any[]> {
+    return (await call("Browser", "Tabs")).map((t: any) => ({ id: tabNumber(t.id), url: t.url, title: t.title, favicon: t.icon, active: t.active }));
+  },
+  async getContent(options: any = {}): Promise<string> {
+    const { tabId, cssSelector, format } = options || {};
+    const tab = tabId === undefined ? undefined : tabIds[tabId - 1];
+    if (tabId !== undefined && !tab) throw new Error("That tab isn't in the last list: call getTabs first");
+    const page = await call("Browser", "Content", { ...(tab && { tab }), ...(cssSelector && { selector: cssSelector }), ...(format && { format }) });
+    return page.text;
+  },
 };

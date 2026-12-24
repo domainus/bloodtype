@@ -1,13 +1,13 @@
 // Shared helpers for the guardrail scripts.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 export const ROOT = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 
-/** Every tracked (and untracked, not ignored) file, relative to the root. */
+/** Every tracked (and untracked, not ignored) file still there, relative to the root. */
 export function files() {
   const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" });
-  return out.split("\n").filter(Boolean);
+  return out.split("\n").filter((f) => f && existsSync(`${ROOT}/${f}`));
 }
 
 export function read(rel) {

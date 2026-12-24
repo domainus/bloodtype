@@ -1,0 +1,84 @@
+/// Items in the menu bar on macOS and in the system tray on Linux, each with a menu. An item is plain
+/// data, shown again to change it, and a pick comes back as the number of the showing and of the row.
+namespace bloodtype.os
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum StatusRowKind {
+    Pick
+    /// Greyed out.
+    Off
+    /// Titles the rows below it.
+    Header
+    Separator
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StatusRow { pub kind: StatusRowKind, pub title: str = "" }
+
+@derive(Eq, Show, std.Json)
+pub struct StatusItem {
+    pub title: str = ""
+    pub tooltip: str = ""
+    /// A PNG, of which only the shape counts: the menu bar has its own colour.
+    pub icon: Option<str> = .None
+    pub rows: Vec<StatusRow> = []
+}
+
+/// A row was picked, in the menu given as showing `serial`.
+@derive(Copy, Eq, Show)
+pub struct StatusPick { pub serial: u64, pub row: u64 }
+
+/// More rows than anybody reads. A row's number and its showing's make one number (`status_tag`).
+pub const MOST_ROWS: u64 = 200
+
+fn status_tag(serial: u64, row: u64) -> u64 { serial * (MOST_ROWS + 1) + row }
+fn status_pick(tag: u64) -> StatusPick { StatusPick { serial: tag / (MOST_ROWS + 1), row: tag % (MOST_ROWS + 1) } }
+
+@derive(Copy, Eq)
+pub struct StatusPort { pipe: Pipe, target: Ref }
+
+/// An item that shows: AppKit's own, or its number on Linux.
+@derive(Copy, Eq)
+pub struct StatusHandle { item: Ref }
+
+/// What the waiting worker holds: on Linux, the tray's side of each item.
+pub struct StatusWatch { trays: Vec<Tray> = [] }
+pub fn StatusWatch.new() -> StatusWatch { StatusWatch {} }
+
+pub shareable service StatusItems {
+    /// Main thread on macOS, as all but `next` are.
+    fn open() -> StatusPort fails { Refused }
+    /// Shows `item`, or changes the one `old` stands for. `serial` is new each time.
+    fn show(port: StatusPort, old: Option<StatusHandle>, serial: u64, item: StatusItem) -> StatusHandle
+    fn hide(port: StatusPort, item: StatusHandle)
+    /// Waits for a pick, or `.None` once closed: call it on a worker of its own.
+    fn next(session: bloodtype.platform.Session, port: StatusPort, mut watch: StatusWatch) -> Option<StatusPick>
+    /// After every item is hidden.
+    fn close(port: StatusPort)
+}
+
+pub layer StatusItems.Native: StatusItems needs { Cf, StatusSys, ObserveSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    fn open() -> StatusPort fails { Refused } {
+        let pipe = pipe_open()?
+        StatusPort { pipe, target: mac_status_target(pipe) }
+    }
+    fn show(port: StatusPort, old: Option<StatusHandle>, serial: u64, item: StatusItem) -> StatusHandle {
+        if std.os.target() is .MacOs { return StatusHandle { item: mac_status_show(port.target, if old is .Some(h) { .Some(h.item) } else { .None }, serial, item) } }
+        // An item goes by the number of its first showing.
+        let handle = old ?? StatusHandle { item: Ref { raw: serial } }
+        let order: [u8] = std.json.encode(TrayOrder { tray: handle.item.raw, serial, item: .Some(item.clone()) })
+        pipe_send(port.pipe, 0, order)
+        handle
+    }
+    fn hide(port: StatusPort, item: StatusHandle) {
+        if std.os.target() is .MacOs { mac_status_hide(item.item); return }
+        let order: [u8] = std.json.encode(TrayOrder { tray: item.item.raw, serial: 0, item: .None })
+        pipe_send(port.pipe, 0, order)
+    }
+    fn next(session: bloodtype.platform.Session, port: StatusPort, mut watch: StatusWatch) -> Option<StatusPick> {
+        if !(std.os.target() is .MacOs) { return tray_next(session, port.pipe, mut watch.trays) }
+        let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .None }
+        .Some(status_pick(std.num.parse_u64(std.text.from_utf8_lossy(m.body)) ?? 0))
+    }
+    fn close(port: StatusPort) { pipe_finish(port.pipe) }
+}

@@ -1,0 +1,75 @@
+/// Hotkeys of modifiers alone on X11: the X Input extension's raw events, which reach a connection that
+/// asks for them whatever app is in front, and take nothing from it. Numbers are from the X Input
+/// Extension Protocol, version 2.0.
+namespace bloodtype.os
+
+priv const RAW_KEY_PRESS: u16 = 13
+priv const RAW_KEY_RELEASE: u16 = 14
+priv const RAW_BUTTON_PRESS: u16 = 15
+/// `XIAllMasterDevices`.
+priv const ALL_MASTERS: u32 = 1
+
+/// The modifier an X keycode is, by its place on the keyboard: Linux's input code plus 8.
+fn x11_modifier(code: u64) -> Option<ModKeys> {
+    match code {
+        37 => .Some(ModKeys.of(.Ctrl, false)), 105 => .Some(ModKeys.of(.Ctrl, true))
+        50 => .Some(ModKeys.of(.Shift, false)), 62 => .Some(ModKeys.of(.Shift, true))
+        64 => .Some(ModKeys.of(.Alt, false)), 108 => .Some(ModKeys.of(.Alt, true))
+        133 => .Some(ModKeys.of(.Cmd, false)), 134 => .Some(ModKeys.of(.Cmd, true))
+        _ => .None
+    }
+}
+
+/// What a raw event says, with the modifiers held kept in `held`. `.None` for a key let go, and for the
+/// wheel, which comes as buttons 4 to 7.
+fn x11_gesture_input(mut held: ModKeys, packet: [u8]) -> Option<GestureInput> {
+    if packet[0] & 0x7F != GENERIC { return .None }
+    let (kind, code) = (field(packet, 8, 2).to_u16(), field(packet, 16, 4))
+    if kind == RAW_BUTTON_PRESS { return if code >= 4 && code <= 7 { .None } else { .Some(.Other) } }
+    if kind != RAW_KEY_PRESS && kind != RAW_KEY_RELEASE { return .None }
+    let .Some(key) = x11_modifier(code) else { return if kind == RAW_KEY_PRESS { .Some(.Other) } else { .None } }
+    held = if kind == RAW_KEY_PRESS { held.with(key) } else { held.without(key) }
+    .Some(.Held { keys: held })
+}
+
+/// Asks for the raw events. False when the server has no X Input 2.
+priv fn listen_raw(mut x: X11) -> bool needs { std.sys.Net } {
+    let name: [u8] = "XInputExtension"
+    let words: Vec<u32> = [name.len().to_u32()]
+    let padded_name = name.to_vec()
+    while padded_name.len() % 4 != 0 { padded_name.push(0) }
+    for i in 0..padded_name.len() / 4 { words.push(field(padded_name, i * 4, 4).to_u32()) }
+    let asked = x.request(98, 0, words)
+    let .Some(found) = x.answer(asked) else { return false }
+    if found[8] == 0 { return false }
+    let opcode = found[9]
+    // `XIQueryVersion` 2.0, which the server wants to hear first, then `XISelectEvents` on the root.
+    let asked = x.request(opcode, 47, [2])
+    if x.answer(asked) is .None { return false }
+    let mask = 1u32 << RAW_KEY_PRESS.to_u32() | 1 << RAW_KEY_RELEASE.to_u32() | 1 << RAW_BUTTON_PRESS.to_u32()
+    let asked = x.request(opcode, 46, [x.root, 1, ALL_MASTERS | 1 << 16, mask])
+    x.settle() && !x.errors.any({ e => e.0 == asked })
+}
+
+/// A connection that hears them.
+fn x11_listener(session: bloodtype.platform.Session) -> X11 needs { std.os.Libc, std.sys.Net, std.sys.Fs } fails { Refused } {
+    let x = X11.connect(session)?
+    if listen_raw(mut x) { return x }
+    close_raw(x.fd)
+    fail Refused { why: "Hotkeys of modifiers alone need an X server with X Input 2" }
+}
+
+fn x11_gestures_next(session: bloodtype.platform.Session, pipe: Pipe, mut watch: GestureWatch) -> Option<Gesture> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    if watch.x is .None { watch.x = try { .Some(x11_listener(session)?) } catch { Refused { .. } => .None } }
+    while true {
+        // Nothing is ever sent on the pipe: it closes to end this.
+        let .Some(x) = std.mem.replace(mut watch.x, Option.None) else { break }
+        let packet: Option<Vec<u8>> = if wait_either(pipe, x.fd, !x.seen.is_empty()) is .ByServer { x.event() } else { .None }
+        let .Some(event) = packet else { close_raw(x.fd); break }
+        watch.x = .Some(move x)
+        let .Some(input) = x11_gesture_input(mut watch.held, event) else { continue }
+        if gesture_step(mut watch.phase, input, std.sys.Clock.now() / 1_000_000) is .Some(g) { return .Some(g) }
+    }
+    close_raw(pipe.read)
+    .None
+}

@@ -7,6 +7,8 @@ struct Phrase {
     /// The body's readings, best first; the first that evaluates wins.
     body: Vec<u32>
     set: u32
+    /// All words and no holes (`speed of light`): a name of several words, read wherever one is.
+    fixed: bool
 }
 
 /// What a name means, compiled. An expression is its readings, best first.
@@ -303,7 +305,8 @@ fn Grammar.add_phrase(mut g: Grammar, p: PhraseSpec, set: u32) fails { Wrong } {
     }
     let body = g.expression(p.body)?
     g.words[first].phrases.push(g.phrases.len().to_u32())
-    g.phrases.push(Phrase { parts, body, set })
+    let fixed = !parts.any({ p => p is .Hole { .. } })
+    g.phrases.push(Phrase { parts, body, set, fixed })
 }
 
 /// The same words and hole kinds, whatever the holes are called.

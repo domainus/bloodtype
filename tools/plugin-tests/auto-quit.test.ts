@@ -43,15 +43,20 @@ test("an app that quit or just started has its whole time", () => {
   expect(["5 Minutes", "1 Hour", "8 Hours"]).toEqual([5, 60, 480].map(idle.span));
 });
 
+test("a sound counts for the app, its helpers, and Safari for web pages", () => {
+  expect(["com.google.Chrome", "com.apple.Safari", "com.apple.Music", "com.google"].map((k) => idle.uses(k, ["com.google.Chrome.helper", "com.apple.WebKit.GPU"]))).toEqual([true, true, false, true]);
+});
+
 // ---- the plugin, with a pretend computer
 
 const NOTES = { name: "Notes", key: "com.apple.Notes", path: "/System/Applications/Notes.app", minutes: 5 };
 const CATALOG = [["Finder", "com.apple.finder"], ["Blood Type", "app.bloodtype.BloodType"], ["Terminal", "com.apple.Terminal"], ["Notes", "com.apple.Notes"]].map(([title, id]) => ({ title, action: `app:${id}`, path: `/System/Applications/${title}.app` }));
-const pretend = (o: { rules?: any[]; front?: string; confirm?: boolean; platform?: string; status?: number } = {}) => startFolder(FOLDER, {
+const pretend = (o: { rules?: any[]; front?: string; confirm?: boolean; platform?: string; status?: number; sound?: string[] } = {}) => startFolder(FOLDER, {
   store: o.rules ? { rules: o.rules } : {}, environment: { platform: o.platform || "macos" },
   answer(method) {
     if (method === "Apps.Running") return [{ pid: 7, name: "Notes", path: NOTES.path }, { pid: 8, name: "Mail", path: "/System/Applications/Mail.app" }];
     if (method === "Process.Run") return { status: o.status || 0, stdout: `${o.front || "8"}\n`, stderr: "" };
+    if (method === "Apps.UsingSound") return o.sound || [];
     if (method === "BloodType.Run") return { items: CATALOG };
     if (method === "Alert.Confirm") return !!o.confirm;
     return null;
@@ -117,4 +122,26 @@ test("Linux says it can't, and listens to nothing", async () => {
   const p = await pretend({ rules: [NOTES], platform: "linux" });
   expect((await p.render("apps")).emptyView.title).toBe("Not on Linux Yet");
   expect(p.contributions.tasks || []).toEqual([]);
+});
+
+test("an app that plays or records stays, and has its whole time again", async () => {
+  const sound = ["com.apple.Notes"];
+  const p = await pretend({ rules: [NOTES], sound });
+  await pass(p, 10);
+  expect(p.called("Apps.UsingSound").length).toBeGreaterThan(0);
+  expect(p.called("Apps.Quit")).toEqual([]);
+});
+
+test("an app's row opens its times, and picking one saves the rule", async () => {
+  const p = await pretend({});
+  const props = { app: { action: "app:com.apple.Notes", name: "Notes", path: NOTES.path } };
+  const items = async () => (await p.render("app", props)).items;
+  expect((await items()).map((i: any) => i.id)).not.toContain("off");
+  await p.hook("app", "onAction", "time-60", "time-60", props);
+  expect(p.store.rules).toEqual([{ ...NOTES, minutes: 60 }]);
+  expect((await items()).at(-1).id).toBe("off");
+  await p.hook("app", "onAction", "off", "off", props);
+  expect(p.store.rules).toEqual([]);
+  const finder = { app: { action: "app:com.apple.finder", name: "Finder", path: "/x" } };
+  expect((await p.render("app", finder)).emptyView.description).toBe("Finder is never quit by itself.");
 });

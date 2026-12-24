@@ -1,0 +1,34 @@
+/// What reads as a web address, and what stays a search.
+namespace bloodtype.launcher
+
+test "an address opens as it would in a browser" {
+    let cases: [(str, str)] = [
+        ("github.com", "https://github.com"), ("GitHub.com/anomalyco", "https://GitHub.com/anomalyco"), (" news.ycombinator.com ", "https://news.ycombinator.com")
+        ("https://example.com/a?b=c#d", "https://example.com/a?b=c#d"), ("HTTP://intranet/wiki", "http://intranet/wiki"), ("http://[::1]:8080/", "http://[::1]:8080/")
+        ("localhost", "http://localhost"), ("localhost:3000", "http://localhost:3000"), ("app.localhost:3000/x", "http://app.localhost:3000/x")
+        ("192.168.1.1/admin", "http://192.168.1.1/admin"), ("10.0.0.7:8096", "http://10.0.0.7:8096"), ("printer.local", "http://printer.local")
+        ("bbc.co.uk", "https://bbc.co.uk"), ("t.co/abc", "https://t.co/abc"), ("münchen.de", "https://münchen.de"), ("example.com:8443", "https://example.com:8443")
+        ("bun.sh/docs", "https://bun.sh/docs"), ("www.docs.rs", "https://www.docs.rs"), ("example.com?q=1", "https://example.com?q=1")
+    ]
+    for c in cases { assert(web_address(c.0) == .Some(c.1.clone())) }
+}
+
+test "names, numbers and words stay a search" {
+    let cases: [str] = [
+        "", " ", "github", "file.txt", "node.js", "main.rs", "run.sh", "README.md", "Safari.app", "notes.pdf", "archive.zip", "a.b", "1.5", "1.2.3", "3.14.15.926", "256.1.1.1"
+        "e.g.", "i.e.", ".com", "com.", "a..com", "-a.com", "a-.com", "me@example.com", "github.com is down", "2/3", "10:30", "localhost:abc", "localhost:99999", "example.com:"
+        "https://", "http:///x", "https:// a", "file:///etc/hosts", "javascript:alert(1)", "Hello.World", "v1.2.0", "libfoo.so"
+    ]
+    for c in cases { assert(web_address(c) is .None) }
+}
+
+test "an address leads root search and opens by its id" {
+    let c = bloodtype.catalog.Catalog.new(bloodtype.search.Visits { visits: [] }, bloodtype.catalog.Aliases.new(), bloodtype.catalog.Favorites.new())
+    let _ = c.publish("apps", bloodtype.catalog.prepare([bloodtype.catalog.Item { key: "app:gh", title: "github.com", kind: .App }]))
+    let rows = root_rows(c, "github.com", 0, [], [])
+    assert(rows[0].target == .Action(.Web("https://github.com")) && rows[1].title == "github.com")
+    assert([a.title.clone() for a in for_row(c, rows[0], true, [], [])] == ["Open in Browser", "Copy Address"])
+    assert(!linkable(.Web("https://github.com")))
+    assert(ActionId.parse("url:https://a.com") == .Some(.Web("https://a.com")))
+    assert(ActionId.parse("url:file:///etc/hosts") is .None && ActionId.parse("url:a.com") is .None)
+}

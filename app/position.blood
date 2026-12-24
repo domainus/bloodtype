@@ -328,7 +328,7 @@ priv fn main_height(monitors: [Monitor]) -> f32 {
 pub fn look_around(mut w: ui.Window) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
     let monitors: Vec<Monitor> = []
     if std.os.macos() {
-        let screens = try { bloodtype.os.Accessibility.screens()? } catch { bloodtype.os.Refused { .. } => [] }
+        let screens = try { bloodtype.os.Accessibility.screens(.None)? } catch { bloodtype.os.Refused { .. } => [] }
         for r in screens {
             let m = Monitor { key: "display ${r.id}", at: Spot { x: r.frame.x.to_f32(), y: r.frame.y.to_f32() }, w: r.frame.w.to_f32(), h: r.frame.h.to_f32() }
             if m.at.x == 0.0 && m.at.y == 0.0 { monitors.insert(0, m) ?? () } else { monitors.push(m) }

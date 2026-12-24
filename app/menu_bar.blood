@@ -1,0 +1,138 @@
+/// Items plugins show in the menu bar on macOS and in the system tray on Linux (`MenuBar`). An item is
+/// data the plugin shows again to change it, and its rows run the plugin's own commands, so nothing
+/// here runs between two showings.
+namespace bloodtype
+
+/// What a row runs: a command of the plugin's, and its `props.context`.
+@derive(Eq)
+struct BarPick { command: str, context: std.json.Value }
+
+struct BarItem {
+    plugin: str
+    /// Which start of the plugin showed it: the item goes with that.
+    starts: u64
+    id: str
+    /// Counts showings, so that a click on a menu that has changed since runs nothing else.
+    serial: u64
+    item: bloodtype.os.StatusItem
+    /// One for each row; `.None` for those that run nothing.
+    picks: Vec<Option<BarPick>>
+    handle: Option<bloodtype.os.StatusHandle> = .None
+    stale: bool = true
+}
+
+pub struct MenuBar {
+    items: Vec<BarItem> = []
+    /// Items to take down.
+    gone: Vec<bloodtype.os.StatusHandle> = []
+    /// Rows picked and not run yet.
+    picked: Vec<bloodtype.os.StatusPick> = []
+    serial: u64 = 0
+    /// Opened with the first item.
+    port: Option<bloodtype.os.StatusPort> = .None
+}
+
+/// Reads a `MenuBarItem`; `folder` is the plugin's own.
+fn read_bar(folder: str, spec: std.json.Value) -> Result<(str, bloodtype.os.StatusItem, Vec<Option<BarPick>>), str> {
+    let id = member(spec, "id") ?? ""
+    if id.is_empty() { return .Err("MenuBar.Show needs an `id`") }
+    let icon: Option<str> = .None
+    if spec.get_view("icon") is .Some(i) {
+        if member(i, "asset") is .Some(file) {
+            if file.starts_with("/") || file.contains("..") || !file.ends_with(".png") { return .Err("MenuBar.Show: `icon.asset` is a PNG in the plugin's folder") }
+            icon = .Some("${folder}/${file}")
+        }
+    }
+    let rows: Vec<bloodtype.os.StatusRow> = []
+    let picks: Vec<Option<BarPick>> = []
+    if spec.get_view("rows") is .Some(.List { items }) {
+        if items.len() > bloodtype.os.MOST_ROWS { return .Err("MenuBar.Show: a menu has at most ${bloodtype.os.MOST_ROWS} rows") }
+        for i in 0..items.len() {
+            let r = items[i].clone()
+            let command = member(r, "command")
+            let kind: bloodtype.os.StatusRowKind = match member(r, "type") ?? "action" {
+                "action" => if command is .Some(_) { .Pick } else { .Off }
+                "header" => .Header
+                "separator" => .Separator
+                other => return .Err("MenuBar.Show: unknown row type `${other}` (action, header, separator)")
+            }
+            picks.push(if kind is .Pick { .Some(BarPick { command: command ?? "", context: if r.get_view("context") is .Some(c) { c.to_owned() } else { .Null } }) } else { .None })
+            rows.push(bloodtype.os.StatusRow { kind, title: member(r, "title") ?? "" })
+        }
+    }
+    .Ok((id, bloodtype.os.StatusItem { title: member(spec, "title") ?? "", tooltip: member(spec, "tooltip") ?? "", icon, rows }, picks))
+}
+
+/// `MenuBar.Show`.
+fn show_bar(mut s: State, plugin: str, spec: std.json.Value) -> Result<(), str> {
+    let (id, item, picks) = read_bar(plugin_dir(s, plugin), spec)?
+    let starts = if s.plugins.get(plugin) is .Some(p) { p.starts } else { 0 }
+    for i in 0..s.host.menu_bar.items.len() {
+        if s.host.menu_bar.items[i].plugin != plugin || s.host.menu_bar.items[i].id != id { continue }
+        s.host.menu_bar.items[i].starts = starts
+        // The same again changes nothing, and closes no open menu.
+        if s.host.menu_bar.items[i].item == item && s.host.menu_bar.items[i].picks == picks { return .Ok(()) }
+        s.host.menu_bar.serial += 1
+        s.host.menu_bar.items[i].serial = s.host.menu_bar.serial
+        s.host.menu_bar.items[i].item = move item
+        s.host.menu_bar.items[i].picks = move picks
+        s.host.menu_bar.items[i].stale = true
+        return .Ok(())
+    }
+    s.host.menu_bar.serial += 1
+    s.host.menu_bar.items.push(BarItem { plugin: plugin.clone(), starts, id, serial: s.host.menu_bar.serial, item, picks })
+    .Ok(())
+}
+
+/// `MenuBar.Hide`.
+fn hide_bar(mut s: State, plugin: str, id: str) { s.host.menu_bar.drop_where({ i => i.plugin == plugin && i.id == id }) }
+
+priv fn MenuBar.drop_where(mut b: MenuBar, over: |BarItem| -> bool) {
+    let kept: Vec<BarItem> = []
+    for i in move std.mem.replace(mut b.items, []) {
+        if over(i) { if i.handle is .Some(h) { b.gone.push(h) } } else { kept.push(move i) }
+    }
+    b.items = move kept
+}
+
+/// Runs the rows picked since. They act out of the launcher, as a hotkey does.
+fn follow_picks(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for p in move std.mem.replace(mut s.host.menu_bar.picked, []) {
+        let runs: Option<(str, BarPick)> = .None
+        for i in s.host.menu_bar.items { if i.serial == p.serial && p.row < i.picks.len() { if i.picks[p.row] is .Some(b) { runs = .Some((i.plugin.clone(), b.clone())) } } }
+        let .Some((plugin, pick)) = move runs else { continue }
+        let does = bloodtype.launcher.ActionId.PluginCommand { plugin, command: pick.command.clone() }
+        if run(mut s, does, Launch { how: .Hotkey, context: pick.context.clone() }, mut cmds) is .Err(why) { show_hud(mut s, why) }
+    }
+}
+
+/// Puts up, changes and takes down what the plugins asked for. On the main thread, where AppKit wants it.
+fn tend_menu_bar(mut s: State, ears: std.sync.Sink<Ear>) needs { bloodtype.os.StatusItems } {
+    if s.store.mode is .ReadOnly || s.host.menu_bar.items.is_empty() && s.host.menu_bar.gone.is_empty() { return }
+    if s.plugins.loading == 0 {
+        let lives: Vec<(str, u64)> = [(p.manifest.id.clone(), p.starts) for p in s.plugins.running]
+        s.host.menu_bar.drop_where({ i => !lives.contains((i.plugin.clone(), i.starts)) })
+    }
+    if s.host.menu_bar.port is .None && s.host.menu_bar.items.any({ i => i.stale }) {
+        let opened: Result<bloodtype.os.StatusPort, str> = try { .Ok(bloodtype.os.StatusItems.open()?) } catch { bloodtype.os.Refused { why } => .Err(why) }
+        match opened {
+            .Ok(port) => { let _ = ears.send(.Menu(port)); s.host.menu_bar.port = .Some(port) }
+            .Err(why) => { note(mut s, "", .Warning, "The menu bar item can't show: ${why}"); s.host.menu_bar.items = []; return }
+        }
+    }
+    let .Some(port) = s.host.menu_bar.port else { return }
+    for h in move std.mem.replace(mut s.host.menu_bar.gone, []) { bloodtype.os.StatusItems.hide(port, h) }
+    for i in mut s.host.menu_bar.items {
+        if !i.stale { continue }
+        i.stale = false
+        i.handle = .Some(bloodtype.os.StatusItems.show(port, i.handle, i.serial, i.item))
+    }
+}
+
+/// Takes every item down, as Blood Type quits.
+fn end_menu_bar(mut s: State) needs { bloodtype.os.StatusItems } {
+    s.host.menu_bar.drop_where({ _ => true })
+    let .Some(port) = std.mem.replace(mut s.host.menu_bar.port, .None) else { return }
+    for h in move std.mem.replace(mut s.host.menu_bar.gone, []) { bloodtype.os.StatusItems.hide(port, h) }
+    bloodtype.os.StatusItems.close(port)
+}

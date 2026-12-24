@@ -36,6 +36,12 @@ pub struct HotkeyState {
     pub refused: Vec<(str, str)> = []
     /// Never reused, so a press on its way when the chords change can't run another action.
     priv last_id: u32 = 0
+    /// The listener for hotkeys of modifiers alone.
+    pub listener: GestureListener = .Off
+    /// Counts the taps recorded, so an old timer ends nothing.
+    pub taps: u64 = 0
+    /// Where this runs: what a desktop allows differs. `.None` in tests.
+    pub session: Option<bloodtype.platform.Session> = .None
 }
 
 pub fn HotkeyState.load(store: bloodtype.store.Store) -> HotkeyState needs { std.sys.Fs } {
@@ -68,7 +74,10 @@ priv fn repair(chord: str) -> str {
 }
 
 /// A chord as it is compared and saved; text that is no chord stays as it is.
-pub fn normal(chord: str) -> str { match bloodtype.launcher.Chord.parse(chord) { .Some(c) => c.text(), .None => chord.clone() } }
+pub fn normal(chord: str) -> str {
+    if bloodtype.os.Gesture.parse(chord) is .Some(g) { return g.text() }
+    match bloodtype.launcher.Chord.parse(chord) { .Some(c) => c.text(), .None => chord.clone() }
+}
 
 priv fn default_of(action: str) -> Option<str> {
     for d in default_keys() { if d.action == action { return .Some(d.chord.clone()) } }
@@ -95,16 +104,19 @@ pub fn Overrides.actions(o: Overrides) -> Vec<str> {
     out
 }
 
-/// The action that has `chord`, other than `except`.
+/// The action that has `chord`, or one that can't work beside it, other than `except`.
 pub fn Overrides.owner(o: Overrides, chord: str, except: str) -> Option<str> {
     let wanted = normal(chord)
-    for action in o.actions() { if action != except && o.chord(action) is .Some(c) { if normal(c) == wanted { return .Some(action.clone()) } } }
+    for action in o.actions() { if action != except && o.chord(action) is .Some(c) { if normal(c) == wanted || clashes(c, wanted) { return .Some(action.clone()) } } }
     .None
 }
 
 /// Gives `action` this chord, or none. Refuses one another action has, naming it.
 pub fn Overrides.bind(mut o: Overrides, action: str, chord: Option<str>) -> Result<(), str> {
-    if chord is .Some(c) { if o.owner(c, action) is .Some(other) { return .Err("${c} is already bound to ${other}") } }
+    if chord is .Some(c) { if o.owner(c, action) is .Some(other) {
+        let theirs = o.chord(other) ?? ""
+        return .Err(if clashes(theirs, c) { "${normal(c)} can't work beside ${theirs}, bound to ${other}: the first tap would run one before the second" } else { "${c} is already bound to ${other}" })
+    } }
     let usual = default_of(action)
     let same = match (chord, usual) { (.Some(c), .Some(d)) => normal(c) == normal(d), (.None, .None) => true, _ => false }
     if same { let _ = o.chords.remove(action) } else { o.chords.insert(action.clone(), chord.clone()) }
@@ -112,7 +124,10 @@ pub fn Overrides.bind(mut o: Overrides, action: str, chord: Option<str>) -> Resu
 }
 
 /// The chords changed: the OS gets the new set on the window's next turn.
-pub fn rebind(mut s: State) { s.native.hotkeys.registration = .Pending }
+pub fn rebind(mut s: State) {
+    s.native.hotkeys.registration = .Pending
+    retry_gestures(mut s)
+}
 
 /// Binds `action` to `chord` (`.None` clears it) and saves; the recorder in Settings and the command
 /// line both come here.
@@ -153,6 +168,7 @@ pub fn HotkeyState.take(mut h: HotkeyState) -> Option<Vec<bloodtype.os.Hotkey>> 
 pub fn hotkey_heard(mut s: State, event: bloodtype.os.HotkeyEvent, mut cmds: ui.Cmds<Msg>) {
     match event {
         .Closed => {}
+        .Made(g) => gesture_made(mut s, g, mut cmds)
         .Bound(list) => {
             let refused: Vec<(str, str)> = []
             for r in list { for b in s.native.hotkeys.bound { if b.id == r.id { refused.push((b.action.clone(), "${b.chord}: ${r.why}")) } } }
@@ -164,15 +180,20 @@ pub fn hotkey_heard(mut s: State, event: bloodtype.os.HotkeyEvent, mut cmds: ui.
             let chord = ""
             for b in s.native.hotkeys.bound { if b.id == id { action = b.action.clone(); chord = b.chord.clone() } }
             // The system takes a bound chord before the window sees it: while recording, it is the chord recorded.
-            if s.settings.recorder is .Recording(wanted) {
+            if s.settings.recorder.listens() is .Some(wanted) {
                 let owner = s.native.hotkeys.changes.owner(chord, wanted)
                 record_hotkey(mut s, .Pressed { chord: normal(chord), owner })
                 return
             }
-            if bloodtype.launcher.ActionId.parse(action) is .Some(does) {
-                if run(mut s, does, Launch { how: .Hotkey }, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
-            }
+            press_hotkey(mut s, action, mut cmds)
         }
+    }
+}
+
+/// Runs what a hotkey is bound to.
+fn press_hotkey(mut s: State, action: str, mut cmds: ui.Cmds<Msg>) {
+    if bloodtype.launcher.ActionId.parse(action) is .Some(does) {
+        if run(mut s, does, Launch { how: .Hotkey }, mut cmds) is .Err(why) { s.toast = .Some(why.clone()) }
     }
 }
 
@@ -182,7 +203,8 @@ pub fn hotkeys_answer(mut s: State, command: bloodtype.control.ItemCommand) -> b
         .HotkeysBind { action, chord } => {
             if !is_known(s, action) { return unknown_action(action) }
             let wanted = normal(chord)
-            if bloodtype.launcher.Chord.parse(chord) is .None { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord" } }
+            if bloodtype.os.Gesture.parse(chord) is .Some(g) { if gesture_problem(s, g) is .Some(why) { return .Error { code: .Invalid, message: "`${wanted}`: ${why}" } } }
+            else if bloodtype.launcher.Chord.parse(chord) is .None { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord" } }
             if bloodtype.os.chord_problem(wanted) is .Some(why) { return .Error { code: .Invalid, message: "`${wanted}` isn't a chord: ${why}" } }
             if s.native.hotkeys.changes.chord(action) is .Some(now) { if normal(now) == wanted { return .Unchanged("${action} is already ${wanted}") } }
             match bind_hotkey(mut s, action, .Some(wanted.clone())) {
@@ -209,7 +231,7 @@ pub fn hotkey_info(s: State, action: str) -> bloodtype.control.HotkeyInfo {
     let title = if s.catalog.get(action) is .Some(item) { item.title.clone() } else { action.clone() }
     for d in default_keys() { if d.action == action { title = d.title.clone() } }
     let refused: Option<str> = .None
-    for r in s.native.hotkeys.refused { if r.0 == action { refused = .Some(r.1.clone()) } }
+    for r in refused_hotkeys(s) { if r.0 == action { refused = .Some(r.1.clone()) } }
     bloodtype.control.HotkeyInfo { action: action.clone(), title, chord: s.native.hotkeys.changes.chord(action), default: default_of(action), refused }
 }
 

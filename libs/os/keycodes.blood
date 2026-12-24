@@ -63,8 +63,8 @@ pub struct Keys {
     pub logo: bool = false
 }
 
-/// Reads a saved chord such as `cmd+shift+space`. `cmd` is the platform's first modifier, as in
-/// `bloodtype.launcher.Chord`: ⌘ on macOS and Ctrl elsewhere; `super` is always that key. Refuses a chord
+/// Reads a saved chord such as `cmd+shift+space`. In a global hotkey `cmd` is a key of its own: ⌘ on
+/// macOS and Super elsewhere, as the recorder saves it and `Chord.hotkey_caps` shows it. Refuses a chord
 /// that would take a key away from typing everywhere: without ⌘, ⌃ or ⌥, only F-keys and Print
 /// Screen may be global.
 pub fn Keys.parse(chord: str, macos: bool) -> Keys fails { Refused } {
@@ -72,8 +72,7 @@ pub fn Keys.parse(chord: str, macos: bool) -> Keys fails { Refused } {
     let name = ""
     for part in chord.lower().split("+") {
         match part.trim() {
-            "cmd" | "command" | "mod" | "⌘" => if macos { keys.logo = true } else { keys.ctrl = true }
-            "super" | "meta" | "logo" | "win" => keys.logo = true
+            "cmd" | "command" | "mod" | "⌘" | "super" | "meta" | "logo" | "win" => keys.logo = true
             "ctrl" | "control" | "⌃" => keys.ctrl = true
             "alt" | "option" | "opt" | "⌥" => keys.alt = true
             "shift" | "⇧" => keys.shift = true

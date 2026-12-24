@@ -1,0 +1,195 @@
+/// The pages of the system's settings, each opened on its own: on macOS what System Settings itself
+/// loads, its extensions in `/System/Library/ExtensionKit`; on Linux the pages Plasma and GNOME install
+/// as hidden `.desktop` files. They change only with the system, and there are hundreds of files to
+/// look through: read them once, on a worker, not with every app scan.
+namespace bloodtype.os
+
+@derive(Eq, Show)
+pub struct SettingsPage {
+    /// What tells it apart, the same on every start.
+    pub id: str
+    pub name: str
+    /// The page it is on, for a part of one ("Zoom" in Accessibility).
+    pub within: Option<str> = .None
+    pub alternate_names: Vec<str> = []
+    pub keywords: Vec<str> = []
+    /// What `launch` opens it by: a link, an old preference pane, or a `.desktop` file.
+    pub target: str
+    /// The file whose icon it has.
+    pub icon: str
+}
+
+pub fn settings_pages(session: bloodtype.platform.Session) -> Vec<SettingsPage> needs { std.sys.Fs } {
+    let out = if std.os.macos() { mac_pages(session.home) } else { linux_pages(session) }
+    out.sort_by_key { p => (p.name.lower(), p.id.clone()) }
+    out
+}
+
+priv const EXTENSIONS: str = "/System/Library/ExtensionKit/Extensions"
+priv const SETTINGS_POINT: str = "com.apple.Settings.extension.ui"
+/// Pages System Settings shows only where there is something for them, which it alone knows. Of those,
+/// these are worth listing anyway.
+priv const LISTED_ANYWAY: [str; 3] = ["com.apple.Mouse-Settings.extension", "com.apple.Trackpad-Settings.extension", "com.apple.Family-Settings.extension"]
+/// Never pages to go to: what is left to set up, and a pair of headphones that is on.
+priv const UNLISTED: [str; 2] = ["com.apple.FollowUpSettings.FollowUpSettingsExtension", "com.apple.HeadphoneSettings"]
+
+fn mac_pages(home: str) -> Vec<SettingsPage> needs { std.sys.Fs } {
+    let langs = languages(home)
+    let out: Vec<SettingsPage> = []
+    let entries = std.sys.Fs.list(EXTENSIONS) ?? []
+    for e in entries {
+        if !e.name.ends_with(".appex") { continue }
+        let path = "${EXTENSIONS}/${e.name}"
+        let bytes = std.sys.Fs.read("${path}/Contents/Info.plist") ?? []
+        // Most are something else; only the few that say so are read properly.
+        if !std.text.from_utf8_lossy(bytes).contains(SETTINGS_POINT) { continue }
+        extension_pages(path, plist(bytes), langs, mut out)
+    }
+    for dir in ["/Library/PreferencePanes", "${home}/Library/PreferencePanes"] {
+        for e in std.sys.Fs.list(dir) ?? [] {
+            if !e.name.ends_with(".prefPane") { continue }
+            let path = "${dir}/${e.name}"
+            let info = plist(std.sys.Fs.read("${path}/Contents/Info.plist") ?? [])
+            let name = plist_text(info, "NSPrefPaneIconLabel") ?? (plist_text(info, "CFBundleName") ?? e.name[0..e.name.len() - ".prefPane".len()].clone())
+            out.push(SettingsPage { id: plist_text(info, "CFBundleIdentifier") ?? path.clone(), name: name.replace("\n", " "), target: path.clone(), icon: path.clone() })
+        }
+    }
+    out
+}
+
+/// The user's languages as System Settings' translations name them ("pt_BR", then "pt"), English last.
+priv fn languages(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let set = plist(std.sys.Fs.read("${home}/Library/Preferences/.GlobalPreferences.plist") ?? [])
+    if set.get_view("AppleLanguages") is .Some(list) {
+        for tag in plist_texts(list) {
+            let parts = tag.split("-")
+            if parts.len() > 1 { out.push("${parts[0]}_${parts[parts.len() - 1]}") }
+            if parts.len() > 2 { out.push("${parts[0]}_${parts[1]}") }
+            out.push(parts[0].clone())
+            // The next one is a second choice, not another name to find it by.
+            break
+        }
+    }
+    out.push("en")
+    out
+}
+
+/// One extension's page, and the parts of it worth going to by themselves.
+priv fn extension_pages(path: str, info: std.json.Value, langs: [str], mut out: Vec<SettingsPage>) needs { std.sys.Fs } {
+    let .Some(id) = plist_text(info, "CFBundleIdentifier") else { return }
+    let .Some(about) = info.get_view("EXAppExtensionAttributes") else { return }
+    if plist_text(about, "EXExtensionPointIdentifier") != .Some(SETTINGS_POINT) { return }
+    let .Some(own) = about.get_view("SettingsExtensionAttributes") else { return }
+    if !(flag(own, "allowsXAppleSystemPreferencesURLScheme")) || UNLISTED.any({ u => u == id }) { return }
+    if flag(own, "providesAvailabilityCheck") && !LISTED_ANYWAY.any({ l => l == id }) { return }
+    let table = plist(std.sys.Fs.read("${path}/Contents/Resources/InfoPlist.loctable") ?? [])
+    let plain = plist_text(info, "CFBundleDisplayName")
+    let english = localized(table, ["en"], "CFBundleDisplayName") ?? (plain.clone() ?? "")
+    let name = localized(table, langs, "CFBundleDisplayName") ?? english.clone()
+    // What its files call it is a last resort: "PowerPreferences" is Battery to everyone else.
+    if id == "com.apple.Battery-Settings.extension" { name = "Battery"; english = "Battery" }
+    if name.is_empty() { return }
+    let target = "x-apple.systempreferences:${id}"
+    let page = SettingsPage { id: id.clone(), name: name.clone(), target: target.clone(), icon: path.clone() }
+    if english != name { page.alternate_names.push(english.clone()) }
+    if plist_text(own, "alt_name") is .Some(other) { page.alternate_names.push(other.clone()) }
+    if plist_text(own, "searchTermsFileName") is .Some(file) {
+        for lang in langs {
+            let bytes = std.sys.Fs.read("${path}/Contents/Resources/${lang}.lproj/${file}.searchTerms") ?? []
+            if bytes.is_empty() { continue }
+            page_parts(plist(bytes), lang == "en", mut page, mut out)
+            break
+        }
+    }
+    out.push(move page)
+}
+
+priv fn flag(v: std.json.Value, key: str) -> bool { match v.get_view(key) { .Some(x) => x.as_bool() ?? false, .None => false } }
+
+priv fn localized(table: std.json.Value, langs: [str], key: str) -> Option<str> {
+    for lang in langs { if table.get_view(lang) is .Some(words) { if plist_text(words, key) is .Some(text) { return .Some(text) } } }
+    .None
+}
+
+/// Parts that are pages: every kind of access apps ask for, and Accessibility's features. A part's
+/// name is its anchor in the link.
+priv const PARTS: [str; 3] = ["Privacy_", "AX_FEATURE_", "AX_VOICEOVER_ENABLED"]
+/// The search terms say what a kind of access allows ("Allow applications to…"); these are the names
+/// the page has for the ones its anchor doesn't spell.
+priv const ACCESS_NAMES: [(str, str); 14] = [
+    ("AllFiles", "Full Disk Access"), ("FilesAndFolders", "Files & Folders"), ("AppBundles", "App Management"), ("ListenEvent", "Input Monitoring"), ("ScreenCapture", "Screen & System Audio Recording")
+    ("AudioCapture", "System Audio Recording"), ("DevTools", "Developer Tools"), ("Motion", "Motion & Fitness"), ("HomeKit", "Home"), ("Media", "Media & Apple Music")
+    ("Analytics", "Analytics & Improvements"), ("Advertising", "Apple Advertising"), ("NudityDetection", "Sensitive Content Warning"), ("PasskeyAccess", "Passkeys Access for Web Browsers")
+]
+/// So many parts are single switches that their names would drown the page's own.
+priv const MOST_WORDS: u64 = 40
+
+/// Reads a page's search terms: its parts become pages, and the rest words to find it by.
+priv fn page_parts(terms: std.json.Value, english: bool, mut page: SettingsPage, mut out: Vec<SettingsPage>) {
+    let std.json.Value.Object { keys, values } = terms else { return }
+    for i in 0..keys.len() {
+        let anchor = keys[i]
+        let .Some(list) = values[i].get_view("localizableStrings") else { continue }
+        let .List { items } = list else { continue }
+        if items.len() == 0 { continue }
+        let title = plist_text(items[0], "title") ?? ""
+        if title.is_empty() { continue }
+        if !PARTS.any({ p => anchor.starts_with(p) }) {
+            for k in 0..items.len() { if plist_text(items[k], "title") is .Some(t) { if keys.len() <= MOST_WORDS && !page.keywords.any({ w => w == t }) { page.keywords.push(t.clone()) } } }
+            continue
+        }
+        let part = SettingsPage {
+            id: "${page.id}?${anchor}", name: title.clone(), within: .Some(page.name.clone())
+            keywords: comma_list(plist_text(items[0], "index") ?? "")
+            target: "${page.target}?${anchor}", icon: page.icon.clone()
+        }
+        if english && anchor.starts_with("Privacy_") { part.keywords.push(title.clone()); part.name = access_name(anchor["Privacy_".len()..anchor.len()].clone()) }
+        out.push(move part)
+    }
+}
+
+/// `SpeechRecognition` as "Speech Recognition".
+priv fn access_name(anchor: str) -> str {
+    for known in ACCESS_NAMES { if known.0 == anchor { return known.1.clone() } }
+    let out = ""
+    for i in 0..anchor.len() {
+        if i > 0 && anchor.byte(i) >= 'A' && anchor.byte(i) <= 'Z' { out.push(" ") }
+        out.push(anchor[i..i + 1])
+    }
+    out
+}
+
+/// Plasma's `kcm_*.desktop` and GNOME's `gnome-*-panel.desktop`, which no menu lists. A page of the
+/// other desktop's is left out: it opens a program that isn't this one's settings.
+fn linux_pages(session: bloodtype.platform.Session) -> Vec<SettingsPage> needs { std.sys.Fs } {
+    let seen: Map<str, bool> = []
+    let out: Vec<SettingsPage> = []
+    let plasma = session.desktops.any { d => d == "KDE" }
+    let gnome = session.desktops.any { d => d == "GNOME" }
+    for dir in session.data_dirs {
+        let files: Vec<(str, str)> = []
+        collect("${dir}/applications", "", 0, mut files)
+        for (id, path) in files {
+            if !(plasma && id.starts_with("kcm") || gnome && id.starts_with("gnome-") && id.ends_with("-panel.desktop")) || seen.contains_str(id) { continue }
+            seen.insert(id.clone(), true)
+            let text = std.sys.Fs.read_text(path) ?? ""
+            if read_page(path, id, text) is .Some(page) { out.push(page.clone()) }
+        }
+    }
+    out
+}
+
+/// The page a desktop file opens: one whose command is the settings program with the page's name.
+fn read_page(path: str, id: str, text: str) -> Option<SettingsPage> {
+    let e = Entry.parse(text)
+    if e.is_true("Hidden") { return .None }
+    let words = split_exec(e.get("Exec") ?? "", .None)
+    if words.len() < 2 { return .None }
+    let program = std.path.file_name(words[0]) ?? words[0].clone()
+    if !["systemsettings", "systemsettings5", "kcmshell6", "kcmshell5", "gnome-control-center"].any({ p => p == program }) { return .None }
+    let .Some(name) = e.get("Name") else { return .None }
+    let keywords = e.list("Keywords")
+    keywords.append_move(comma_list(e.get("X-KDE-Keywords") ?? ""))
+    .Some(SettingsPage { id: id[0..id.len() - ".desktop".len()].clone(), name, keywords: move keywords, target: path.clone(), icon: path.clone() })
+}

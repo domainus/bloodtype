@@ -21,13 +21,16 @@ priv enum Heeded {
     Nothing
 }
 
-/// Reads one text frame.
-priv fn heed(frame: str) -> Heeded {
+/// Reads one text frame. `about` is what the client's model is told of Blood Type.
+/// `more` are tools besides the commands.
+priv fn heed(frame: str, about: str, more: Vec<bloodtype.control.Def> = []) -> Heeded {
     let msg = try { std.json.Value.parse(frame)? } catch { std.json.Bad { .. } => return .Reply { frame: rpc_error(.Null, -32700, "parse error") } }
     let .Some(method) = text_at(msg, "method") else { return .Nothing }
     // A request without an id is a notification.
     if msg.get_view("id") is .None { return .Nothing }
     let id = at(msg, "id")
+    let tools = bloodtype.control.offered()
+    tools.append_cloned(more)
     match method {
         "initialize" => {
             let asked = text_at(msg, "params/protocolVersion") ?? PROTOCOL
@@ -36,14 +39,14 @@ priv fn heed(frame: str) -> Heeded {
                 ("protocolVersion", .Str(version))
                 ("capabilities", json_object([("tools", json_object([("listChanged", .Bool(true))]))]))
                 ("serverInfo", json_object([("name", .Str(BLOOD_TYPE)), ("version", .Str("0.1.0"))]))
-                ("instructions", .Str(ABOUT_BLOOD_TYPE))
+                ("instructions", .Str(about.clone()))
             ])) }
         }
         "ping" => .Reply { frame: rpc_ok(id, json_object([])) }
-        "tools/list" => .Tools { frame: rpc_ok(id, json_object([("tools", json_list(bloodtype.control.offered().map { d => listed(d) }))])) }
+        "tools/list" => .Tools { frame: rpc_ok(id, json_object([("tools", json_list(tools.map { d => listed(d) }))])) }
         "tools/call" => {
             let .Some(tool) = text_at(msg, "params/name") else { return .Reply { frame: rpc_error(id, -32602, "tools/call needs a name") } }
-            if !(bloodtype.control.offered().any { d => bloodtype.control.tool_name(d.name) == tool }) {
+            if !(tools.any { d => bloodtype.control.tool_name(d.name) == tool }) {
                 return .Reply { frame: rpc_error(id, -32602, "unknown tool ${tool}") }
             }
             let given = at(msg, "params/arguments")
@@ -64,7 +67,7 @@ priv fn listed(d: bloodtype.control.Def) -> std.json.Value {
         ("name", .Str(bloodtype.control.tool_name(d.name)))
         ("description", .Str(bloodtype.control.description(d)))
         ("inputSchema", bloodtype.control.schema(d))
-        ("annotations", json_object([("readOnlyHint", .Bool(d.ai is .Read)), ("destructiveHint", .Bool(false)), ("openWorldHint", .Bool(false))]))
+        ("annotations", json_object([("readOnlyHint", .Bool(d.ai is .Read)), ("destructiveHint", .Bool(d.destroys)), ("openWorldHint", .Bool(false))]))
     ])
 }
 

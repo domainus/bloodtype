@@ -1,0 +1,75 @@
+/// Adding, changing and deleting events with EventKit. The full access Blood Type asks for covers it,
+/// so there is no second question, as controlling Calendar has, and Calendar needn't run.
+namespace bloodtype.os
+
+@target(os: "macos")
+pub shareable extern service EventSys {
+    @objc_class("EKEvent") fn event_class() -> Ref
+    @objc("eventWithEventStore:") fn new(class: Ref, store: Ref) -> Ref
+    @objc("calendarWithIdentifier:") fn calendar(store: Ref, id: Ref) -> Option<Ref>
+    @objc("setCalendar:") fn set_calendar(event: Ref, calendar: Ref)
+    @objc("setTitle:") fn set_title(event: Ref, title: Ref)
+    @objc("setAllDay:") fn set_all_day(event: Ref, yes: u8)
+    @objc("setStartDate:") fn set_start(event: Ref, date: Ref)
+    @objc("setEndDate:") fn set_end(event: Ref, date: Ref)
+    @objc("setLocation:") fn set_location(event: Ref, text: Option<Ref>)
+    @objc("setNotes:") fn set_notes(event: Ref, text: Option<Ref>)
+    @objc("setURL:") fn set_url(event: Ref, url: Option<Ref>)
+    @objc("URLWithString:") fn parse_url(class: Ref, text: Ref) -> Option<Ref>
+    @objc("setAlarms:") fn set_alarms(event: Ref, alarms: Option<Ref>)
+    @objc("addAlarm:") fn add_alarm(event: Ref, alarm: Ref)
+    @objc_class("EKAlarm") fn alarm_class() -> Ref
+    @objc("alarmWithRelativeOffset:") fn alarm(class: Ref, seconds: f64) -> Ref
+    @objc("saveEvent:span:commit:error:") fn save(store: Ref, event: Ref, span: i64, commit: u8, mut error: Option<Ref>) -> u8
+    @objc("removeEvent:span:commit:error:") fn remove(store: Ref, event: Ref, span: i64, commit: u8, mut error: Option<Ref>) -> u8
+}
+
+/// `EKSpanThisEvent`.
+priv const THIS_ONE: i64 = 0
+
+fn mac_event_save(port: CalendarPort, d: CalendarDraft) needs { Cf, CalendarSys, EventSys, FileSys } fails { Refused } {
+    if d.problem() is .Some(why) { fail Refused { why } }
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let event = match d.id { .Some(id) => occurrence(port.store, id)?, .None => EventSys.new(EventSys.event_class(), port.store) }
+    if d.calendar is .Some(id) {
+        let .Some(calendar) = EventSys.calendar(port.store, ns(id)) else { fail Refused { why: "That calendar is gone" } }
+        if CalendarSys.writable(calendar) == 0 { fail Refused { why: "That calendar can't be changed" } }
+        // Setting the one it has counts as a move, which one of a repeating event's can't make.
+        let now: Option<str> = if CalendarSys.calendar(event) is .Some(c) { text_of(CalendarSys.calendar_id(c)) } else { .None }
+        if now != .Some(id.clone()) { EventSys.set_calendar(event, calendar) }
+    }
+    if d.title is .Some(title) { EventSys.set_title(event, ns(title)) }
+    if d.all_day is .Some(yes) { EventSys.set_all_day(event, if yes { 1 } else { 0 }) }
+    if d.start is .Some(at) { EventSys.set_start(event, moment(at)) }
+    if d.end is .Some(at) { EventSys.set_end(event, moment(at)) }
+    if d.location is .Some(text) { EventSys.set_location(event, maybe(text)) }
+    if d.notes is .Some(text) { EventSys.set_notes(event, maybe(text)) }
+    if d.url is .Some(text) {
+        let url: Option<Ref> = if text is .Some(t) { EventSys.parse_url(FileSys.url_class(), ns(t)) } else { .None }
+        if text.is_some() && url is .None { fail Refused { why: "That isn't a link" } }
+        EventSys.set_url(event, url)
+    }
+    if d.reminder is .Some(before) {
+        EventSys.set_alarms(event, .None)
+        if before is .Some(minutes) { EventSys.add_alarm(event, EventSys.alarm(EventSys.alarm_class(), minutes * -60.0)) }
+    }
+    let error: Option<Ref> = .None
+    if EventSys.save(port.store, event, THIS_ONE, 1, mut error) == 0 { fail Refused { why: error_text(error) ?? "The calendar didn't take the event" } }
+}
+
+fn mac_event_delete(port: CalendarPort, id: str) needs { Cf, CalendarSys, EventSys, FileSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let error: Option<Ref> = .None
+    if EventSys.remove(port.store, occurrence(port.store, id)?, THIS_ONE, 1, mut error) == 0 { fail Refused { why: error_text(error) ?? "The calendar didn't delete the event" } }
+}
+
+priv fn moment(ms: i64) -> Ref needs { CalendarSys } {
+    if !(std.os.target() is .MacOs) { return NIL }
+    CalendarSys.date(CalendarSys.date_class(), ms.to_f64() / 1000.0)
+}
+
+priv fn maybe(text: Option<str>) -> Option<Ref> needs { Cf } { if text is .Some(t) { .Some(ns(t)) } else { .None } }

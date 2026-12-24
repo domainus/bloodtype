@@ -21,16 +21,21 @@ pub shareable service Desktop {
     fn running(session: bloodtype.platform.Session) -> Vec<Running>
     /// Hides the app; on Linux its windows are minimized.
     fn hide(session: bloodtype.platform.Session, pid: i64) fails { Refused }
+    /// Shows every hidden app again; on Linux, every minimized window. How many there were.
+    fn unhide_all(session: bloodtype.platform.Session) -> u64 fails { Refused }
     /// Presses a media key, or tells the player on Linux.
     fn media(session: bloodtype.platform.Session, key: MediaKey) fails { Refused }
     /// Every process of the app whose bundle is at `path`, those without windows too. Empty on Linux.
     fn instances(path: str) -> Vec<Running>
+    /// The bundle ids of the programs playing or recording sound now. macOS 14.2 and later.
+    fn using_sound() -> Vec<str> fails { Refused }
     /// Presses the paste chord of the app in front: ⌘V, Ctrl+V, or Ctrl+Shift+V in a Linux terminal.
     fn press_paste(session: bloodtype.platform.Session) fails { Refused }
     /// Presses Backspace `count` times.
     fn press_backspace(session: bloodtype.platform.Session, count: u64) fails { Refused }
     /// Presses the Left arrow `count` times.
     fn press_left(session: bloodtype.platform.Session, count: u64) fails { Refused }
+    fn press_return(session: bloodtype.platform.Session) fails { Refused }
     /// Where the pointer is, in points from the main display's top left, for a window dragged by hand:
     /// the pointer stays put inside a window that follows it, so that window's events can't say. Quick,
     /// so fine on the main thread. `.None` on Linux, where a drag reads its window's events.
@@ -41,7 +46,7 @@ pub shareable service Desktop {
     fn stay_responsive()
 }
 
-pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } {
+pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys, SoundSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } {
     fn frontmost(session: bloodtype.platform.Session) -> Option<Running> {
         if std.os.macos() { return mac_frontmost() }
         if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }
@@ -61,12 +66,14 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys,
     }
     fn running(session: bloodtype.platform.Session) -> Vec<Running> { if std.os.macos() { mac_running(.InDock) } else { linux_running(session) } }
     fn hide(session: bloodtype.platform.Session, pid: i64) fails { Refused } { if std.os.macos() { mac_hide(pid)? } else { linux_hide(session, pid)? } }
+    fn unhide_all(session: bloodtype.platform.Session) -> u64 fails { Refused } { if std.os.macos() { mac_unhide_all() } else { linux_unhide_all(session)? } }
     fn media(session: bloodtype.platform.Session, key: MediaKey) fails { Refused } { if std.os.macos() { mac_media(key)? } else { linux_media(session, key)? } }
     fn instances(path: str) -> Vec<Running> {
         if !std.os.macos() { return [] }
         let real = std.sys.Fs.resolve(path) ?? path.clone()
         mac_running(.All).filter { r => if r.path is .Some(p) { p == path || (std.sys.Fs.resolve(p) ?? p.clone()) == real } else { false } }
     }
+    fn using_sound() -> Vec<str> fails { Refused } { if std.os.macos() { mac_using_sound()? } else { fail Refused { why: "Telling which apps use sound isn't supported on Linux" } } }
     fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
         let front = if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }
@@ -83,6 +90,10 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys,
         if session.display is .Wayland && !std.os.macos() { wayland_press_times(count, "Left", 105)?; return }
         press_times(session, count, KEY_LEFT, "Left")?
     }
+    fn press_return(session: bloodtype.platform.Session) fails { Refused } {
+        if session.display is .Wayland && !std.os.macos() { wayland_press_times(1, "Return", 28)?; return }
+        press_times(session, 1, KEY_RETURN, "Return")?
+    }
     fn pointer() -> Option<(f64, f64)> { mac_pointer() }
     fn stay_responsive() { mac_stay_responsive() }
 }
@@ -92,6 +103,7 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys,
 priv const KEY_V: u16 = 9
 const KEY_DELETE: u16 = 51
 priv const KEY_LEFT: u16 = 123
+priv const KEY_RETURN: u16 = 36
 /// `kCGEventFlagMaskCommand`.
 const COMMAND: u64 = 0x10_0000
 
@@ -224,7 +236,7 @@ priv fn wayland_press_times(count: u64, keysym: str, input_code: u16) -> str nee
     let ydo: Vec<str> = ["key"]
     for _ in 0..remaining { ydo.push("${input_code}:1"); ydo.push("${input_code}:0") }
     if tool_ok("ydotool", move ydo) { return "" }
-    let dotool_name = std.text.lower(keysym.clone())
+    let dotool_name = if keysym == "Return" { "enter" } else { std.text.lower(keysym.clone()) }
     let script = ""
     for _ in 0..remaining { script.push("key ${dotool_name}\n") }
     if dotool_keys(script) { return "" }
@@ -298,13 +310,15 @@ fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(
 /// What a paste puts on the clipboard, and leaves there.
 pub enum Pasting {
     Text { text: str }
+    /// Text with its formatting, for apps that take it.
+    Rich { text: str, rich: Rich }
     Files { paths: Vec<str> }
     /// The picture in the PNG file at `path`.
     Image { path: str }
 }
 
 pub fn Pasting.write(p: Pasting, session: bloodtype.platform.Session) needs { Clipboard } fails { Refused } {
-    match p { .Text(text) => Clipboard.write_text(session, text)?, .Files(paths) => Clipboard.write_files(session, paths.clone())?, .Image(path) => Clipboard.write_image(session, path)? }
+    match p { .Text(text) => Clipboard.write_text(session, text)?, .Rich { text, rich } => Clipboard.write_rich(session, text, rich, false)?, .Files(paths) => Clipboard.write_files(session, paths.clone())?, .Image(path) => Clipboard.write_image(session, path)? }
 }
 
 /// Copies `what` and pastes it into the app `pid`, or into the one in front. `back` characters from a
@@ -322,14 +336,25 @@ pub fn paste_into(session: bloodtype.platform.Session, pid: Option<i64>, what: P
 
 /// Replaces the `typed` characters before the caret with `text` (text expansion), by way of the
 /// clipboard, which gets back what it held. Neither step reaches clipboard history.
-pub fn replace_typed(session: bloodtype.platform.Session, typed: u64, text: str, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+pub fn replace_typed(session: bloodtype.platform.Session, typed: u64, text: str, rich: Rich, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
     let before: Clip = try { Clipboard.read(session)? } catch { Refused { .. } => Clip {} }
+    let formatting: Rich = if before.rich { try { Clipboard.read_rich(session)? } catch { Refused { .. } => Rich {} } } else { Rich {} }
     Desktop.press_backspace(session, typed)?
-    Clipboard.write_transient(session, text)?
+    write_passing(session, text, rich)?
     let failure: Option<str> = try { Desktop.press_paste(session)?; caret_back(session, back)?; Option.None } catch { Refused { why } => .Some(why) }
     pause(READ_MS)
-    if !(before.origin is .Concealed) { if before.text is .Some(kept) { Clipboard.write_transient(session, kept)? } }
+    if !(before.origin is .Concealed) { if before.text is .Some(kept) { write_passing(session, kept, formatting)? } }
     if failure is .Some(why) { fail Refused { why: why.clone() } }
+}
+
+priv fn write_passing(session: bloodtype.platform.Session, text: str, rich: Rich) needs { Clipboard } fails { Refused } {
+    if rich.is_empty() { Clipboard.write_transient(session, text)? } else { Clipboard.write_rich(session, text, rich, true)? }
+}
+
+/// Return after a paste, once the app has taken that.
+pub fn enter_after(session: bloodtype.platform.Session) needs { Desktop, std.sys.Clock } fails { Refused } {
+    pause(READ_MS)
+    Desktop.press_return(session)?
 }
 
 priv fn caret_back(session: bloodtype.platform.Session, back: u64) needs { Desktop, std.sys.Clock } fails { Refused } {

@@ -1,0 +1,67 @@
+/// The files that connect a browser (docs/browser.md): its manifest, the script it starts, and the
+/// extension's copy in the data folder, which stays when an update replaces the app.
+namespace bloodtype
+
+pub struct BrowserFiles {
+    pub does: BrowserFile
+    /// Whether it may write at all.
+    pub writes: bool
+    pub data: str
+    pub resources: str
+    /// `BLOODTYPE_HOME`, when this Blood Type runs in folders of its own.
+    pub root: Option<str>
+    pub promise: u64
+}
+
+@derive(Copy, Eq)
+pub enum BrowserFile { Look, Add, Remove }
+
+/// `browser` is the one to add or remove.
+fn browser_files(session: bloodtype.platform.Session, job: BrowserFiles, browser: str) -> HostDone needs { std.sys.Fs, std.sys.Process } {
+    let mac = std.os.macos()
+    let trouble: Option<str> = .None
+    if !(job.does is .Look) {
+        let .Some(b) = bloodtype.browser.known_browser(browser, mac) else { return .Browsers { promise: job.promise, found: [], trouble: .Some("Blood Type can't connect a browser called `${browser}` (bloodtype browser lists them)") } }
+        trouble = try {
+            if job.does is .Add { add_browser(session, job, b)? } else { let path = "${session.home}/${b.manifest_path()}"; if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } }
+            .None
+        } catch { std.sys.IoError { kind, path } => .Some("Couldn't write ${b.name}'s connection: ${std.sys.IoError { kind, path }}") }
+    }
+    let found = [bloodtype.control.BrowserInfo {
+        id: b.id.clone(), name: b.name.clone(), allow: b.allow_command()
+        installed: std.sys.Fs.exists("${session.home}/${b.home}") ?? false
+        added: std.sys.Fs.exists("${session.home}/${b.manifest_path()}") ?? false
+    } for b in bloodtype.browser.known_browsers(mac)]
+    // An update of Blood Type brings a new extension: the copy follows. The browser takes it up when it starts.
+    if job.does is .Look && job.writes && found.any({ f => f.added }) { copy_extension(job.resources, job.data) ?? () }
+    .Browsers { promise: job.promise, found, trouble }
+}
+
+priv fn add_browser(session: bloodtype.platform.Session, job: BrowserFiles, b: bloodtype.browser.Known) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    copy_extension(job.resources, job.data)?
+    let program = if session.appimage.is_empty() { std.sys.Process.self_path()? } else { session.appimage.clone() }
+    // Linux finds the program's own libraries through the script beside it.
+    let suffix = "/lib/bloodtype/bloodtype"
+    if program.ends_with(suffix) {
+        let script = "${program[0..program.len() - suffix.len()]}/bin/bloodtype"
+        if std.sys.Fs.exists(script)? { program = script }
+    }
+    let starter = b.starter_path(job.data, session.home)
+    std.sys.Fs.make_dir_all(std.path.parent(starter) ?? "/")?
+    std.sys.Fs.write_atomic(starter, b.starter(program, job.root))?
+    let file = std.sys.Fs.open(starter, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.set_file_mode(file, 0o755)?
+    std.sys.Fs.make_dir_all("${session.home}/${b.hosts}")?
+    std.sys.Fs.write_atomic("${session.home}/${b.manifest_path()}", b.manifest(starter))?
+}
+
+priv const EXTENSION_FILES: [str; 7] = ["manifest.json", "background.js", "page.js", "popup.html", "popup.js", "icon-48.png", "icon-128.png"]
+
+fn extension_folder(data: str) -> str { "${data}/browser-extension" }
+
+priv fn copy_extension(resources: str, data: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let to = extension_folder(data)
+    std.sys.Fs.make_dir_all(to)?
+    for name in EXTENSION_FILES { std.sys.Fs.write_atomic("${to}/${name}", std.sys.Fs.read("${resources}/browser-extension/${name}")?)? }
+}

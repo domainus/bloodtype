@@ -5,7 +5,7 @@ const NOW: Instant = Instant { secs: 1_797_967_800, nanos: 0 }
 
 /// Made-up rates per euro, as the currency plugin stores them.
 priv const RATES: str = """
-{"rates":{"asOf":"2026-12-09","rates":{"usd":1.1628,"gbp":0.8732,"jpy":181.35,"chf":0.9345,"cad":1.6012,"aud":1.7481,"cny":8.2043,"inr":104.61,"mxn":21.13,"brl":6.302,"sek":10.87,"krw":1712.4,"nzd":2.0118,"btc":0.0000125,"eth":0.000371,"sol":0.00842,"doge":8.12,"usdt":1.163,"usdc":1.1629,"kwd":0.35678,"vnd":30612.5,"cup":27.9}}}
+{"rates":{"asOf":"2026-12-09","rates":{"usd":1.1628,"gbp":0.8732,"jpy":181.35,"chf":0.9345,"cad":1.6012,"aud":1.7481,"cny":8.2043,"inr":104.61,"mxn":21.13,"brl":6.302,"sek":10.87,"krw":1712.4,"nzd":2.0118,"btc":0.0000125,"eth":0.000371,"sol":0.00842,"doge":8.12,"usdt":1.163,"usdc":1.1629,"kwd":0.35678,"vnd":30612.5,"cup":27.9,"idr":19400,"pln":4.27}}}
 """
 
 /// The sets a built-in plugin adds, from running it.
@@ -24,12 +24,13 @@ priv fn sets_of(plugin: str, runtime: str) -> Vec<Added> needs { std.sys.Fs, std
 }
 
 /// At home in New York with every built-in plugin's sets, as the app has it.
-fn everything() -> Calculator needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { bloodtype.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
+fn everything() -> Calculator needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { bloodtype.plugins.BadPlugin, std.sys.IoError, std.Malformed, std.json.Bad } {
     let runtime = std.sys.Fs.read_text("resources/runtime.js")?
     let sets: Vec<Added> = []
     for p in ["currency", "dates", "finance", "percent", "spoken-math", "units"] { for s in move sets_of(p, runtime)? { sets.push(s) } }
     let c = Calculator.new(Zones.load().at_home("America/New_York"))
     assert(c.sync(sets))
+    for r in c.refused { std.sys.Stdio.eprintln("${r.plugin}/${r.text()}") }
     assert(c.refused.is_empty())
     c
 }
@@ -129,7 +130,7 @@ test "explaining lists every reading, best first, and the words read" {
         assert(a.readings[0].phrase_words == 3)
         assert(a.readings[0].result is .Ok(_))
         let .Answer(row) = a.outcome else { assert(false); return }
-        assert(row.text == "92.00 $$")
+        assert(row.text == "$$92.00")
     }
 }
 
@@ -140,6 +141,32 @@ test "a form's date field reads a lone date" {
         assert(c.zones.show(m) == "Wed 23 Dec 2026")
         assert(m.precision == .Day)
         assert(c.moment(NOW, "firefox") is .None)
+    }
+}
+
+/// What the stocks and weather plugins add once such a query is typed.
+test "a phrase with no holes names a fetched value inside a sum" {
+    provide { std.sys.Host } {
+        let old = everything()?
+        let sets = old.given.clone()
+        sets.push(set("stocks", "shares", "{\"id\":\"shares\",\"asOf\":\"10:42\",\"phrases\":[{\"pattern\":\"$$AAPL\",\"body\":\"344.55 usd\"},{\"pattern\":\"$$MSFT\",\"body\":\"500 usd\"}]}")?)
+        sets.push(set("weather", "w0", "{\"id\":\"w0\",\"asOf\":\"10:42\",\"phrases\":[{\"pattern\":\"wind in new york\",\"body\":\"36 km/h to km/h\"},{\"pattern\":\"humidity in paris\",\"body\":\"81% to %\"},{\"pattern\":\"high temperature in paris\",\"body\":\"9 °C to °C\"},{\"pattern\":\"weather in paris\",\"body\":\"\\\"7 °C, Overcast\\\"\"}]}")?)
+        let c = Calculator.new(Zones.load().at_home("America/New_York"))
+        assert(c.sync(sets))
+        assert(c.refused.is_empty())
+        assert(c.analyze(NOW, "humidity in paris").outcome == .Answer(Answer { text: "81%", copy: "81%", as_of: ["w0 as of 10:42"] }))
+        for p in [("$$AAPL", "$$344.55"), ("25 $$AAPL", "$$8,613.75"), ("10 $$aapl + 5 $$MSFT", "$$5,945.50"), ("$$AAPL in EUR", "296.31 EUR"), ("1000 USD / $$MSFT", "2"), ("wind in new york in mph", "22.369363 mph"), ("wind in new york", "36 km/h"), ("humidity in paris", "81%"), ("high temperature in paris", "9 °C"), ("high temperature in paris in °F", "48.2 °F"), ("weather in paris", "7 °C, Overcast"), ("$$20 + $$5", "$$25.00")] {
+            assert("${p.0} is ${row(c, p.0)}" == "${p.0} is ${p.1}")
+        }
+    }
+}
+
+test "a conversion swaps its units when the other way round answers" {
+    provide { std.sys.Host } {
+        let c = everything()?
+        assert(c.swapped(NOW, "10ft in m") == .Some("10 m in ft"))
+        assert(c.swapped(NOW, "100 usd to eur") == .Some("100 eur to usd"))
+        for q in ["2 + 2", "255 in hex", "5pm ldn in sf", "time in tokyo", "#fff as rgb"] { assert(c.swapped(NOW, q) is .None) }
     }
 }
 

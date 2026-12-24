@@ -1,0 +1,153 @@
+/// `Windows.PickRegion`: a grid drawn over a display, to drag out the part a window should fill. The
+/// overlay takes clicks and never the keyboard, so the window it is for stays in front.
+namespace bloodtype
+
+/// A cell: its column and its row.
+@derive(Copy, Eq, Show, Hash)
+pub struct GridCell { pub col: u64, pub row: u64 }
+
+/// Cells side by side, from the top left one.
+@derive(Copy, Eq, Show, Hash)
+pub struct GridArea { pub x: u64, pub y: u64, pub w: u64, pub h: u64 }
+
+fn GridArea.between(a: GridCell, b: GridCell) -> GridArea {
+    let (x, y) = (std.num.min(a.col, b.col), std.num.min(a.row, b.row))
+    GridArea { x, y, w: std.num.max(a.col, b.col) - x + 1, h: std.num.max(a.row, b.row) - y + 1 }
+}
+
+fn GridArea.has(a: GridArea, col: u64, row: u64) -> bool { col >= a.x && col < a.x + a.w && row >= a.y && row < a.y + a.h }
+
+@derive(Copy, Eq, Show, Hash)
+pub enum GridDrag { Waiting, From { start: GridCell, to: GridCell } }
+
+/// The drag's transition. Answers the cells picked, once the button is let go.
+fn grid_drag(mut d: GridDrag, kind: ui.DragKind, at: GridCell) -> Option<GridArea> {
+    match (d, kind) {
+        (_, .Start) => { d = .From { start: at, to: at }; .None }
+        (.From { start, .. }, .Move) => { d = .From { start, to: at }; .None }
+        (.From { start, .. }, .End) => { d = .Waiting; .Some(GridArea.between(start, at)) }
+        // Nothing was pressed here, or the drag was taken away.
+        (_, .Move | .End) => .None
+        (_, .Cancel) => { d = .Waiting; .None }
+    }
+}
+
+pub struct RegionPick {
+    pub from: Caller
+    /// Where the grid goes, from the main display's top left.
+    pub at: Spot
+    pub w: f32
+    pub h: f32
+    pub cols: u64
+    pub rows: u64
+    pub drag: GridDrag = .Waiting
+    /// The displays have been looked at, which its place is counted by.
+    pub placed: bool = false
+}
+
+pub struct Regions { pub now: Option<RegionPick> = .None, pub serial: u64 = 0 }
+
+pub enum RegionMsg {
+    Point { kind: ui.DragKind, at: GridCell }
+    Cancel
+    /// Nobody picked anything.
+    Over { serial: u64 }
+}
+
+/// Left open by mistake, it would be in the way of every click.
+priv const REGION_MS: u64 = 30_000
+priv const CELL_GAP: f32 = 8.0
+
+/// Asked for while one shows, it closes that one: the command toggles it.
+fn pick_region(mut s: State, plugin: str, call: bloodtype.plugins.Call, mut cmds: ui.Cmds<Msg>) {
+    if !std.os.macos() { refuse(mut s, plugin, call.id, "The grid can be drawn over the screen only on macOS so far"); return }
+    if s.host.picking.now.is_some() { close_region(mut s, .None); answer_call(mut s, plugin, call.id, .Null); return }
+    let within = arg(call, 0)
+    let n = [if within.get_view(k) is .Some(v) { v.as_f64() ?? 0.0 } else { 0.0 } for k in ["x", "y", "w", "h"]]
+    let (cols, rows) = (cells(arg(call, 1)), cells(arg(call, 2)))
+    if n[2] <= 0.0 || n[3] <= 0.0 || cols == 0 || rows == 0 { refuse(mut s, plugin, call.id, "a grid needs a place, and 1 to 24 columns and rows"); return }
+    // The launcher would lie over it, and keep the keyboard.
+    dispatch(mut s, .Dismiss, mut cmds)
+    s.host.picking.serial += 1
+    s.host.picking.now = .Some(RegionPick { from: Caller { plugin: plugin.clone(), id: call.id }, at: Spot { x: n[0].to_f32(), y: n[1].to_f32() }, w: n[2].to_f32(), h: n[3].to_f32(), cols, rows })
+    ring_in(mut s, REGION_MS, .Region(.Over(s.host.picking.serial)))
+}
+
+priv fn cells(v: std.json.Value) -> u64 { let n = v.as_f64() ?? 0.0; if n >= 1.0 && n <= 24.0 { n.to_u64() } else { 0 } }
+
+fn region_msg(mut s: State, msg: RegionMsg) {
+    match msg {
+        .Point { kind, at } => {
+            let .Some(pick) = s.host.picking.now.clone() else { return }
+            let picked = grid_drag(mut pick.drag, kind, at)
+            s.host.picking.now = .Some(move pick)
+            if picked.is_some() { close_region(mut s, picked) }
+        }
+        .Cancel => close_region(mut s, .None)
+        // Not from under a drag; letting go ends it.
+        .Over(serial) => if serial == s.host.picking.serial { if s.host.picking.now is .Some(p) { if p.drag is .Waiting { close_region(mut s, .None) } } }
+    }
+}
+
+priv fn close_region(mut s: State, picked: Option<GridArea>) {
+    let .Some(was) = std.mem.replace(mut s.host.picking.now, .None) else { return }
+    answer_call(mut s, was.from.plugin, was.from.id, match picked {
+        .None => .Null
+        .Some(a) => {
+            let o = std.json.object()
+            o.push("x", std.json.Value.from_u64(a.x))
+            o.push("y", std.json.Value.from_u64(a.y))
+            o.push("w", std.json.Value.from_u64(a.w))
+            o.push("h", std.json.Value.from_u64(a.h))
+            std.json.ObjectBuilder.finish(move o)
+        }
+    })
+}
+
+fn declare_region(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let .Some(p) = s.host.picking.now else { return }
+    if !p.placed { return }
+    sh.window_with(.Region, "Blood Type Grid", ui.app.WindowSpec {
+        kind: .OverlayHud { size: ui.app.Size { w: p.w, h: p.h }, origin: .Some(from_top(s, p.at, p.h)) }
+        capacity: 1024
+    })
+}
+
+/// The cells, the ones dragged over in the accent, and over them all what is dragged on and Cancel.
+fn draw_region(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    let .Some(p) = s.host.picking.now else { return }
+    let area: Option<GridArea> = match p.drag { .From { start, to } => .Some(GridArea.between(start, to)), .Waiting => .None }
+    let ground = look.palette.of(.Raised)
+    let accent = look.palette.of(.Accent)
+    v.stack("region", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("cells", ui.Box { w: .Fill, h: .Fill, gap: CELL_GAP, pad: ui.Insets.all(CELL_GAP) }) { mut v =>
+            for row in 0..p.rows {
+                v.row_at("row", row, ui.Box { w: .Fill, h: .Fill, gap: CELL_GAP }) { mut v =>
+                    for col in 0..p.cols {
+                        let lit = if area is .Some(a) { a.has(col, row) } else { false }
+                        let style = v.style(ui.Style { radius: 10.0, bg: .Some(if lit { accent.scale_alpha(0.55) } else { ground.scale_alpha(0.45) }), border_w: 1.0, border: .Some(if lit { accent } else { look.palette.of(.Text).scale_alpha(0.25) }) })
+                        v.col_at("cell", col, ui.Box { style, w: .Fill, h: .Fill }) { mut v => {} }
+                    }
+                }
+            }
+        }
+        v.rect("surface", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        let (cols, rows) = (p.cols, p.rows)
+        v.on_drag { e => .Some(.Host(.Region(.Point { kind: e.kind, at: GridCell { col: cell_at(e.ratio_x(), cols), row: cell_at(e.ratio_y(), rows) } }))) }
+        v.col("foot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets.all(24.0) }) { mut v =>
+            let style = v.style(ui.Style { radius: 19.0, bg: .Some(ground), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)) })
+            v.row("cancel", ui.Box { style, w: .Fixed(110.0), h: .Fixed(38.0), align: .Center, justify: .Center }) { mut v =>
+                v.on_click(.Host(.Region(.Cancel)))
+                kit.label(look, mut v, "text", "Cancel", kit.Type { size: 14.0, weight: 500.0 }, .Text)
+            }
+        }
+    }
+}
+
+/// The cell a share of the way along falls in; a drag may leave the grid.
+fn cell_at(share: f32, count: u64) -> u64 { std.num.min((std.num.max(share, 0.0) * count.to_f32()).to_u64(), count - 1) }
+
+/// For `--snap`: some cells dragged over.
+fn region_scene(mut s: State) {
+    s.host.picking.now = .Some(RegionPick { from: Caller { plugin: "window-management", id: 0 }, at: Spot { x: 0.0, y: 0.0 }, w: kit.PANEL_W, h: kit.PANEL_H, cols: 6, rows: 4, drag: .From { start: GridCell { col: 3, row: 2 }, to: GridCell { col: 1, row: 0 } }, placed: true })
+}

@@ -128,7 +128,9 @@ fn declare_overlays(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 /// Shows the overlay `scene` names, for `--snap`: a meeting's banner, or the HUD.
 fn overlay_scene(mut s: State, scene: str) -> bool {
     match scene {
-        "note" | "note-aside" => { note_scene(mut s, scene == "note-aside"); true }
+        "note" | "note-aside" | "note-code" | "note-menu" => { note_scene(mut s, scene); true }
+        "chat" | "chat-models" | "chat-menu" | "chat-delete" | "chat-import" | "chat-project" | "chat-personal" | "chat-empty" => { chat_scene(mut s, scene); true }
+        "grid" => { region_scene(mut s); true }
         "hud" => { s.host.hud.text = .Some("Copied to Clipboard"); true }
         "banner" => {
             s.host.banner.now = .Some(Banner {
@@ -146,6 +148,7 @@ fn overlay_scene(mut s: State, scene: str) -> bool {
 
 /// The overlay showing, in the middle of a window as big as the launcher's.
 fn draw_overlay(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if s.host.picking.now is .Some(_) { draw_region(s, look, mut v); return }
     let .Some(b) = s.host.banner.now else { draw_hud(s, look, mut v); return }
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.col("window", ui.Box { w: .Fixed(CARD_W + 2.0 * MARGIN), h: .Fixed(b.height()) }) { mut v => draw_banner(s, mut look, mut v) }

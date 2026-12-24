@@ -1,0 +1,48 @@
+/// `bloodtype mcp` as a client meets it.
+namespace bloodtype.ai
+
+/// What the server answers to `input`, line by line.
+priv fn answers_to(input: str, run: |bloodtype.control.Command| -> bloodtype.control.Reply) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for line in input.split("\n") {
+        if answer_line(line, { c => run(c) }) is .Some(answer) {
+            assert(!answer.contains("\n"))
+            out.push(std.json.Value.parse(answer) ?? .Null)
+        }
+    }
+    out
+}
+
+test "a client shakes hands, lists the tools and calls one" {
+    let ran: Vec<str> = []
+    let answers = answers_to("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":\"p\",\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"hotkeys_list\"}}") { c =>
+        ran.push(c.name())
+        bloodtype.control.Reply.done("ok")
+    }
+    assert(answers.len() == 4 && ran == ["hotkeys.list"])
+    assert(text_at(answers[0], "result/protocolVersion") == .Some("2025-06-18"))
+    assert(at(answers[1], "id").encode() == "\"p\"" && at(answers[1], "result").encode() == "{}")
+    assert(list_at(answers[2], "result/tools").len() == bloodtype.control.offered().len())
+    assert(at(answers[3], "result/isError").encode() == "false")
+}
+
+test "what a client gets wrong, and an app that isn't there, are said and not fatal" {
+    let answers = answers_to("nonsense\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"type\",\"arguments\":{\"text\":\"x\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"search\",\"arguments\":{}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"status\"}}") { _ =>
+        bloodtype.control.Reply.error(.NotRunning, "gone")
+    }
+    assert(at(answers[0], "error/code").encode() == "-32700" && at(answers[1], "error/code").encode() == "-32601")
+    // A command that drives the panel is no tool here either.
+    assert(at(answers[2], "error/code").encode() == "-32602")
+    assert(at(answers[3], "result/isError").encode() == "true" && at(answers[4], "result/isError").encode() == "true")
+    assert(at(answers[4], "result/content").encode().contains("Start it"))
+}
+
+test "a tool that deletes or replaces says so, and one that only reads says that" {
+    for d in bloodtype.control.commands() {
+        if d.ai is .Hidden | .Read { assert(!d.destroys) }
+        if d.ai is .Hidden { continue }
+        let hints = at(listed(d), "annotations")
+        assert(at(hints, "readOnlyHint").encode() == "${d.ai is .Read}" && at(hints, "destructiveHint").encode() == "${d.destroys}")
+        if ["uninstall", "remove", "unbind", "delete"].any({ w => d.name.ends_with(w) }) { assert(d.destroys) }
+    }
+}

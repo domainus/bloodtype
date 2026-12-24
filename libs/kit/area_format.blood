@@ -1,0 +1,442 @@
+/// What the format commands do to a note's Markdown: each is a function from the text and what is
+/// selected to one replacement, which is one step to undo.
+namespace bloodtype.kit
+
+@derive(Copy, Eq, Show)
+pub enum Format {
+    Bold
+    Italic
+    Strike
+    Code
+    Link
+    Heading { level: u64 }
+    Quote
+    Fence
+    Bullets
+    Numbers
+    Tasks
+    /// Ticks the selected tasks, or takes the ticks off when all have one.
+    Check
+    /// ↵: a list, a quote and a code block's indentation go on.
+    Break
+    Indent
+    Outdent
+}
+
+/// `with` in place of `from..to`, and what is selected then.
+@derive(Eq, Show)
+pub struct Splice { pub from: u64, pub to: u64, pub with: str, pub anchor: u64, pub caret: u64 }
+
+/// How far ⇥ moves a list's item in: enough to nest under `1. ` as well as under `- `.
+priv const STEP: str = "    "
+
+pub fn Format.on(f: Format, text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    match f {
+        .Bold => emphasised(text, sel, "**")
+        .Italic => emphasised(text, sel, "*")
+        .Strike => emphasised(text, sel, "~~")
+        .Code => emphasised(text, sel, "`")
+        .Link => linked(text, sel)
+        .Fence => fenced(text, sel)
+        .Check => ticked(text, sel)
+        .Break => broken(text, sel)
+        .Indent => indented(text, sel)
+        .Outdent => relined(text, sel) { line, _ => .Some((0, outdent_len(line), "")) }
+        .Quote => {
+            let all = every_line(text, sel) { line => read_leading(line).quotes > 0 }
+            relined(text, sel) { line, _ => .Some(if all { let end = first_quote(line); (0, end, "") } else { (0, 0, "> ") }) }
+        }
+        .Heading(level) => led(text, sel, { lead => lead == .Heading(level) }, { _ => "${std.text.repeat("#", level)} " })
+        .Bullets => led(text, sel, { lead => lead is .Bullet(_) }, { _ => "- " })
+        .Numbers => { let first = number_before(text, sel) + 1; led(text, sel, { lead => lead is .Number { .. } }, { i => "${first + i}. " }) }
+        .Tasks => led(text, sel, { lead => lead is .Task { .. } }, { _ => "- [ ] " })
+    }
+}
+
+/// Ticks the task whose line holds `at`, or unticks it.
+pub fn tick(text: str, sel: ui.FieldSelection, at: u64) -> Option<Splice> {
+    let (from, to) = line_around(text, at)
+    let .Task { box, done, .. } = read_leading(text[from..to]).lead else { return .None }
+    .Some(Splice { from: from + box + 1, to: from + box + 2, with: if done { " " } else { "x" }, anchor: sel.anchor, caret: sel.caret })
+}
+
+/// The line around `at`, without its break.
+pub fn line_around(text: str, at: u64) -> (u64, u64) {
+    let (from, to) = (at, at)
+    while from > 0 && text.byte(from - 1) != '\n' { from -= 1 }
+    while to < text.len() && text.byte(to) != '\n' { to += 1 }
+    (from, to)
+}
+
+/// From the start of the first selected line to the end of the last. A line selected only up to its
+/// start isn't one of them.
+priv fn picked_lines(text: str, sel: ui.FieldSelection) -> (u64, u64) {
+    let last = if sel.end() > sel.start() && text.byte(sel.end() - 1) == '\n' { sel.end() - 1 } else { sel.end() }
+    (line_around(text, sel.start()).0, line_around(text, last).1)
+}
+
+/// Whether `is` holds for every selected line that says something.
+priv fn every_line(text: str, sel: ui.FieldSelection, is: |str| -> bool) -> bool {
+    let (from, to) = picked_lines(text, sel)
+    let any = false
+    for line in text[from..to].clone().split("\n") { if line.trim_view().is_empty() { continue }; if !is(line) { return false }; any = true }
+    any
+}
+
+/// Changes the selected lines: for each, and its number among those changed, the part to replace and
+/// with what. What is selected keeps to the words it was on.
+priv fn relined(text: str, sel: ui.FieldSelection, how: |str, u64| -> Option<(u64, u64, str)>) -> Option<Splice> {
+    let (from, to) = picked_lines(text, sel)
+    let lines = text[from..to].clone().split("\n")
+    let out = ""
+    let (anchor, caret) = (sel.anchor, sel.caret)
+    let at = from
+    let n: u64 = 0
+    for i in 0..lines.len() {
+        let line = lines[i]
+        if i > 0 { out.push("\n") }
+        let started = from + out.len()
+        // Blank lines between others stay as they are.
+        let change: Option<(u64, u64, str)> = if lines.len() > 1 && line.trim_view().is_empty() { .None } else { how(line, n) }
+        if change is .Some((lo, hi, with)) {
+            n += 1
+            out.push(line[0..lo])
+            out.push(with)
+            out.push(line[hi..line.len()])
+            if sel.anchor >= at && sel.anchor <= at + line.len() { anchor = started + carried(sel.anchor - at, lo, hi, with.len()) }
+            if sel.caret >= at && sel.caret <= at + line.len() { caret = started + carried(sel.caret - at, lo, hi, with.len()) }
+        } else {
+            out.push(line)
+            if sel.anchor >= at && sel.anchor <= at + line.len() { anchor = started + sel.anchor - at }
+            if sel.caret >= at && sel.caret <= at + line.len() { caret = started + sel.caret - at }
+        }
+        at += line.len() + 1
+    }
+    // What was selected up to the start of the line after.
+    if sel.anchor > to { anchor = from + out.len() + sel.anchor - to }
+    if sel.caret > to { caret = from + out.len() + sel.caret - to }
+    if text[from..to] == out { return .None }
+    .Some(Splice { from, to, with: out, anchor, caret })
+}
+
+/// Where column `at` goes when `lo..hi` becomes `len` long.
+priv fn carried(at: u64, lo: u64, hi: u64, len: u64) -> u64 { if at < lo { at } else if at >= hi { at - hi + lo + len } else { lo + len } }
+
+/// Gives the selected lines a lead, or takes it off when they all have it. Another kind of lead goes.
+priv fn led(text: str, sel: ui.FieldSelection, has: |LineLead| -> bool, lead: |u64| -> str) -> Option<Splice> {
+    let all = every_line(text, sel) { line => has(read_leading(line).lead) }
+    relined(text, sel) { line, i =>
+        let l = read_leading(line)
+        .Some((l.indent, l.body, if all { "" } else { lead(i) }))
+    }
+}
+
+/// The number of the item right above the selection, or 0.
+priv fn number_before(text: str, sel: ui.FieldSelection) -> u64 {
+    let from = picked_lines(text, sel).0
+    if from == 0 { return 0 }
+    let (lo, hi) = line_around(text, from - 1)
+    match read_leading(text[lo..hi]).lead { .Number { n, .. } => n, _ => 0 }
+}
+
+/// The end of a line's first quote sign.
+priv fn first_quote(line: str) -> u64 {
+    let k: u64 = 0
+    while k < line.len() && line.byte(k) != '>' { k += 1 }
+    k += 1
+    if k < line.len() && line.byte(k) == ' ' { k + 1 } else { std.num.min(k, line.len()) }
+}
+
+priv fn outdent_len(line: str) -> u64 {
+    if line.starts_with("\t") { return 1 }
+    let k: u64 = 0
+    while k < std.num.min(line.len(), STEP.len()) && line.byte(k) == ' ' { k += 1 }
+    k
+}
+
+priv fn indented(text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    let many = text[sel.start()..sel.end()].contains("\n")
+    let (from, to) = line_around(text, sel.caret)
+    let item = match read_leading(text[from..to]).lead { .None | .Heading(_) => false, _ => true }
+    if many || item { return relined(text, sel) { _, _ => .Some((0, 0, STEP)) } }
+    let at = sel.start() + STEP.len()
+    .Some(Splice { from: sel.start(), to: sel.end(), with: STEP, anchor: at, caret: at })
+}
+
+/// How many of `sign` end at `at`, or start there.
+priv fn signs(text: str, at: u64, sign: u8, back: bool) -> u64 {
+    let n: u64 = 0
+    if back { while at > n && text.byte(at - n - 1) == sign { n += 1 } } else { while at + n < text.len() && text.byte(at + n) == sign { n += 1 } }
+    n
+}
+
+/// Whether `n` signs in a row hold `mark`: three asterisks are a bold and an italic.
+priv fn holds(n: u64, mark: str) -> bool { if mark == "*" { n % 2 == 1 } else { n >= mark.len() } }
+
+priv fn emphasised(text: str, sel: ui.FieldSelection, mark: str) -> Option<Splice> {
+    let (len, sign) = (mark.len(), mark.byte(0))
+    if sel.empty() {
+        let at = sel.caret
+        let (before, after) = (signs(text, at, sign, true), signs(text, at, sign, false))
+        // Between signs just put there: they go.
+        if before == len && after == len { return .Some(Splice { from: at - len, to: at + len, with: "", anchor: at - len, caret: at - len }) }
+        let (from, to) = line_around(text, at)
+        // At the end of a marked stretch: on, past the signs.
+        if after >= len && holds(after, mark) && before == 0 && at > from && ends_here(text[from..to], at - from) { return .Some(Splice { from: at, to: at, with: "", anchor: at + len, caret: at + len }) }
+        let inside = at > from && at < to && is_word(text.byte(at - 1)) && is_word(text.byte(at))
+        if !inside { return .Some(Splice { from: at, to: at, with: "${mark}${mark}", anchor: at + len, caret: at + len }) }
+        let (lo, hi) = (at, at)
+        while lo > from && is_word(text.byte(lo - 1)) { lo -= 1 }
+        while hi < to && is_word(text.byte(hi)) { hi += 1 }
+        let .Some(it) = around(text, lo, hi, mark) else { return .None }
+        let moved = it.anchor + (at - lo)
+        return .Some(Splice { anchor: moved, caret: moved, ..it })
+    }
+    // Emphasis can't cross a line's end, so each line gets its own.
+    if !text[sel.start()..sel.end()].contains("\n") {
+        let (lo, hi) = trimmed(text, sel.start(), sel.end())
+        if lo == hi { return .None }
+        return turned(around(text, lo, hi, mark), sel)
+    }
+    let (from, out) = (sel.start(), "")
+    let at = from
+    let lines = text[from..sel.end()].clone().split("\n")
+    let off = true
+    for line in lines { let (lo, hi) = said_part(text, at, at + line.len()); if hi > lo && !is_wrapped(text[lo..hi], mark) { off = false }; at += line.len() + 1 }
+    at = from
+    for i in 0..lines.len() {
+        if i > 0 { out.push("\n") }
+        let end = at + lines[i].len()
+        let (lo, hi) = said_part(text, at, end)
+        if lo == hi || (!off && is_wrapped(text[lo..hi], mark)) { out.push(text[at..end]) }
+        else {
+            out.push(text[at..lo])
+            if off { out.push(text[lo + len..hi - len]) } else { out.push(mark); out.push(text[lo..hi]); out.push(mark) }
+            out.push(text[hi..end])
+        }
+        at = end + 1
+    }
+    let end = from + out.len()
+    turned(.Some(Splice { from, to: sel.end(), with: out, anchor: from, caret: end }), sel)
+}
+
+/// Whether something marked ends at `at`, right before its closing signs.
+priv fn ends_here(line: str, at: u64) -> bool {
+    let dabs = read_md_line(line, Fenced {}).dabs
+    for i in 1..dabs.len() { if dabs[i].from == at { return dabs[i].ink is .Sign && !(dabs[i - 1].ink is .Sign) } }
+    false
+}
+
+/// `s` selected in the direction `sel` was.
+priv fn turned(move s: Option<Splice>, sel: ui.FieldSelection) -> Option<Splice> {
+    let .Some(it) = s else { return .None }
+    if sel.caret >= sel.anchor { return .Some(it.clone()) }
+    .Some(Splice { from: it.from, to: it.to, with: it.with.clone(), anchor: it.caret, caret: it.anchor })
+}
+
+
+/// `from..to` without the spaces at its ends.
+priv fn trimmed(text: str, from: u64, to: u64) -> (u64, u64) {
+    let (lo, hi) = (from, to)
+    while lo < hi && is_space(text.byte(lo)) { lo += 1 }
+    while hi > lo && is_space(text.byte(hi - 1)) { hi -= 1 }
+    (lo, hi)
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' }
+
+/// The same without a list's or a heading's lead, when `from` is where its line starts.
+priv fn said_part(text: str, from: u64, to: u64) -> (u64, u64) {
+    let lead: u64 = if from == 0 || text.byte(from - 1) == '\n' { read_leading(text[from..to]).body } else { 0 }
+    trimmed(text, from + lead, to)
+}
+
+priv fn is_wrapped(words: str, mark: str) -> bool {
+    let sign = mark.byte(0)
+    let n = std.num.min(signs(words, 0, sign, false), signs(words, words.len(), sign, true))
+    words.len() > 2 * mark.len() && holds(n, mark)
+}
+
+/// Marks `lo..hi`, or takes the marks off it, whether they are inside it or right around.
+priv fn around(text: str, lo: u64, hi: u64, mark: str) -> Option<Splice> {
+    let (len, sign) = (mark.len(), mark.byte(0))
+    if is_wrapped(text[lo..hi], mark) { return .Some(Splice { from: lo, to: hi, with: text[lo + len..hi - len].clone(), anchor: lo, caret: hi - 2 * len }) }
+    let n = std.num.min(signs(text, lo, sign, true), signs(text, hi, sign, false))
+    if holds(n, mark) { return .Some(Splice { from: lo - len, to: hi + len, with: text[lo..hi].clone(), anchor: lo - len, caret: hi - len }) }
+    .Some(Splice { from: lo, to: hi, with: "${mark}${text[lo..hi]}${mark}", anchor: lo + len, caret: hi + len })
+}
+
+priv fn linked(text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    let (from, to) = (sel.start(), sel.end())
+    let words = text[from..to].clone()
+    if words.contains("\n") { return .None }
+    let address = !words.contains(" ") && (words.starts_with("http://") || words.starts_with("https://") || words.starts_with("mailto:"))
+    // The caret goes where something is still missing.
+    let at = if address || words.is_empty() { from + 1 } else { to + 3 }
+    .Some(Splice { from, to, with: if address { "[](${words})" } else { "[${words}]()" }, anchor: at, caret: at })
+}
+
+priv fn fenced(text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    let (from, to) = picked_lines(text, sel)
+    // The fences right around go.
+    if from > 0 && to < text.len() {
+        let (above, below) = (line_around(text, from - 1), line_around(text, to + 1))
+        let open = Fenced {}.past(text[above.0..above.1])
+        if open.open() && !open.past(text[below.0..below.1]).open() {
+            let back = from - above.0
+            return .Some(Splice { from: above.0, to: below.1, with: text[from..to].clone(), anchor: sel.anchor - back, caret: sel.caret - back })
+        }
+    }
+    .Some(Splice { from, to, with: "```\n${text[from..to]}\n```", anchor: sel.anchor + 4, caret: sel.caret + 4 })
+}
+
+priv fn ticked(text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    let (from, to) = picked_lines(text, sel)
+    let all = true
+    for line in text[from..to].clone().split("\n") { if read_leading(line).lead is .Task { done: false, .. } { all = false } }
+    relined(text, sel) { line, _ => match read_leading(line).lead {
+        .Task { box, .. } => .Some((box + 1, box + 2, if all { " " } else { "x" }))
+        _ => .None
+    } }
+}
+
+/// The code block the line that starts at `at` is in.
+pub fn fence_at(text: str, at: u64) -> Fenced {
+    let now = Fenced {}
+    let from: u64 = 0
+    while from < at {
+        let to = std.num.min(text.find_from("\n", from) ?? text.len(), text.len())
+        now = now.past(text[from..to])
+        from = to + 1
+    }
+    now
+}
+
+priv fn broken(text: str, sel: ui.FieldSelection) -> Option<Splice> {
+    let (from, to) = (sel.start(), sel.end())
+    let (start, end) = line_around(text, from)
+    let line = text[start..end].clone()
+    let l = read_leading(line)
+    let plain = Splice { from, to, with: "\n", anchor: from + 1, caret: from + 1 }
+    if fence_at(text, start).open() {
+        let lead = std.num.min(l.indent, from - start)
+        return .Some(Splice { with: "\n${line[l.quotes..std.num.max(lead, l.quotes)]}", anchor: from + 1 + std.num.max(lead, l.quotes) - l.quotes, caret: from + 1 + std.num.max(lead, l.quotes) - l.quotes, ..plain })
+    }
+    let goes_on = l.quotes > 0 || !(l.lead is .None | .Heading(_))
+    if !goes_on || from - start < l.body { return .Some(plain) }
+    // ↵ on an item that says nothing ends the list, a quote after its list.
+    if line[l.body..line.len()].trim_view().is_empty() && to <= end {
+        let left = if l.lead is .None { "" } else { line[0..l.quotes].clone() }
+        let at = start + left.len()
+        return .Some(Splice { from: start, to: end, with: left, anchor: at, caret: at })
+    }
+    let next = match l.lead {
+        .Bullet(sign) => "${sign_text(sign)} "
+        .Task { sign, .. } => "${sign_text(sign)} [ ] "
+        .Number { n, sign } => "${n + 1}${sign_text(sign)} "
+        _ => ""
+    }
+    let lead = "\n${line[0..l.indent]}${next}"
+    let at = from + lead.len()
+    let done = Splice { from, to, with: lead.clone(), anchor: at, caret: at }
+    let .Number { n, .. } = l.lead else { return .Some(done) }
+    // The numbers after it move up by one.
+    let rest = line_around(text, to).1
+    let (after, numbers) = renumbered(text, rest, line[0..l.indent], n + 1)
+    if after == rest { return .Some(done) }
+    .Some(Splice { to: after, with: "${lead}${text[to..rest]}${numbers}", ..done })
+}
+
+priv fn sign_text(sign: u8) -> str { std.text.from_scalar(sign.to_u32()) }
+
+/// The items after `at` (a line's end) that count on from `n` at the same indentation, one higher
+/// each: where they end, and their text.
+priv fn renumbered(text: str, at: u64, indent: str, n: u64) -> (u64, str) {
+    let out = ""
+    let (end, known) = (at, n)
+    let pending = ""
+    let from = at + 1
+    while from <= text.len() {
+        let to = line_around(text, from).1
+        let line = text[from..to].clone()
+        let l = read_leading(line)
+        let deeper = line.len() > indent.len() && line.starts_with(indent) && is_blank(line.byte(indent.len()))
+        let same = l.lead is .Number { .. } && line[0..l.indent] == indent
+        if same {
+            let .Number { n: was, sign } = l.lead else { break }
+            if was != known { break }
+            known += 1
+            out.push("${pending}\n${indent}${known}${sign_text(sign)} ${line[l.body..line.len()]}")
+            pending = ""
+            end = to
+        } else if deeper { pending.push("\n${line}") } else { break }
+        from = to + 1
+    }
+    (end, out)
+}
+
+// `<` and `>` hold what is selected, the caret at `>`; `|` is a caret alone.
+priv fn marked_up(text: str) -> (str, ui.FieldSelection) {
+    let at = text.find("|") ?? text.len()
+    if at < text.len() { return ("${text[0..at]}${text[at + 1..text.len()]}", ui.FieldSelection { anchor: at, caret: at }) }
+    let (lo, hi) = (text.find("«") ?? 0, text.find("»") ?? 0)
+    ("${text[0..lo]}${text[lo + 2..hi]}${text[hi + 2..text.len()]}", ui.FieldSelection { anchor: lo, caret: hi - 2 })
+}
+
+priv fn after(f: Format, before: str) -> str {
+    let (text, sel) = marked_up(before)
+    let .Some(s) = f.on(text, sel) else { return "-" }
+    let now = "${text[0..s.from]}${s.with}${text[s.to..text.len()]}"
+    let (lo, hi) = (std.num.min(s.anchor, s.caret), std.num.max(s.anchor, s.caret))
+    if lo == hi { "${now[0..lo]}|${now[lo..now.len()]}" } else { "${now[0..lo]}«${now[lo..hi]}»${now[hi..now.len()]}" }
+}
+
+priv fn check_all(f: Format, cases: [(str, str)]) { for c in cases { let got = after(f, c.0); if got != c.1 { dbg("${c.0} -> ${got}, not ${c.1}") }; assert(got == c.1) } }
+
+test "emphasis goes on, and off again" {
+    check_all(.Bold, [
+        ("a «b» c", "a **«b»** c"), ("a **«b»** c", "a «b» c"), ("a «**b**» c", "a «b» c"), ("a «b » c", "a **«b»**  c")
+        ("|", "**|**"), ("**|**", "|"), ("**a|**", "**a**|"), ("wo|rd x", "**wo|rd** x"), ("**wo|rd** x", "wo|rd x"), ("a |b", "a **|**b")
+        ("a *«b»* c", "a ***«b»*** c"), ("«- a\n\n- b c»", "«- **a**\n\n- **b c**»"), ("«- **a**\n- **b**»", "«- a\n- b»"), ("« »", "-")
+    ])
+    check_all(.Italic, [("«b»", "*«b»*"), ("**«b»**", "***«b»***"), ("***«b»***", "**«b»**"), ("*«b»*", "«b»"), ("|", "*|*")])
+    check_all(.Strike, [("«b»", "~~«b»~~"), ("~~«b»~~", "«b»")])
+    check_all(.Code, [("«a*b»", "`«a*b»`"), ("`«b»`", "«b»")])
+}
+
+test "a link leaves the caret where something is missing" {
+    check_all(.Link, [("|", "[|]()"), ("«Raycast»", "[Raycast](|)"), ("«https://a.b»", "[|](https://a.b)"), ("«a\nb»", "-")])
+}
+
+test "leads replace each other and come off" {
+    check_all(.Heading { level: 2 }, [("a|b", "## a|b"), ("## a|b", "a|b"), ("# |a", "## |a"), ("- a|", "## a|"), ("|", "## |")])
+    check_all(.Bullets, [("«a\n\n  b»\nc", "- «a\n\n  - b»\nc"), ("«- a\n- b\n»c", "«a\nb\n»c"), ("- [x] a|", "- a|"), ("«a\n- b»", "- «a\n- b»")])
+    check_all(.Numbers, [("«a\nb»", "1. «a\n2. b»"), ("3. x\na|", "3. x\n4. a|"), ("1. a|", "a|")])
+    check_all(.Tasks, [("a|", "- [ ] a|"), ("- [x] a|", "a|"), ("1. a|", "- [ ] a|")])
+    check_all(.Quote, [("«a\nb»", "> «a\n> b»"), ("> - a|", "- a|"), ("a|", "> a|")])
+}
+
+test "a task is ticked where it is" {
+    check_all(.Check, [("- [ ] a|", "- [x] a|"), ("  - [x] a|", "  - [ ] a|"), ("«- [ ] a\n- [x] b»", "«- [x] a\n- [x] b»"), ("- a|", "-")])
+    let s = tick("a\n- [ ] b", ui.FieldSelection { anchor: 1, caret: 1 }, 5)
+    assert(s is .Some(it) && it.from == 5 && it.with == "x" && it.caret == 1)
+    assert(tick("a", ui.FieldSelection {}, 0) is .None)
+}
+
+test "a code block goes around lines and off them" {
+    check_all(.Fence, [("a\nb|c", "a\n```\nb|c\n```"), ("```\nb|c\n```", "b|c"), ("|", "```\n|\n```")])
+}
+
+test "a new line goes on with the list" {
+    check_all(.Break, [
+        ("- a|", "- a\n- |"), ("- [x] a|", "- [x] a\n- [ ] |"), ("  3) a|b", "  3) a\n  4) |b"), ("> a|", "> a\n> |"), ("> - a|", "> - a\n> - |"), ("a|", "a\n|"), ("# a|", "# a\n|")
+        ("- a\n- |", "- a\n|"), ("  - |", "|"), ("> |", "|"), ("> - |", "> |"), ("|- a", "\n|- a"), ("- «a\nb» c", "- \n- | c")
+        ("1. a|\n2. b\n   x\n3. c\n9. d", "1. a\n2. |\n3. b\n   x\n4. c\n9. d"), ("1. a|\n1. b", "1. a\n2. |\n1. b")
+        ("```\n- a|\n```", "```\n- a\n|\n```"), ("```\n  a|", "```\n  a\n  |")
+    ])
+}
+
+test "tab moves items, and only text elsewhere" {
+    check_all(.Indent, [("- a|", "    - a|"), ("a|b", "a    |b"), ("«a\nb»", "    «a\n    b»")])
+    check_all(.Outdent, [("    - a|", "- a|"), ("\t- a|", "- a|"), ("  a|", "a|"), ("a|", "-")])
+}

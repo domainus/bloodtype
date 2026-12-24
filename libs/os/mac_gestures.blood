@@ -1,0 +1,93 @@
+/// Hotkeys of modifiers alone on macOS: an event tap that only listens, on a thread of its own, so no key
+/// press waits for it. It needs Input Monitoring: without that a tap sees modifiers move but no key, and
+/// would take ⌘C for a tap of ⌘.
+namespace bloodtype.os
+
+/// The phase between events: which it is, then its parts.
+priv const AT_PHASE: u64 = AT_OWN
+priv const AT_KEYS_DOWN: u64 = AT_OWN + 8
+priv const AT_LEFT: u64 = AT_OWN + 16
+priv const AT_FIRST: u64 = AT_OWN + 24
+priv const AT_WHEN: u64 = AT_OWN + 32
+
+/// `kVK_CapsLock` and `kVK_Function`: modifiers that no gesture uses.
+priv const NOT_OURS: [i64; 2] = [57, 63]
+
+fn mac_gestures_start() -> GesturePort needs { Cf, TapSys, std.os.Libc, std.sys.Net } fails { Refused } {
+    let why = "Hotkeys of modifiers alone need Blood Type turned on under System Settings → Privacy & Security → Input Monitoring"
+    if !mac_grants().input_monitoring { fail Refused { why } }
+    let pipe = pipe_open()?
+    let .Some(context) = tap_start(pipe, .Gestures, []) else {
+        pipe_finish(pipe)
+        close_raw(pipe.read)
+        fail Refused { why }
+    }
+    GesturePort { pipe, context }
+}
+
+fn mac_gestures_stop(port: GesturePort) needs { Cf, TapSys, MainSys, std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    tap_stop(port.context)
+    pipe_finish(port.pipe)
+    Cf.free(port.context)
+}
+
+/// The modifier keys an event's flags say are down. Flags without a side's own bit come from another
+/// app's made-up press, and count as the left.
+fn mod_keys(flags: u64) -> ModKeys {
+    let sides: [(Modifier, u64, u64, u64); 4] = [(.Alt, FLAG_OPTION, 0x20, 0x40), (.Cmd, FLAG_COMMAND, 0x8, 0x10), (.Ctrl, FLAG_CONTROL, 0x1, 0x2000), (.Shift, FLAG_SHIFT, 0x2, 0x4)]
+    let out = ModKeys {}
+    for s in sides {
+        if flags & s.1 == 0 { continue }
+        if flags & s.3 != 0 { out = out.with(ModKeys.of(s.0, true)) }
+        if flags & s.2 != 0 || flags & s.3 == 0 { out = out.with(ModKeys.of(s.0, false)) }
+    }
+    out
+}
+
+priv fn pack_modifier(m: Option<Modifier>) -> u64 { match m { .None => 0, .Some(.Alt) => 1, .Some(.Cmd) => 2, .Some(.Ctrl) => 3, .Some(.Shift) => 4 } }
+priv fn unpack_modifier(n: u64) -> Option<Modifier> { match n { 1 => .Some(.Alt), 2 => .Some(.Cmd), 3 => .Some(.Ctrl), 4 => .Some(.Shift), _ => .None } }
+
+/// A phase as five numbers, for the tap's memory.
+fn pack_phase(p: GesturePhase) -> [u64; 5] {
+    match p {
+        .Rest => [0, 0, 0, 0, 0]
+        .Pressing { keys, since, tapped } => [1, keys.bits.to_u64(), 0, pack_modifier(tapped), since]
+        .Lifting { keys, left, since, tapped } => [2, keys.bits.to_u64(), left.bits.to_u64(), pack_modifier(tapped), since]
+        .Tapped { of, at } => [3, 0, 0, pack_modifier(.Some(of)), at]
+        .Spoiled => [4, 0, 0, 0, 0]
+    }
+}
+
+fn unpack_phase(n: [u64; 5]) -> GesturePhase {
+    let (keys, left) = (ModKeys { bits: n[1].to_u8() }, ModKeys { bits: n[2].to_u8() })
+    match n[0] {
+        1 => .Pressing { keys, since: n[4], tapped: unpack_modifier(n[3]) }
+        2 => .Lifting { keys, left, since: n[4], tapped: unpack_modifier(n[3]) }
+        3 => .Tapped { of: unpack_modifier(n[3]) ?? .Alt, at: n[4] }
+        4 => .Spoiled
+        _ => .Rest
+    }
+}
+
+@c_fn("bloodtype_os_gestures")
+pub fn on_gesture_event(_proxy: Option<Ref>, kind: u32, event: Option<Ref>, context: Option<Ref>) -> Option<Ref> {
+    if !(std.os.target() is .MacOs) { return event }
+    let (.Some(seen), .Some(memory)) = (event, context) else { return event }
+    provide { Cf, TapSys, std.os.Libc, std.sys.Clock = std.sys.Clock.Live } { gesture_event(memory, kind, seen) }
+    event
+}
+
+priv fn gesture_event(memory: Ref, kind: u32, event: Ref) needs { Cf, TapSys, std.os.Libc, std.sys.Clock } {
+    if !(std.os.target() is .MacOs) { return }
+    // What went unseen meanwhile could have been anything.
+    let input: GestureInput = if tap_was_off(memory, kind) { .Other }
+        else if kind == FLAGS_CHANGED && !NOT_OURS.any({ c => c == TapSys.field(event, FIELD_CODE) }) { .Held { keys: mod_keys(TapSys.flags(event)) } }
+        else { .Other }
+    let phase = unpack_phase([peek(memory, AT_PHASE), peek(memory, AT_KEYS_DOWN), peek(memory, AT_LEFT), peek(memory, AT_FIRST), peek(memory, AT_WHEN)])
+    let made = gesture_step(mut phase, input, std.sys.Clock.now() / 1_000_000)
+    let packed = pack_phase(phase)
+    for i in 0u64..5 { poke(memory, AT_PHASE + i * 8, packed[i]) }
+    // While a password is typed its keys go unseen, so a capital letter would look like a tap.
+    if made is .Some(g) && TapSys.secret() == 0 { let text: [u8] = g.text(); pipe_send(Pipe { read: -1, write: peek(memory, TAP_FD).to_i32() }, 1, text) }
+}

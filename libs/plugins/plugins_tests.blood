@@ -12,6 +12,7 @@ priv fn folder(id: str) -> (Manifest, Vec<Module>) needs { std.sys.Fs } fails { 
         let e = f.name.clone()
         if e.ends_with(".js") { modules.push(Module { path: e.clone(), text: std.sys.Fs.read_text("${dir}/${e}")? }) }
     }
+    read_shared("plugins", mut modules)
     (Manifest.read(std.sys.Fs.read_text("${dir}/plugin.toml")?)?, move modules)
 }
 

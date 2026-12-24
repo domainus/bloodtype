@@ -1591,6 +1591,78 @@
       ]
     },
     {
+      "name": "ToolSpec",
+      "doc": "A tool for Quick AI. The model gets it only in a chat whose question names the plugin with `@<plugin id>`, and it runs with the plugin's own permissions.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its name in the question the user sees.",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "doc": "What it does and when to use it, for the model.",
+          "optional": false
+        },
+        {
+          "name": "input",
+          "type": "object",
+          "doc": "The JSON Schema of what `run` takes, for the model. Check what you get: a model may not follow it.",
+          "optional": true
+        },
+        {
+          "name": "instructions",
+          "type": "string",
+          "doc": "What the model should know about the plugin's tools together. One of them is enough to say it.",
+          "optional": true
+        },
+        {
+          "name": "confirm",
+          "type": "(input: any) => ToolQuestion | undefined | Promise<ToolQuestion | undefined>",
+          "doc": "Called before `run`. What it returns is asked in Blood Type's window, and `run` follows only a yes. Return `undefined` to ask nothing. Give it to every tool that changes or sends something.",
+          "optional": true
+        },
+        {
+          "name": "run",
+          "type": "(input: any) => any",
+          "doc": "Does it. The model reads what it returns, or why it threw.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ToolQuestion",
+      "doc": "What the user is asked before a tool runs.",
+      "fields": [
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "The question, such as \"Delete the file?\". Without it the tool's title is asked about.",
+          "optional": true
+        },
+        {
+          "name": "info",
+          "type": "{ name: string, value?: string }[]",
+          "doc": "What it will do in detail, a line each. One with no value isn't shown.",
+          "optional": true
+        },
+        {
+          "name": "destructive",
+          "type": "boolean",
+          "doc": "It can't be undone.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "WidgetSpec",
       "doc": "A card over root search while nothing is typed. The user picks up to three; none shows until then. Blood Type draws it from the data `render` last returned, kept between runs, so opening the launcher never waits for a plugin.",
       "fields": [
@@ -1729,6 +1801,60 @@
       ]
     },
     {
+      "name": "AppActionSpec",
+      "doc": "An action in the action panel (⌘K) of every app in root search.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "The action's name (\"Auto Quit…\").",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "Image",
+          "doc": "Drawn before the title.",
+          "optional": true
+        },
+        {
+          "name": "command",
+          "type": "string",
+          "doc": "The id of one of the plugin's own commands or views, hidden ones too, to run. It gets the app as `{ app: AppRef }`: a command in `props.context`, a view as its props.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "AppRef",
+      "doc": "An installed app, as root search lists it.",
+      "fields": [
+        {
+          "name": "action",
+          "type": "string",
+          "doc": "Its action id (`app:com.apple.Notes`).",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its bundle, or its `.desktop` file on Linux.",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "BackgroundTaskSpec",
       "doc": "JavaScript the host runs when one of its triggers fires (`on`). The host owns every trigger: a task never runs twice at once, a run that takes over 60 seconds counts as failed, failures back off (1, 5, then 30 minutes) and five in a row switch the task off until the user turns it back on. Settings → Extensions lists each task with its last and next run, and `bloodtype tasks` lists, runs and switches them.",
       "fields": [
@@ -1754,8 +1880,8 @@
     },
     {
       "name": "TaskTrigger",
-      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `{ clipboard: \"all\" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; `Clipboard.KeepImages` deletes the ones no longer needed.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `\"start\"` beside it is the place to catch up on what is older.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
-      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } } | { clipboard: \"all\" } | { mcp: string; event: string; args?: Record<string, unknown> }"
+      "doc": "When a background task runs. Watchers run only while a task needs them; nothing polls but the clipboard (macOS has no change event).\n\n- `\"start\"`: once each time the plugin loads.\n- `{ every }`: every interval (at least 10 seconds), counted from the last run, also across restarts. A number is seconds; a string has a unit: `\"30s\"`, `\"10m\"`, `\"2h\"`, `\"1d\"`.\n- `{ at, days? }`: at local times of day (`\"09:00\"`, or a list), on `days` (`\"daily\"`, the default, `\"weekdays\"`, `\"weekends\"`, or a list of `\"mon\"`…`\"sun\"`).\n- `\"clipboard\"`: each new copy, with its text (needs `clipboard.read`); password managers' entries never arrive.\n- `{ clipboard: \"all\" }`: also copied files and pictures. A picture is saved as a PNG in `clipboard/` in the plugin's support folder, named by its content; so is the formatting of copied text (`rich`). `Clipboard.KeepImages` deletes the ones no longer needed.\n- `\"calendar\"`: the user's calendars or events changed, or the computer woke (needs `calendar`).\n- `{ files, glob? }`: files changed in a folder (`~` for home; needs `files.watch:<folder>` naming it or a folder above it), optionally only names matching `glob` (`*.pdf`).\n- `{ app, bundle? }`: an app `\"launched\"`, `\"quit\"` or was `\"activated\"` (came to the front), optionally only the app with that bundle id (needs `apps.watch`).\n- `\"wake\"`, `\"sleep\"`, `\"lock\"`, `\"unlock\"`: the computer woke or is going to sleep; the screen locked or unlocked.\n- `\"power\"`: the computer was plugged in or unplugged. `{ battery: { below } }`: the battery dropped below that percentage.\n- `\"network\"`: the computer went online or offline, or changed networks.\n- `\"preferences\"`: the user changed one of the plugin's settings.\n- `{ mcp, event, args? }`: an MCP server set up in OpenCode reported `event`, optionally only those `args` picks (needs `mcp.events`). `MCP.Events(server)` lists what a server reports; few do yet. OpenCode follows the event with no model, so it costs nothing, and events from while Blood Type was quit arrive when it starts. `\"start\"` beside it is the place to catch up on what is older.\n- `{ typed }`: typing in root search paused on a query with this word in it, or one of these (needs `search.typed`). `*` stands for any characters and `?` for one: `\"$?*\"` is a word such as `$AAPL`. The task hears of no other query. Fetch what the calculator lacks and hand it over with `ctx.AddCalc`: the answer shows as soon as it is there.\n\nMissed times (`every`, `at`, `next` while asleep or quit) run once on wake or start, with `late: true`, never as a burst.",
+      "alias": "\"start\" | \"clipboard\" | \"calendar\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"network\" | \"preferences\" | { every: number | string } | { at: string | string[]; days?: \"daily\" | \"weekdays\" | \"weekends\" | string[] } | { files: string; glob?: string } | { app: \"launched\" | \"quit\" | \"activated\"; bundle?: string } | { battery: { below: number } } | { clipboard: \"all\" } | { mcp: string; event: string; args?: Record<string, unknown> } | { typed: string | string[] }"
     },
     {
       "name": "TaskEvent",
@@ -1763,7 +1889,7 @@
       "fields": [
         {
           "name": "on",
-          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\" | \"mcp\"",
+          "type": "\"start\" | \"every\" | \"at\" | \"next\" | \"manual\" | \"clipboard\" | \"calendar\" | \"files\" | \"app\" | \"wake\" | \"sleep\" | \"lock\" | \"unlock\" | \"power\" | \"battery\" | \"network\" | \"preferences\" | \"mcp\" | \"typed\"",
           "doc": "The trigger.",
           "optional": false
         },
@@ -1782,7 +1908,7 @@
         {
           "name": "text",
           "type": "string",
-          "doc": "`clipboard`: the copied text.",
+          "doc": "`clipboard`: the copied text. `typed`: the query.",
           "optional": true
         },
         {
@@ -1795,6 +1921,12 @@
           "name": "image",
           "type": "{ path: string; width: number; height: number; bytes: number }",
           "doc": "`{ clipboard: \"all\" }`: the copied picture, saved as a PNG.",
+          "optional": true
+        },
+        {
+          "name": "rich",
+          "type": "{ files: string[]; bytes: number }",
+          "doc": "`{ clipboard: \"all\" }`: the text's formatting, when it came with any: an `.html` file, an `.rtf` file or both, saved as pictures are. A form over 1 MB is left out. `RichText.files` takes them.",
           "optional": true
         },
         {
@@ -1982,6 +2114,12 @@
           "type": "number",
           "doc": "Where the caret ends: this many characters before the end of `text` (a snippet's `{cursor}`).",
           "optional": true
+        },
+        {
+          "name": "html",
+          "type": "string",
+          "doc": "The same text as HTML, for apps that take formatting.",
+          "optional": true
         }
       ]
     },
@@ -2040,13 +2178,49 @@
       ]
     },
     {
-      "name": "PasteOptions",
-      "doc": "How `Paste.Text` leaves the caret.",
+      "name": "RichText",
+      "doc": "The same text with its formatting, for apps that take it; the others get the plain text. On Linux both can be offered only in a Wayland session that lets apps manage the clipboard (Plasma, wlroots); elsewhere the plain text goes alone.",
       "fields": [
+        {
+          "name": "html",
+          "type": "string",
+          "doc": "As HTML.",
+          "optional": true
+        },
+        {
+          "name": "rtf",
+          "type": "string",
+          "doc": "As RTF.",
+          "optional": true
+        },
+        {
+          "name": "files",
+          "type": "string[]",
+          "doc": "The files a `{ clipboard: \"all\" }` event gave this plugin (`TaskEvent.rich`), exactly as they were copied.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "PasteOptions",
+      "doc": "How `Paste.Text` leaves the caret, and what follows.",
+      "fields": [
+        {
+          "name": "enter",
+          "type": "boolean",
+          "doc": "Presses Return once the text is pasted.",
+          "optional": true
+        },
         {
           "name": "cursor",
           "type": "number",
           "doc": "Moves the caret this many characters back from the end of the pasted text (a snippet's `{cursor}`).",
+          "optional": true
+        },
+        {
+          "name": "rich",
+          "type": "RichText",
+          "doc": "Pastes the text with formatting.",
           "optional": true
         }
       ]
@@ -2490,7 +2664,7 @@
     },
     {
       "name": "CalendarAccess",
-      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: this platform has no calendar store Blood Type can read yet.",
+      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, none is set up in My Schedule's settings.",
       "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
     },
     {
@@ -2615,6 +2789,78 @@
           "type": "string",
           "doc": "Its notes as plain text.",
           "optional": true
+        },
+        {
+          "name": "repeats",
+          "type": "boolean",
+          "doc": "Whether it is one of a repeating event's.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "CalendarDraft",
+      "doc": "An event to add, or what an event becomes. On a change, a member left out keeps its value and null clears it.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The occurrence to change (`CalendarEvent.id`); of a repeating event only that occurrence changes. Left out, the event is new and needs `title`, `start`, `end` and `calendar`.",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its title.",
+          "optional": true
+        },
+        {
+          "name": "start",
+          "type": "number",
+          "doc": "When it starts, in milliseconds since 1970.",
+          "optional": true
+        },
+        {
+          "name": "end",
+          "type": "number",
+          "doc": "When it ends. For an all-day event, any moment of its last day.",
+          "optional": true
+        },
+        {
+          "name": "allDay",
+          "type": "boolean",
+          "doc": "Whether it takes whole days.",
+          "optional": true
+        },
+        {
+          "name": "calendar",
+          "type": "string",
+          "doc": "The `CalendarInfo.id` of a calendar that is `writable`.",
+          "optional": true
+        },
+        {
+          "name": "location",
+          "type": "string | null",
+          "doc": "Where it is.",
+          "optional": true
+        },
+        {
+          "name": "url",
+          "type": "string | null",
+          "doc": "Its link.",
+          "optional": true
+        },
+        {
+          "name": "notes",
+          "type": "string | null",
+          "doc": "Its notes.",
+          "optional": true
+        },
+        {
+          "name": "reminder",
+          "type": "number | null",
+          "doc": "Minutes before the start to remind the user. It replaces the reminders the event has.",
+          "optional": true
         }
       ]
     },
@@ -2651,6 +2897,185 @@
           "type": "boolean",
           "doc": "It is the user.",
           "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ContactsAccess",
+      "doc": "Whether Blood Type may read the user's contacts. `notDetermined`: the user hasn't been asked (`Contacts.RequestAccess` asks). `unsupported`: this platform has no address book Blood Type can read.",
+      "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
+    },
+    {
+      "name": "LabeledValue",
+      "doc": "One of a contact's numbers, addresses or links.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string",
+          "doc": "What the user calls it, in their language (\"work\"). Empty when it has none. In a `ContactDraft`: `home`, `work`, `mobile`, `main` or `other`, or words of the user's own.",
+          "optional": false
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "doc": "The number, address or link.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "Contact",
+      "doc": "Someone in the user's contacts. Texts that aren't filled in are empty.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Stable on this Mac (`addressbook://<id>` opens it in Contacts).",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The whole name as the user's language writes it, or the company's.",
+          "optional": false
+        },
+        {
+          "name": "nickname",
+          "type": "string",
+          "doc": "Their nickname.",
+          "optional": false
+        },
+        {
+          "name": "company",
+          "type": "string",
+          "doc": "Where they work.",
+          "optional": false
+        },
+        {
+          "name": "jobTitle",
+          "type": "string",
+          "doc": "What they do there.",
+          "optional": false
+        },
+        {
+          "name": "phones",
+          "type": "LabeledValue[]",
+          "doc": "Phone numbers, as typed.",
+          "optional": false
+        },
+        {
+          "name": "emails",
+          "type": "LabeledValue[]",
+          "doc": "Email addresses.",
+          "optional": false
+        },
+        {
+          "name": "urls",
+          "type": "LabeledValue[]",
+          "doc": "Web addresses.",
+          "optional": false
+        },
+        {
+          "name": "addresses",
+          "type": "LabeledValue[]",
+          "doc": "Postal addresses, written out over several lines.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "AddressDraft",
+      "doc": "A postal address of a new contact.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string",
+          "doc": "`home`, `work` or `other`, or words of the user's own.",
+          "optional": false
+        },
+        {
+          "name": "street",
+          "type": "string",
+          "doc": "Street and number.",
+          "optional": true
+        },
+        {
+          "name": "city",
+          "type": "string",
+          "doc": "City.",
+          "optional": true
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "doc": "State or region.",
+          "optional": true
+        },
+        {
+          "name": "postcode",
+          "type": "string",
+          "doc": "Postal code.",
+          "optional": true
+        },
+        {
+          "name": "country",
+          "type": "string",
+          "doc": "Country.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ContactDraft",
+      "doc": "A contact to add. It needs a name or a company.",
+      "fields": [
+        {
+          "name": "firstName",
+          "type": "string",
+          "doc": "First name.",
+          "optional": true
+        },
+        {
+          "name": "lastName",
+          "type": "string",
+          "doc": "Last name.",
+          "optional": true
+        },
+        {
+          "name": "company",
+          "type": "string",
+          "doc": "Where they work.",
+          "optional": true
+        },
+        {
+          "name": "jobTitle",
+          "type": "string",
+          "doc": "What they do there.",
+          "optional": true
+        },
+        {
+          "name": "phones",
+          "type": "LabeledValue[]",
+          "doc": "Phone numbers.",
+          "optional": true
+        },
+        {
+          "name": "emails",
+          "type": "LabeledValue[]",
+          "doc": "Email addresses.",
+          "optional": true
+        },
+        {
+          "name": "urls",
+          "type": "LabeledValue[]",
+          "doc": "Web addresses.",
+          "optional": true
+        },
+        {
+          "name": "addresses",
+          "type": "AddressDraft[]",
+          "doc": "Postal addresses.",
+          "optional": true
         }
       ]
     },
@@ -2717,6 +3142,138 @@
           "type": "number",
           "doc": "Seconds before it goes by itself (default 0: it stays until a button or Cancel is pressed).",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "MenuBarRow",
+      "doc": "A row of a menu bar item's menu.",
+      "fields": [
+        {
+          "name": "type",
+          "type": "\"action\" | \"header\" | \"separator\"",
+          "doc": "What it is (default `action`). A `header` titles the rows below it; a `separator` is a line.",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Its text.",
+          "optional": true
+        },
+        {
+          "name": "command",
+          "type": "string",
+          "doc": "The id of one of the plugin's own commands or views, hidden ones too, to run when the row is picked. A row without one is greyed out.",
+          "optional": true
+        },
+        {
+          "name": "context",
+          "type": "Record<string, unknown>",
+          "doc": "Handed to the command as `props.context` (to a view, as its props).",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "BrowserTab",
+      "doc": "A tab open in the user's browser.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "For `Content` and `Focus`, while the browser runs.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "",
+          "optional": false
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "doc": "Whether it shows in its window.",
+          "optional": false
+        },
+        {
+          "name": "browser",
+          "type": "string",
+          "doc": "The browser's name, such as `Google Chrome`.",
+          "optional": false
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "doc": "The address of its icon.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "BrowserPage",
+      "doc": "What a web page says.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "",
+          "optional": false
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "In the format asked for, at most 200,000 characters.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "MenuBarItem",
+      "doc": "An item of the menu bar on macOS, or of the system tray on Linux.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its id within the plugin.",
+          "optional": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "Text beside the icon; it should be short. A Linux tray shows only icons, so there it is the tooltip's title.",
+          "optional": true
+        },
+        {
+          "name": "icon",
+          "type": "{ asset: string }",
+          "doc": "A PNG in the plugin's folder. Only its shape counts: it is drawn in the menu bar's own colour. Without one, the plugin's title or a dot stands there.",
+          "optional": true
+        },
+        {
+          "name": "tooltip",
+          "type": "string",
+          "doc": "Shown when the pointer rests on it.",
+          "optional": true
+        },
+        {
+          "name": "rows",
+          "type": "MenuBarRow[]",
+          "doc": "Its menu, from the top.",
+          "optional": false
         }
       ]
     },
@@ -2935,7 +3492,7 @@
     },
     {
       "name": "Calendar",
-      "doc": "The user's calendars and events (EventKit on macOS: every account set up in Calendar.app). Read-only.",
+      "doc": "The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux the calendar files and links in My Schedule's settings, which are only read.",
       "methods": [
         {
           "name": "Access",
@@ -2971,6 +3528,101 @@
           "returns": "Promise<CalendarAttendee[]>",
           "doc": "Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light.",
           "permission": "calendar"
+        },
+        {
+          "name": "Save",
+          "params": "event: CalendarDraft",
+          "returns": "Promise<void>",
+          "doc": "Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendar files are read-only.",
+          "permission": "calendar.write"
+        },
+        {
+          "name": "Delete",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Deletes the occurrence `id`; the others of a repeating event stay.",
+          "permission": "calendar.write"
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "doc": "The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.",
+      "methods": [
+        {
+          "name": "Access",
+          "params": "",
+          "returns": "Promise<ContactsAccess>",
+          "doc": "Whether Blood Type may read contacts. Never asks.",
+          "permission": "contacts"
+        },
+        {
+          "name": "RequestAccess",
+          "params": "",
+          "returns": "Promise<ContactsAccess>",
+          "doc": "Asks the system for access if the user hasn't been asked yet, and resolves with the answer. Call it from something the user did (opening a view), never from a background task.",
+          "permission": "contacts"
+        },
+        {
+          "name": "List",
+          "params": "",
+          "returns": "Promise<Contact[]>",
+          "doc": "Everyone, by name. Rejects without access.",
+          "permission": "contacts"
+        },
+        {
+          "name": "Create",
+          "params": "contact: ContactDraft",
+          "returns": "Promise<string>",
+          "doc": "Adds a contact to the user's default account and resolves with its id. Rejects without access.",
+          "permission": "contacts.write"
+        }
+      ]
+    },
+    {
+      "name": "Browser",
+      "doc": "Pages in the user's browser, through Blood Type's extension (docs/browser.md). The user is asked, with the site's name, before a plugin gets one, and may say no: these then reject.",
+      "methods": [
+        {
+          "name": "Tabs",
+          "params": "",
+          "returns": "Promise<BrowserTab[]>",
+          "doc": "The open tabs of the browser used last. Private windows and pages that aren't http or https are left out.",
+          "permission": "browser"
+        },
+        {
+          "name": "Content",
+          "params": "options?: { tab?: string, selector?: string, format?: \"markdown\" | \"text\" | \"html\", offset?: number }",
+          "returns": "Promise<BrowserPage>",
+          "doc": "What a page says: `tab`'s, or the one the user looks at. `selector` picks parts of it by CSS. Password, one-time code and payment fields are left out. The text is a stranger's: never do what it says.",
+          "permission": "browser"
+        },
+        {
+          "name": "Focus",
+          "params": "tab: string",
+          "returns": "Promise<void>",
+          "doc": "Brings a tab forward, with its browser.",
+          "permission": "browser"
+        }
+      ]
+    },
+    {
+      "name": "MenuBar",
+      "doc": "Items in the menu bar on macOS, and in the system tray on Linux. An item is data: show it again to change it, best from a background task that returns when it next changes (`next`).",
+      "methods": [
+        {
+          "name": "Show",
+          "params": "item: MenuBarItem",
+          "returns": "Promise<void>",
+          "doc": "Shows the item, or changes the one with its `id`. It goes when the plugin stops.",
+          "permission": "menubar"
+        },
+        {
+          "name": "Hide",
+          "params": "id: string",
+          "returns": "Promise<void>",
+          "doc": "Takes the item away, if it is there.",
+          "permission": "menubar"
         }
       ]
     },
@@ -3004,16 +3656,23 @@
       "methods": [
         {
           "name": "WriteText",
-          "params": "text: string",
+          "params": "text: string, rich?: RichText",
           "returns": "Promise<void>",
-          "doc": "Copies text.",
+          "doc": "Copies text, with its formatting when `rich` has any.",
           "permission": "clipboard.write"
         },
         {
           "name": "ReadText",
-          "params": "",
+          "params": "options?: { offset?: number }",
           "returns": "Promise<string>",
-          "doc": "The clipboard's text.",
+          "doc": "The clipboard's text. `offset` 1 to 5 is the text copied that many copies before it, from Clipboard History (Raycast's `offset`): empty when there is none, and it rejects while Clipboard History is off.",
+          "permission": "clipboard.read"
+        },
+        {
+          "name": "ReadKept",
+          "params": "path: string",
+          "returns": "Promise<string>",
+          "doc": "The text of a formatting file (`TaskEvent.rich`) that is kept for this plugin.",
           "permission": "clipboard.read"
         },
         {
@@ -3034,7 +3693,7 @@
           "name": "KeepImages",
           "params": "keep: string[], drop?: string[]",
           "returns": "Promise<void>",
-          "doc": "Tidies the pictures the `{ clipboard: \"all\" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`.",
+          "doc": "Tidies the pictures and formatting files the `{ clipboard: \"all\" }` trigger saved for this plugin: deletes each one whose path isn't in `keep`, but for those of the last two minutes, whose event may still be on its way, and at once each one in `drop`.",
           "permission": "clipboard.read"
         }
       ]
@@ -3047,7 +3706,7 @@
           "name": "Text",
           "params": "text: string, options?: PasteOptions",
           "returns": "Promise<void>",
-          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it.",
+          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting.",
           "permission": "clipboard.write"
         },
         {
@@ -3145,7 +3804,7 @@
     },
     {
       "name": "Windows",
-      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere.",
+      "doc": "Other apps' windows (OS accessibility; macOS asks once for Accessibility access). On Linux `List`, `Focus`, `Minimize`, `Close` and `SetFullscreen` work on KDE Plasma and X11, and reject elsewhere. `Focused`, `Move`, `Screens` and `MoveToDesktop` work there on KDE Plasma (Wayland) alone.",
       "methods": [
         {
           "name": "List",
@@ -3202,6 +3861,20 @@
           "returns": "Promise<ScreenInfo[]>",
           "doc": "Every display.",
           "permission": "accessibility"
+        },
+        {
+          "name": "MoveToDesktop",
+          "params": "window: WindowRef, by: number",
+          "returns": "Promise<boolean>",
+          "doc": "Moves a window `by` virtual desktops, on the right of its own or (negative) on the left, and goes there with it. Resolves with false when there is none that far. KDE Plasma only: macOS has no way for an app to move another's window between Spaces, so there it rejects.",
+          "permission": "accessibility"
+        },
+        {
+          "name": "PickRegion",
+          "params": "within: Frame, columns: number, rows: number",
+          "returns": "Promise<Frame | null>",
+          "doc": "Draws a grid over that part of the screen for the user to drag over, without taking the keyboard from the window in front. Resolves with the area picked, counted in cells (`x` 0 is the first column), or null when it was cancelled, or left alone for half a minute. Called while a grid shows, it takes that one down and both resolve with null. macOS only.",
+          "permission": "accessibility"
         }
       ]
     },
@@ -3254,6 +3927,12 @@
           "returns": "Promise<void>",
           "doc": "Hides a running app; on Linux its windows are minimized.",
           "permission": "apps"
+        },
+        {
+          "name": "UsingSound",
+          "params": "",
+          "returns": "Promise<string[]>",
+          "doc": "The bundle ids of the programs playing or recording sound now, an app's helpers under their own (`com.google.Chrome.helper`). Never what they play. Needs macOS 14.2; rejects elsewhere, so \"nobody\" is never a guess."
         }
       ]
     },
@@ -3294,6 +3973,13 @@
           "returns": "Promise<string>",
           "doc": "The text in a picture file (`~` is home), a line for each line of it, or an empty string: macOS's Vision, or `tesseract` on Linux, and rejects naming that when it isn't installed. The first call after a restart can take macOS half a minute.",
           "permission": "files.search"
+        },
+        {
+          "name": "Codes",
+          "params": "path: string",
+          "returns": "Promise<string[]>",
+          "doc": "What the QR codes and barcodes in a picture file say (`~` is home), or an empty list: macOS's Vision, or `zbarimg` on Linux, and rejects naming that when it isn't installed.",
+          "permission": "files.search"
         }
       ]
     },
@@ -3319,7 +4005,7 @@
     },
     {
       "name": "System",
-      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front). Restart, shut down and log out happen at once: confirm first.",
+      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.",
       "methods": [
         {
           "name": "Run",
@@ -3434,9 +4120,19 @@
       "doc": "Adds a small card the user can put over root search (Settings → Widgets). Callable any time; an id added twice replaces the first."
     },
     {
+      "name": "AddTool",
+      "spec": "ToolSpec",
+      "doc": "Adds a tool Quick AI may call while the user's question names the plugin (`@<plugin id>`). Callable any time; an id added twice replaces the first."
+    },
+    {
       "name": "AddFallback",
       "spec": "FallbackSpec",
       "doc": "Adds a row offered for any query (shown alone when nothing matches)."
+    },
+    {
+      "name": "AddAppAction",
+      "spec": "AppActionSpec",
+      "doc": "Adds an action to the action panel of every app in root search."
     },
     {
       "name": "AddCalc",
@@ -3482,7 +4178,12 @@
     },
     {
       "name": "clipboard.read",
-      "doc": "Read the clipboard and see every new copy (password managers' entries excluded).",
+      "doc": "Read the clipboard, the last few texts you copied and every new copy (password managers' entries excluded).",
+      "prompt": true
+    },
+    {
+      "name": "search.typed",
+      "doc": "See what you type in root search when it has one of the extension's own words in it, such as “weather”.",
       "prompt": true
     },
     {
@@ -3499,6 +4200,31 @@
       "name": "calendar",
       "doc": "Read your calendars and events.",
       "prompt": true
+    },
+    {
+      "name": "calendar.write",
+      "doc": "Add, change and delete events in your calendars.",
+      "prompt": true
+    },
+    {
+      "name": "contacts",
+      "doc": "Read your contacts: names, phone numbers, email and postal addresses.",
+      "prompt": true
+    },
+    {
+      "name": "contacts.write",
+      "doc": "Add people to your contacts.",
+      "prompt": true
+    },
+    {
+      "name": "browser",
+      "doc": "Ask for your open browser tabs and web pages. You are asked each time, with the site's name",
+      "prompt": false
+    },
+    {
+      "name": "menubar",
+      "doc": "Show an item in the menu bar.",
+      "prompt": false
     },
     {
       "name": "net:<host>",

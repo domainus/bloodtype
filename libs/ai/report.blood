@@ -28,8 +28,10 @@ pub fn Ai.chat_state(ai: Ai, id: str) -> Option<bloodtype.control.AiState> {
 }
 
 priv fn chat_info(c: Chat, state: Option<bloodtype.control.AiState>) -> bloodtype.control.ChatInfo {
-    bloodtype.control.ChatInfo { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len(), state }
+    bloodtype.control.ChatInfo { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, turns: c.turns.len(), state, project: c.project.clone(), branch_of: parent_of(c.parted) }
 }
+
+priv fn parent_of(parted: Option<Parting>) -> Option<str> { if parted is .Some(p) { .Some(p.chat.clone()) } else { .None } }
 
 /// How Quick AI is, without any chat's text.
 pub fn Ai.report(ai: Ai) -> bloodtype.control.AiReport {
@@ -48,6 +50,7 @@ pub fn Ai.report(ai: Ai) -> bloodtype.control.AiReport {
     bloodtype.control.AiReport {
         state: ai.state(), message, service, bridge: ai.bridge, model, turns: [], permission, question
         chat: .Some(chat_info(ai.live.chat, .None)), background
+        waiting: []
     }
 }
 
@@ -56,6 +59,7 @@ pub fn Ai.report_with(ai: Ai, c: Chat) -> bloodtype.control.Reply {
     let report = ai.report()
     report.chat = .Some(chat_info(c, .None))
     report.turns = turns_of(c)
+    if c.id == ai.live.chat.id { report.waiting = ai.live.later.map { l => l.question.text.clone() } }
     .Ai { report }
 }
 
@@ -79,7 +83,7 @@ priv fn turns_of(c: Chat) -> Vec<bloodtype.control.TurnInfo> {
 
 priv fn history_reply(ai: Ai) -> bloodtype.control.Reply {
     .Chats { chats: ai.chats.map { e => bloodtype.control.ChatInfo {
-        id: e.id.clone(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns, state: ai.chat_state(e.id)
+        id: e.id.clone(), title: e.title.clone(), updated_ms: e.updated_ms, turns: e.turns, state: ai.chat_state(e.id), project: e.project.clone(), branch_of: parent_of(e.parted)
     } } }
 }
 

@@ -14,6 +14,15 @@ pub fn offered() -> Vec<Def> {
     rows
  }
 
+/// The tools only a chat of Quick AI has.
+pub fn chat_tools() -> Vec<Def> { let all = page_tools(); all.append_move(extension_tools()); all }
+
+/// What a chat's call of tool `tool` asks for: one of its own, or a command.
+pub fn chat_command(tool: str, args: std.json.Value) -> Command fails { Usage } {
+    if chat_tools().any({ d => d.name == tool }) { return .Tool { name: tool.clone(), args: args.clone() } }
+    tool_command(tool, args.encode())?
+}
+
 /// The JSON Schema of a tool's arguments.
 pub fn schema(d: Def) -> std.json.Value {
     let properties = std.json.object()

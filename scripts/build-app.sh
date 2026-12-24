@@ -5,7 +5,7 @@
 #   scripts/build-app.sh --install   ...then quit any running Blood Type, replace the one in
 #                                          /Applications, link the CLI, open it
 #
-# macOS grants Accessibility, the camera and calendars to the app that asks, so it has to be a bundle:
+# macOS grants Accessibility, the camera, calendars and contacts to the app that asks, so it has to be a bundle:
 # a bare program run from Terminal borrows Terminal's.
 #
 # Environment:
@@ -75,6 +75,7 @@ plist() {
   <key>NSMicrophoneUsageDescription</key><string>Dictation records what you say while it is on, and turns it into text on this Mac.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
   <key>NSCalendarsUsageDescription</key><string>My Schedule shows your meetings and offers to join them when they start.</string>
+  <key>NSContactsUsageDescription</key><string>Search Contacts finds people to call, message or email, and Create Contact adds new ones.</string>
   <key>NSAppleEventsUsageDescription</key><string>Blood Type runs system actions (lock, empty trash, dark mode) through System Events and Finder.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Toggle Bluetooth turns Bluetooth on and off.</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
@@ -114,7 +115,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # Fonts, icons, plugins and themes: the program finds them here (app/bundle.blood).
 # -L: the plugins and docs among them are links.
 cp -RL "$ROOT/resources/." "$APP/Contents/Resources/"
-rm -rf "$APP/Contents/Resources/raycast/"{test,fixtures}
+rm -rf "$APP/Contents/Resources/raycast/"{test,fixtures} "$APP/Contents/Resources/browser-extension/test"
 cp "$ROOT/icon/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 plist > "$APP/Contents/Info.plist"

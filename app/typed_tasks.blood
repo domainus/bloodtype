@@ -1,0 +1,27 @@
+/// Background tasks that wait for words in root search (`{ typed: ["weather", "$?*"] }`): once typing
+/// pauses, a plugin that knows one of them fetches what the calculator needs to answer. No plugin
+/// runs per keystroke, and none hears of a query without its words.
+namespace bloodtype
+
+/// Long enough that a word being typed asks no service about its first half.
+priv const QUERY_PAUSE_MS: u64 = 400
+
+/// Root search's text changed: wait for a pause if a task wants it.
+fn tasks_typed(mut s: State) {
+    let query = s.query.value.trim().clone()
+    if s.phase is .Hidden || query.is_empty() { return }
+    for t in s.host.tasks.list {
+        if !t.is_off() && t.triggers.any({ g => wants_query(g, query) }) { ring_in(mut s, QUERY_PAUSE_MS, .QueryPaused(query)); return }
+    }
+}
+
+/// Nothing was typed since `query`: its tasks run.
+fn query_paused(mut s: State, query: str) {
+    if s.phase is .Hidden || !s.stack.is_empty() || s.query.value.trim() != query { return }
+    fire_tasks(mut s) { g => if wants_query(g, query) { .Some(.Typed(query.clone())) } else { .None } }
+}
+
+/// Whether one of the query's words matches one of the trigger's.
+fn wants_query(g: bloodtype.plugins.Trigger, query: str) -> bool {
+    g.kind == "typed" && query.split(" ").any({ word => g.words.any({ w => glob_matches(word, w) }) })
+}

@@ -1,0 +1,72 @@
+/// Kept formatting, and codes in pictures.
+namespace bloodtype.os
+
+priv fn nowhere() -> bloodtype.platform.Session { bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] } }
+
+/// A clipboard that always reads as `clip`, with a little HTML.
+priv layer Formatted(clip: Clip): Clipboard {
+    fn read(_session: bloodtype.platform.Session) -> Clip fails { Refused } { clip.clone() }
+    fn write_text(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn write_transient(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn read_rich(_session: bloodtype.platform.Session) -> Rich fails { Refused } { Rich { html: [1, 2] } }
+    fn write_rich(_session: bloodtype.platform.Session, _text: str, _rich: Rich, _transient: bool) fails { Refused } {}
+    fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
+    fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn save_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn changed(_session: bloodtype.platform.Session, mut _watch: ClipWatch) -> bool { true }
+    fn stop(mut _watch: ClipWatch) {}
+}
+
+test "a copy's formatting is kept once for each folder, unless something else was copied since" {
+    provide { std.sys.MemFs, std.sys.Clock = std.sys.Clock.Fixed } {
+        let clip = Clip { text: .Some("Hi"), rich: true }
+        provide { Clipboard = Formatted(clip.clone()) } {
+            let .Some(kept) = keep_rich(nowhere(), clip, ["/a", "/b"]) else { assert(false); return }
+            assert(kept.html && !kept.rtf && kept.bytes == 2)
+            for f in ["/a", "/b"] { assert(read_kept_rich(["${f}/${kept.name}.html"])?.html == [1, 2]) }
+            assert(try { let _ = read_kept_rich(["/a/x.txt"])?; false } catch { Refused { .. } => true })
+            // Told to go, it goes.
+            drop_pictures("/a", [], ["/a/${kept.name}.html"])
+            assert(std.sys.Fs.list("/a")?.is_empty())
+            assert(keep_rich(nowhere(), Clip { text: .Some("Hi") }, ["/c"]) is .None)
+        }
+        // A password copied while the formatting was read.
+        provide { Clipboard = Formatted(Clip { origin: .Concealed }) } { assert(keep_rich(nowhere(), clip, ["/c"]) is .None) }
+        assert(!(std.sys.Fs.exists("/c") ?? false))
+    }
+}
+
+test "a form that is too long is left out, the other stays" {
+    let r = Rich { html: Vec.filled(9, 1), rtf: [1] }.within(8)
+    assert(r.html.is_empty() && r.rtf == [1])
+}
+
+test "zbarimg's codes" {
+    let xml = "<barcodes><source href='a.png'>\n<index num='0'>\n<symbol type='QR-Code' quality='1'><data><![CDATA[https://a.b/?c=1&d=2]]></data></symbol>\n<symbol type='EAN-13'><data><![CDATA[two\nlines]]></data></symbol></index></source></barcodes>"
+    assert(zbar_codes(xml) == ["https://a.b/?c=1&d=2", "two\nlines"])
+    assert(zbar_codes("").is_empty())
+}
+
+test "macOS hands back the forms it was given, and a secret's never" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Cf, ClipSys, AppSys } {
+        let pool = Cf.pool_push()
+        defer Cf.pool_pop(pool)
+        // Its own pasteboard: the user's is left alone.
+        let b = ClipSys.private(ClipSys.board_class())
+        put_text(b, "Hé", false)?
+        assert(read_board(b) == Clip { text: .Some("Hé") })
+        let html = "<b>Hé</b>"
+        let rtf = "{\\rtf1 H}"
+        put_form(b, HTML, html)
+        put_form(b, RTF, rtf)
+        assert(read_board(b) == Clip { text: .Some("Hé"), rich: true })
+        let rich = read_rich_of(b)?
+        assert(std.text.from_utf8_lossy(rich.html) == html && std.text.from_utf8_lossy(rich.rtf) == rtf)
+        let _ = ClipSys.set_string(b, ns(""), ns(TRANSIENT))
+        assert(read_board(b).origin is .Transient)
+        let _ = ClipSys.set_string(b, ns(""), ns(CONCEALED))
+        assert(read_board(b) == Clip { origin: .Concealed })
+        assert(try { let _ = read_rich_of(b)?; false } catch { Refused { .. } => true })
+    }
+}

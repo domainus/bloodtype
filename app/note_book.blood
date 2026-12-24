@@ -1,0 +1,111 @@
+/// What Blood Type remembers about the notes, which stay plain files: the pinned ones, and when each
+/// was last opened. Both go by the file's name, so they follow a note that is renamed here.
+namespace bloodtype
+
+@derive(Eq, Show, std.Json)
+pub struct NoteOpened { pub name: str, pub ms: u64 }
+
+@derive(Eq, Show, std.Json)
+pub struct NoteBook {
+    /// In the order they were pinned, which is the order ⌘1 to ⌘9 open them in.
+    pub pinned: Vec<str> = []
+    /// The last opened first.
+    pub opened: Vec<NoteOpened> = []
+}
+
+/// How many notes' opening is remembered.
+priv const MOST_OPENED: u64 = 200
+
+/// Pins `name`, or unpins it. False when it already was.
+pub fn NoteBook.pin(mut b: NoteBook, name: str, on: bool) -> bool {
+    if b.pinned.contains(name) == on { return false }
+    if on { b.pinned.push(name.clone()) } else { b.pinned = [p.clone() for p in b.pinned if p != name] }
+    true
+}
+
+pub fn NoteBook.touch(mut b: NoteBook, name: str, ms: u64) {
+    let opened: Vec<NoteOpened> = [NoteOpened { name: name.clone(), ms }]
+    for o in b.opened { if o.name != name && opened.len() < MOST_OPENED { opened.push(o.clone()) } }
+    b.opened = opened
+}
+
+pub fn NoteBook.rename(mut b: NoteBook, was: str, now: str) {
+    b.pinned = [if p == was { now.clone() } else { p.clone() } for p in b.pinned]
+    b.opened = [NoteOpened { name: if o.name == was { now.clone() } else { o.name.clone() }, ms: o.ms } for o in b.opened]
+}
+
+pub fn NoteBook.forget(mut b: NoteBook, name: str) {
+    b.pinned = [p.clone() for p in b.pinned if p != name]
+    b.opened = [o.clone() for o in b.opened if o.name != name]
+}
+
+/// The notes as a list shows them, of names and when each changed: the pinned ones, then the one
+/// opened or changed last.
+pub fn NoteBook.sorted(b: NoteBook, notes: [(str, i64)]) -> Vec<(str, i64)> {
+    let opened: Map<str, i64> = []
+    for o in b.opened { opened.insert(o.name.clone(), o.ms.to_i64() * 1_000_000) }
+    let rest: Vec<(i64, (str, i64))> = []
+    let out: Vec<(str, i64)> = []
+    for p in b.pinned { for n in notes { if n.0 == p { out.push(n.clone()) } } }
+    for n in notes { if !b.pinned.contains(n.0) { rest.push((std.num.max(n.1, opened.get(n.0) ?? 0), n.clone())) } }
+    rest.sort_by { (a: (i64, (str, i64)), b: (i64, (str, i64))) -> Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+    for r in rest { out.push(r.1.clone()) }
+    out
+}
+
+/// The notes the window has shown, for ⌘[ and ⌘]: as a browser's pages, going on from an earlier one
+/// drops those after it.
+@derive(Eq, Show)
+pub struct NoteTrail { pub names: Vec<str> = [], pub at: u64 = 0 }
+
+/// Where a step back or ahead leads.
+pub fn NoteTrail.beside(t: NoteTrail, back: bool) -> Option<str> {
+    if back { if t.at > 0 { .Some(t.names[t.at - 1].clone()) } else { .None } }
+    else if t.at + 1 < t.names.len() { .Some(t.names[t.at + 1].clone()) } else { .None }
+}
+
+pub fn NoteTrail.show(mut t: NoteTrail, name: str) {
+    if t.at < t.names.len() && t.names[t.at] == name { return }
+    if t.beside(true) == .Some(name.clone()) { t.at -= 1; return }
+    if t.beside(false) == .Some(name.clone()) { t.at += 1; return }
+    let kept = if t.names.is_empty() { 0 } else { t.at + 1 }
+    t.names = [t.names[i].clone() for i in 0..kept]
+    t.names.push(name.clone())
+    if t.names.len() > 50 { let _ = t.names.try_remove(0) }
+    t.at = t.names.len() - 1
+}
+
+pub fn NoteTrail.rename(mut t: NoteTrail, was: str, now: str) { t.names = [if n == was { now.clone() } else { n.clone() } for n in t.names] }
+
+/// A note that is gone, or was never written.
+pub fn NoteTrail.forget(mut t: NoteTrail, name: str) {
+    let names: Vec<str> = []
+    let at = t.at
+    for i in 0..t.names.len() { if t.names[i] != name { names.push(t.names[i].clone()) } else if i < t.at || (i == t.at && i > 0) { at -= 1 } }
+    t.names = names
+    t.at = if t.names.is_empty() { 0 } else { std.num.min(at, t.names.len() - 1) }
+}
+
+@derive(Copy, Eq, Show)
+pub struct NoteCount { pub words: u64 = 0, pub chars: u64 = 0 }
+
+/// A list's sign or a heading's is no word.
+pub fn note_count(text: str) -> NoteCount {
+    let (words, chars): (u64, u64) = (0, 0)
+    // Whether the run has something said in it, not only signs.
+    let said = false
+    for c in text.chars() {
+        let n: u32 = c
+        chars += 1
+        if n == 32 || (n >= 9 && n <= 13) || n == 160 { if said { words += 1 }; said = false; continue }
+        if n > 160 || (n >= 48 && n <= 57) || (n | 32 >= 97 && n | 32 <= 122) { said = true }
+    }
+    NoteCount { words: if said { words + 1 } else { words }, chars }
+}
+
+/// Today's note: its file's name, which sorts by date, and its heading.
+pub fn daily_note(at: std.time.DateTime) -> (str, str) {
+    let day = std.time.format_civil(at, "%d")
+    if day.starts_with("0") { day = day[1..day.len()].clone() }
+    (std.time.format_civil(at, "%Y-%m-%d"), "# ${std.time.format_civil(at, "%A, %B")} ${day}, ${std.time.format_civil(at, "%Y")}\n\n")
+}

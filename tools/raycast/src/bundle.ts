@@ -29,10 +29,12 @@ export interface Bundle {
 }
 
 const q = JSON.stringify;
+/** The names its commands, tools and widgets have in `entries`. */
+const partsOf = ({ config: c }: Extension): string[] => c.commands.map((x) => x.name).concat((c.tools || []).map((x) => `tools/${x.name}`), (c.widgets || []).map((x) => `widgets/${x.name}`));
 
 /** `require` keeps each command's module unrun until it is first opened. */
 function sandboxEntry(e: Extension): string {
-  const loaders = e.config.commands.map((c) => `  ${q(c.name)}: () => require(${q(e.entries[c.name])}),`);
+  const loaders = partsOf(e).map((name) => `  ${q(name)}: () => require(${q(e.entries[name])}),`);
   return [
     `require(${q(join(RUNTIME, "globals.ts"))});`, `const { launch } = require(${q(join(RUNTIME, "launcher.ts"))});`, `const plugin = require("@bloodtype/plugin");`,
     `const config = ${JSON.stringify(e.config, null, 2)};`, "const commands = {", ...loaders, "};", "module.exports = plugin.defineLauncher((ctx) => launch(ctx, config, commands));",
@@ -40,7 +42,7 @@ function sandboxEntry(e: Extension): string {
 }
 
 function bunEntry(e: Extension): string {
-  const loaders = e.config.commands.map((c) => `  ${q(c.name)}: () => import(${q(e.entries[c.name])}),`);
+  const loaders = partsOf(e).map((name) => `  ${q(name)}: () => import(${q(e.entries[name])}),`);
   return [`import ${q(join(BUN, "globals.ts"))};`, `import { serve } from ${q(join(BUN, "serve.ts"))};`, `serve(${JSON.stringify(e.config)}, {`, ...loaders, "});"].join("\n");
 }
 

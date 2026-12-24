@@ -1,0 +1,111 @@
+/// The floating note's own menu (⌘K): every format with its shortcut, and what else is done with the
+/// note. It lies in the window's corner, as Raycast's, and scrolls where the window is small.
+namespace bloodtype
+
+pub struct NoteMenu { pub pick: u64 = 0, pub offset: f32 = 0.0 }
+
+pub enum NoteMenuDoes { Open, Shut, Step { by: i64 }, Wheel { dy: f32 }, Press, Choose { row: u64 } }
+
+@derive(Copy)
+priv enum NoteAct { Format { how: kit.Format }, Pin, Copy { form: NoteForm } }
+
+priv struct NoteRow { title: str, icon: str, chord: str = "", does: NoteAct }
+
+/// The rows after which a line is drawn.
+priv const NOTE_BREAKS: [u64; 2] = [9, 14]
+
+/// `bare` is a note with nothing in it, which can't be pinned or copied.
+priv fn note_rows(pinned: bool, bare: bool) -> Vec<NoteRow> {
+    let rows: Vec<NoteRow> = [
+        NoteRow { title: "Heading 1", icon: "heading-1", chord: "cmd+alt+1", does: .Format(.Heading(1)) }
+        NoteRow { title: "Heading 2", icon: "heading-2", chord: "cmd+alt+2", does: .Format(.Heading(2)) }
+        NoteRow { title: "Heading 3", icon: "heading-3", chord: "cmd+alt+3", does: .Format(.Heading(3)) }
+        NoteRow { title: "Bullet List", icon: "list", chord: "cmd+shift+8", does: .Format(.Bullets) }
+        NoteRow { title: "Numbered List", icon: "list-ordered", chord: "cmd+shift+7", does: .Format(.Numbers) }
+        NoteRow { title: "Task List", icon: "list-todo", chord: "cmd+shift+9", does: .Format(.Tasks) }
+        NoteRow { title: "Check or Uncheck", icon: "square-check", chord: "cmd+enter", does: .Format(.Check) }
+        NoteRow { title: "Quote", icon: "text-quote", chord: "cmd+shift+b", does: .Format(.Quote) }
+        NoteRow { title: "Code Block", icon: "square-code", chord: "cmd+alt+c", does: .Format(.Fence) }
+        NoteRow { title: "Bold", icon: "bold", chord: "cmd+b", does: .Format(.Bold) }
+        NoteRow { title: "Italic", icon: "italic", chord: "cmd+i", does: .Format(.Italic) }
+        NoteRow { title: "Strikethrough", icon: "strikethrough", chord: "cmd+shift+s", does: .Format(.Strike) }
+        NoteRow { title: "Code", icon: "code", chord: "cmd+e", does: .Format(.Code) }
+        NoteRow { title: "Link", icon: "link", chord: "cmd+l", does: .Format(.Link) }
+    ]
+    if bare { return rows }
+    rows.push(NoteRow { title: if pinned { "Unpin Note" } else { "Pin Note" }, icon: if pinned { "pin-off" } else { "pin" }, chord: "cmd+shift+p", does: .Pin })
+    rows.push(NoteRow { title: "Copy as Markdown", icon: "copy", does: .Copy(.Markdown) })
+    rows.push(NoteRow { title: "Copy as HTML", icon: "copy", does: .Copy(.Html) })
+    rows.push(NoteRow { title: "Copy as Plain Text", icon: "copy", does: .Copy(.Plain) })
+    rows
+}
+
+priv fn Notes.rows(n: Notes) -> Vec<NoteRow> { note_rows(n.book.pinned.contains(n.paper.name), n.paper.is_empty()) }
+
+/// How far down row `i` starts; of the row after the last, the height of them all.
+priv fn note_row_top(i: u64, count: u64) -> f32 {
+    let above: f32 = 0.0
+    for b in NOTE_BREAKS { if i >= b && b < count { above += kit.MENU_RULE_H } }
+    kit.MENU_PAD + i.to_f32() * kit.MENU_ROW_H + above
+}
+
+/// How much of the menu the window has room for.
+priv fn note_menu_view(tall: f32, count: u64) -> f32 { std.num.max(std.num.min(note_row_top(count, count) + kit.MENU_PAD, tall - NOTE_BAR - NOTE_FOOT - 4.0), kit.MENU_ROW_H) }
+
+fn note_menu_step(mut s: State, does: NoteMenuDoes, mut cmds: ui.Cmds<Msg>) {
+    let Some(m) = s.notes.menu else {
+        if does is .Open { s.notes.menu = .Some(NoteMenu {}) }
+        return
+    }
+    let rows = s.notes.rows()
+    let view = note_menu_view(s.notes.place.h, rows.len())
+    let most = std.num.max(note_row_top(rows.len(), rows.len()) + kit.MENU_PAD - view, 0.0)
+    match does {
+        .Open | .Shut => s.notes.menu = .None
+        .Wheel(dy) => s.notes.menu = .Some(NoteMenu { pick: m.pick, offset: std.num.clamp(m.offset + dy, 0.0, most) })
+        .Step(by) => {
+            let n = rows.len().to_i64()
+            let pick = ((m.pick.to_i64() + by + n) % n).to_u64()
+            let top = note_row_top(pick, rows.len())
+            let least = std.num.max(top + kit.MENU_ROW_H + kit.MENU_PAD - view, 0.0)
+            s.notes.menu = .Some(NoteMenu { pick, offset: std.num.clamp(std.num.min(std.num.max(m.offset, least), top - kit.MENU_PAD), 0.0, most) })
+        }
+        .Press => choose_note_row(mut s, m.pick, mut cmds)
+        .Choose(row) => choose_note_row(mut s, row, mut cmds)
+    }
+}
+
+priv fn choose_note_row(mut s: State, row: u64, mut cmds: ui.Cmds<Msg>) {
+    let rows = s.notes.rows()
+    s.notes.menu = .None
+    cmds.focus(kit.area_caret(note_area()))
+    if row >= rows.len() { return }
+    note_step(mut s, match rows[row].does { .Format(how) => .Edit(.Format(how)), .Pin => .Pin, .Copy(form) => .Copy(form) }, mut cmds)
+}
+
+/// The menu over the page, in the corner its button is in.
+fn draw_note_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, tall: f32) {
+    let .Some(m) = s.notes.menu else { return }
+    let rows = s.notes.rows()
+    let view = note_menu_view(tall, rows.len())
+    let w = std.num.min(kit.MENU_W, wide - 2.0 * kit.MENU_INSET)
+    v.rect("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+    v.on_click(.Note(.Menu(.Shut)))
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: kit.MENU_INSET, bottom: NOTE_FOOT, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let box = ui.Box { w: .Fixed(w), h: .Fixed(view), style: kit.floating(look, mut v) }
+        v.stack("menu", box) { mut v =>
+            v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - m.offset, sticky: .None, count: 1 }) { mut v =>
+                v.col("all", ui.Box { w: .Fill, h: .Fixed(note_row_top(rows.len(), rows.len()) + kit.MENU_PAD), pad: ui.Insets.xy(kit.MENU_PAD, kit.MENU_PAD) }) { mut v =>
+                    for i in 0..rows.len() {
+                        if NOTE_BREAKS.any({ b => b == i }) { v.col_at("break", i, ui.Box { h: .Fixed(kit.MENU_RULE_H), justify: .Center }) { mut v => kit.rule(look, mut v, "line", look.palette.of(.Raised)) } }
+                        let r = rows[i]
+                        let item = kit.MenuItem { title: r.title.clone(), caps: if r.chord.is_empty() { [] } else { kit.caps(r.chord) } }
+                        let ink = look.palette.rgba(item.quiet(i == m.pick))
+                        kit.menu_row(mut look, mut v, i, item, i == m.pick, .Note(.Menu(.Choose(i)))) { mut look, mut v => look.icons.draw(mut v, "symbol", r.icon, 16.0, ink) }
+                    }
+                }
+            }
+        }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Note(.Menu(.Wheel(dy)))), _ => .Pass } }
+    }
+}

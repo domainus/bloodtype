@@ -3,6 +3,7 @@ namespace bloodtype.control
 
 /// The program's name on the command line.
 priv const NAME: str = "bloodtype"
+priv const MCP: str = "serve these commands as MCP tools over standard input and output, for Claude Code, Cursor and the like (docs/ai.md)"
 
 pub fn usage() -> str {
     let rows = commands()
@@ -23,6 +24,9 @@ pub fn usage() -> str {
     let line = "  "
     std.text.push_pad_end(mut line, "version", width, std.text.Char(' '))
     out.push("${line}  This build's version, and the running app's when it's another build")
+    let line = "  "
+    std.text.push_pad_end(mut line, "mcp", width, std.text.Char(' '))
+    out.push("${line}  ${MCP}")
     out.push("")
     out.push("--json prints the reply as one JSON object.")
     out.push("Exit codes: 0 done, 1 refused or failed, 2 usage, 3 Blood Type isn't running.")

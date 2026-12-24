@@ -80,6 +80,18 @@ module.exports = plugin.defineLauncher((ctx) => {
         return Array.isArray(r) ? r.filter((id) => byId[id]) : [];
     }
 
+    /** The pinned emoji's ids, the first pinned first. @returns {string[]} */
+    function pinned() {
+        const p = Store.Get("pinned");
+        return Array.isArray(p) ? p.filter((id) => byId[id]) : [];
+    }
+
+    /** The user's own words for an emoji, by its id. @returns {Record<string, string[]>} */
+    function own() {
+        const o = Store.Get("keywords");
+        return o && typeof o === "object" ? o : {};
+    }
+
     /** @param {Entry} e */
     function used(e) {
         Store.Set("recent", [e.id, ...recent().filter((id) => id !== e.id)].slice(0, RECENT_MAX));
@@ -107,6 +119,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         { id: "paste", title: "Paste" },
         { id: "copy", title: "Copy to Clipboard", shortcut: "cmd+c" },
         { id: "copy-name", title: "Copy Name", shortcut: "cmd+shift+c" },
+        { id: "keywords", title: "Edit Keywords…", shortcut: "cmd+e" },
+    ];
+    const FREE = [...ACTIONS, { id: "pin", title: "Pin", shortcut: "cmd+." }];
+    const PINNED = [
+        ...ACTIONS,
+        { id: "pin", title: "Unpin", shortcut: "cmd+." },
+        { id: "earlier", title: "Move Pin Left", shortcut: "cmd+alt+left" },
+        { id: "later", title: "Move Pin Right", shortcut: "cmd+alt+right" },
     ];
 
     ctx.AddView({
@@ -115,15 +135,15 @@ module.exports = plugin.defineLauncher((ctx) => {
         icon: { symbol: "smile" },
         keywords: ["emoji", "symbols", "unicode", "characters"],
         render() {
-            const seen = recent();
-            const rest = entries.filter((e) => !seen.includes(e.id));
-            const ordered = seen.map((id) => byId[id]).concat(rest);
-            return {
-                kind: "grid",
-                columns: 8,
-                placeholder: "Search emoji and symbols",
-                items: ordered.map((e) => ({ id: e.id, title: sentence(e.name), icon: glyphOf(e), keywords: e.keywords, actions: ACTIONS })),
-            };
+            const pins = pinned();
+            const seen = recent().filter((id) => !pins.includes(id));
+            const above = new Set([...pins, ...seen]);
+            const mine = own();
+            const cell = (/** @type {Entry} */ e) => ({ id: e.id, title: sentence(e.name), icon: glyphOf(e), keywords: mine[e.id] ? [...mine[e.id], ...e.keywords] : e.keywords, actions: pins.includes(e.id) ? PINNED : FREE });
+            const others = seen.map((id) => byId[id]).concat(entries.filter((e) => !above.has(e.id))).map(cell);
+            /** @type {ViewData} */
+            const grid = { kind: "grid", columns: 8, placeholder: "Search emoji and symbols" };
+            return pins.length ? { ...grid, sections: [{ title: "Pinned", items: pins.map((id) => cell(byId[id])) }, { title: "Emoji & Symbols", items: others }] } : { ...grid, items: others };
         },
         onAction(action, id) {
             const e = id ? byId[id] : undefined;
@@ -131,7 +151,42 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (action === "paste") return paste(e);
             if (action === "copy") return copy(e);
             if (action === "copy-name") return Clipboard.WriteText(e.name).then(() => ({ close: true }));
-            return undefined;
+            if (action === "keywords") return { push: "keywords", props: { id: e.id } };
+            const pins = pinned();
+            const at = pins.indexOf(e.id);
+            if (action === "pin") {
+                Store.Set("pinned", at < 0 ? [...pins, e.id] : pins.filter((p) => p !== e.id));
+                Toast.Show(at < 0 ? `Pinned ${glyphOf(e)}` : `Unpinned ${glyphOf(e)}`);
+                return { reload: true };
+            }
+            const to = action === "earlier" ? at - 1 : at + 1;
+            if (at < 0 || to < 0 || to >= pins.length) return undefined;
+            [pins[at], pins[to]] = [pins[to], pins[at]];
+            Store.Set("pinned", pins);
+            return { reload: true };
+        },
+    });
+
+    ctx.AddView({
+        id: "keywords",
+        title: "Edit Keywords",
+        icon: { symbol: "smile" },
+        hidden: true,
+        render(props) {
+            const e = byId[props.id];
+            if (!e) return { kind: "detail", markdown: "This emoji is gone." };
+            return {
+                kind: "form",
+                title: `Keywords for ${glyphOf(e)}`,
+                fields: [{ id: "words", title: "Keywords", type: "text", placeholder: "party, release", value: (own()[e.id] || []).join(", "), info: `Separated by commas. Search already finds it by: ${[e.name, ...e.keywords].slice(0, 8).join(", ")}` }],
+                actions: [{ id: "save", title: "Save Keywords" }],
+            };
+        },
+        onSubmit(values, props) {
+            const words = [...new Set(String(values.words || "").split(",").map((w) => w.trim()).filter(Boolean))].slice(0, 20);
+            const { [props.id]: _, ...rest } = own();
+            Store.Set("keywords", words.length ? { ...rest, [props.id]: words } : rest);
+            return { pop: true };
         },
     });
 });

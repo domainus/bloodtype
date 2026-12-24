@@ -93,3 +93,40 @@ test("tabs are listed and brought forward", () => {
     expect(run(tabs.FOCUS, safari, ["safari", "Safari", "9", "0", "https://c/"])).toBe("ok");
     expect(safari.windows()[2].currentTab.title).toBe("C");
 });
+
+const REPORT = {
+    on: true, live: ["Brave"], in_use: [], extension: "/data/browser-extension",
+    browsers: [{ id: "chrome", name: "Google Chrome", installed: true, added: false }, { id: "brave", name: "Brave Browser", installed: true, added: true }, { id: "edge", name: "Microsoft Edge", installed: false, added: false }, { id: "firefox-flatpak", name: "Firefox (Flatpak)", installed: true, added: true, allow: "flatpak override --user X" }],
+};
+const bridged = (report: any, Browser: any = {}) => {
+    const ran: any[] = [];
+    const h = load("browser", { platform: "linux", services: { BloodType: { Run: async (...a: any[]) => { ran.push(a); if (a[0] === "browser.disconnect") throw new Error("no such browser"); return report; } }, Browser } });
+    return { h, ran };
+};
+
+test("a browser is connected by a pick, and then its steps show", async () => {
+    const { h, ran } = bridged(REPORT);
+    const v = await h.views.connect.render();
+    expect(v.sections[1].items.map((i: any) => [i.id, i.accessories[0]?.text, i.actions[0].title])).toEqual([["chrome", undefined, "Connect"], ["brave", "Connected", "Show the Steps"], ["firefox-flatpak", "Load the extension", "Show the Steps"]]);
+    expect(ran).toEqual([["browser.status", {}]]);
+    expect(await h.views.connect.onAction("connect", "chrome")).toEqual({ push: "connect-steps", props: { id: "chrome" } });
+    expect(ran.at(-1)).toEqual(["browser.connect", { browser: "chrome" }]);
+    expect(await h.views.connect.onAction("disconnect", "brave")).toEqual({ reload: true });
+    expect(calls(h, "Toast.Show")[0][0].title).toBe("no such browser");
+    const flatpak = await h.views["connect-steps"].render({ id: "firefox-flatpak" });
+    expect(flatpak.markdown).toContain("This opens the sandbox");
+    expect(flatpak.actions.map((a: any) => a.content || a.target)).toEqual(["about:debugging#/runtime/this-firefox", "/data/browser-extension", "/data/browser-extension", "flatpak override --user X"]);
+});
+
+test("tabs on Linux come through the extension, once it is connected", async () => {
+    const focused: string[] = [];
+    let yes = true;
+    const Browser = { Tabs: async () => { if (!yes) throw new Error("You said no"); return [{ id: "42.7", title: "A", url: "https://a.example/x", browser: "Brave", active: true }]; }, Focus: async (t: string) => { focused.push(t); } };
+    const { h } = bridged(REPORT, Browser);
+    expect(titles(await h.views.tabs.render())).toEqual(["A"]);
+    expect(await h.views.tabs.onAction("focus", "0")).toEqual({ close: true });
+    expect(focused).toEqual(["42.7"]);
+    yes = false;
+    expect((await h.views.tabs.render()).emptyView.description).toBe("You said no");
+    expect((await bridged({ ...REPORT, on: false }, Browser).h.views.tabs.render()).emptyView.title).toBe("No Browser Is Connected");
+});

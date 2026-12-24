@@ -1,0 +1,18 @@
+namespace bloodtype
+
+test "an earlier copy counts from the clipboard, whether history has that or not" {
+    let store = std.json.Value.parse("{\"entries\":[{\"text\":\"c\"},{\"text\":\"\",\"image\":{}},{\"text\":\"/a\",\"files\":[\"/a\"]},{\"text\":\"b\"},{\"text\":\"a\"}]}")?
+    assert(earlier_copy(store, "c", 1) == "b" && earlier_copy(store, "c", 2) == "a" && earlier_copy(store, "c", 3) == "")
+    // A password, or a copy from an app left out.
+    assert(earlier_copy(store, "", 1) == "c" && earlier_copy(store, "secret", 2) == "b")
+    assert(earlier_copy(std.json.Value.parse("{}")?, "c", 1) == "")
+    let back = [copies_back(std.json.Value.parse(o)?) for o in ["null", "{}", "{\"offset\":2}", "{\"offset\":-1}", "{\"offset\":99}"]]
+    assert(back == [0, 0, 2, 0, 5])
+}
+
+test "only files kept for the plugin itself are read" {
+    assert(kept_file("/d/x/clipboard", "/d/x/clipboard/1.html")? == "/d/x/clipboard/1.html")
+    for path in ["/d/y/clipboard/1.html", "/d/x/clipboard/../s.html", "/d/x/clipboard", "1.html", ""] {
+        assert(try { let _ = kept_file("/d/x/clipboard", path)?; false } catch { bloodtype.os.Refused { .. } => true })
+    }
+}

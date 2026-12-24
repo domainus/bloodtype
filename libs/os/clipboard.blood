@@ -21,6 +21,8 @@ pub enum ClipOrigin {
 pub struct Clip {
     pub origin: ClipOrigin = .Normal
     pub text: Option<str> = .None
+    /// The text also comes with its formatting, which `read_rich` gets.
+    pub rich: bool = false
     /// Paths, when files were copied.
     pub files: Vec<str> = []
     /// Tells one copied picture from the next. `save_image` gets the picture itself.
@@ -77,6 +79,11 @@ pub shareable service Clipboard {
     fn write_text(session: bloodtype.platform.Session, text: str) fails { Refused }
     /// Writes text that is only there for a moment: `read` says so until something else is copied.
     fn write_transient(session: bloodtype.platform.Session, text: str) fails { Refused }
+    /// The formatting of the text that is there now.
+    fn read_rich(session: bloodtype.platform.Session) -> Rich fails { Refused }
+    /// Writes text together with its formatting, `transient` as `write_transient` does. Where only one
+    /// form can be offered (X11, and Wayland without a clipboard protocol) that is the plain text.
+    fn write_rich(session: bloodtype.platform.Session, text: str, rich: Rich, transient: bool) fails { Refused }
     fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused }
     /// Puts the picture in the file at `path` on the clipboard: a PNG as it is, on macOS any other as one.
     fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused }
@@ -110,6 +117,12 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, FdS
         // Before the write, so a watcher that looks at once finds it.
         mark_transient(session, text)
         linux_clip_write(session, "UTF8_STRING", text)?
+    }
+    fn read_rich(session: bloodtype.platform.Session) -> Rich fails { Refused } { if std.os.macos() { mac_clip_read_rich()? } else { linux_clip_read_rich(session)? } }
+    fn write_rich(session: bloodtype.platform.Session, text: str, rich: Rich, transient: bool) fails { Refused } {
+        if std.os.macos() { mac_clip_write_rich(text, rich, transient)?; return }
+        if transient { mark_transient(session, text) }
+        if !offer_rich(session, text, rich) { linux_clip_write(session, "UTF8_STRING", text)? }
     }
     fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused } {
         if std.os.macos() { mac_clip_write_files(paths)?; return }

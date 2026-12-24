@@ -46,6 +46,8 @@
 // `GET /api/mcp` lists three MCP servers: linear and github connected, sentry needing sign-in.
 // `POST /api/rpc/bloodtype.mcp/call` plays Blood Type's bridge plugin (resources/opencode/):
 // `linear_list_issues` answers with fake issues, any other tool is not found.
+// `POST …/fork` copies a session's messages, up to `before`, under new ids as OpenCode does, and
+// `POST …/synthetic` adds a message the model reads with the next question.
 //   - anything else  streams a short Markdown answer, word by word.
 
 import { createServer } from "node:http";
@@ -626,6 +628,22 @@ const server = createServer(async (req, res) => {
       json(res, 200, { data: {} });
       (files.length ? describe(sid, run, files) : play(sid, run, body.text ?? "")).catch((e) => emit("session.execution.failed", { sessionID: sid, error: { message: e.message } }));
       return;
+    }
+    if (parts[3] === "fork") {
+      const { before } = await readBody(req);
+      const end = before ? s.messages.findIndex((m) => m.id === before) : s.messages.length;
+      if (end < 0) return json(res, 404, { message: `no message ${before}` });
+      const id = "ses_" + randomUUID().slice(0, 12);
+      const messages = s.messages.slice(0, end).map((m, i) => ({ ...structuredClone(m), id: `msg_fork_${id.slice(4)}_${i}` }));
+      sessions.set(id, { ...s, title: `${s.title} (fork #1)`, run: null, messages, prompts: new Set(), active: false, pending: null, form: null });
+      log(`session ${sid} forked as ${id} with ${messages.length} of ${s.messages.length} messages`);
+      return json(res, 200, { data: { id, fork: { sessionID: sid } } });
+    }
+    if (parts[3] === "synthetic") {
+      const body = await readBody(req);
+      s.messages.push({ id: body.id, type: "synthetic", time: { created: Date.now() }, text: body.text, description: body.description });
+      log(`told ${sid}: ${body.text}`);
+      return json(res, 200, { data: {} });
     }
     if (parts[3] === "model") {
       const body = await readBody(req);

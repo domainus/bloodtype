@@ -1,0 +1,33 @@
+/// A chat as a Markdown document, to read or share outside Blood Type.
+namespace bloodtype.ai
+
+/// The whole chat: each question quoted, then its answer as it was written.
+pub fn Chat.markdown(c: Chat) -> str {
+    let out = "# ${if c.title.is_empty() { "Untitled chat" } else { c.title }}\n"
+    for t in c.turns {
+        out.push("\n")
+        for line in t.prompt.trim().split("\n") { out.push(if line.is_empty() { ">\n" } else { "> ${line}\n" }) }
+        for f in t.files { out.push(">\n> Attached: ${f.name}\n") }
+        let answer = t.reply.text()
+        if !answer.is_empty() { out.push("\n${answer}\n") }
+        match t.reply.end {
+            .Failed { why } => out.push("\n*This answer failed: ${why}*\n")
+            .Stopped => out.push("\n*This answer was stopped.*\n")
+            .Done | .Open => {}
+        }
+    }
+    out
+}
+
+/// A file name for it, with nothing a file system minds.
+pub fn Chat.file_name(c: Chat) -> str {
+    let plain = ""
+    for ch in c.title.chars() {
+        let one = ""
+        one.push_char(ch)
+        plain.push(if ch < ' ' || "/\\:*?\"<>|".contains(one) { " " } else { one })
+    }
+    let name = first_chars(std.text.join(words(plain), " "), 60).trim().clone()
+    while name.starts_with(".") || name.starts_with(" ") { name = name[1..].clone() }
+    "${if name.is_empty() { "Chat" } else { name }}.md"
+}

@@ -37,6 +37,7 @@ Workers: `worker.blood` (disk, processes, pictures, in order), `serve.blood` (wh
 | `launcher` | What the panel is doing and what it lists: its state machine, rows, actions, chords | `catalog`, `search`, `views` |
 | `kit` | The look: themes, colours, type, metrics, widgets, Markdown, icons | `launcher`, `fx`, `wgsl` |
 | `fx`, `wgsl` | A theme's effects as numbers for their shaders; a theme's own WGSL checked, and as Metal | |
+| `ics` | Calendar files (`.ics`) read as events, with repeating ones worked out in their time zones. Pure | |
 | `calc` | The calculator: exact arithmetic, units, dates, zones, and phrases that plugins add as data | |
 | `plugins` | Plugins in sandboxes that reach nothing: what they add and ask for comes out as data | `catalog` |
 | `control` | The commands and replies, the socket, the command line, and Quick AI's tools | |

@@ -1,0 +1,244 @@
+/// The events of a calendar file, and those of a stretch of time.
+namespace bloodtype.ics
+
+/// Someone invited. `answer` is their `PARTSTAT` in small letters.
+@derive(Eq, Show)
+pub struct Guest { pub name: str, pub email: Option<str>, pub answer: str, pub organizer: bool = false }
+
+/// One occurrence. Times are milliseconds since 1970; an all-day one ends at midnight after its last day.
+@derive(Eq, Show)
+pub struct Event {
+    pub uid: str
+    pub title: str
+    pub start: i64
+    pub end: i64
+    pub all_day: bool
+    pub url: Option<str>
+    pub location: Option<str>
+    pub notes: Option<str>
+    pub guests: Vec<Guest>
+    pub repeats: bool
+}
+
+/// A `VEVENT`, read once.
+struct Entry {
+    about: Event
+    start: When
+    end: Option<When>
+    /// Without an `end`, how long it lasts in seconds.
+    long: i64
+    rule: Option<Rule>
+    more: Vec<When>
+    except: Vec<When>
+    /// It stands in for the repeating event's occurrence at this time.
+    instead_of: Option<When>
+    cancelled: bool
+}
+
+/// A calendar file as it was read.
+pub struct Book {
+    pub name: Option<str>
+    /// `#RRGGBB`, where the file gives one.
+    pub color: Option<str>
+    entries: Vec<Entry> = []
+    /// The zones it explains itself, for names the system doesn't know (Outlook's).
+    zones: Vec<(str, Vec<Turn>)> = []
+}
+
+/// One rule of a `VTIMEZONE`: from `first` and on each day of `rule`, clocks go from one offset to another.
+struct Turn { first: Wall, rule: Option<Rule>, from: i64, to: i64 }
+
+pub fn Book.read(text: str) -> Book {
+    let book = Book { name: .None, color: .None }
+    for calendar in components(text) {
+        if calendar.kind != "VCALENDAR" { continue }
+        if book.name is .None { book.name = calendar.first(["X-WR-CALNAME", "NAME"]) }
+        if book.color is .None { book.color = hex(calendar.text("X-APPLE-CALENDAR-COLOR") ?? "") }
+        for c in calendar.inside {
+            if c.kind == "VEVENT" { if entry(c) is .Some(e) { book.entries.push(e) } }
+            if c.kind == "VTIMEZONE" { if c.text("TZID") is .Some(id) { book.zones.push((id, turns(c))) } }
+        }
+    }
+    book
+}
+
+priv fn hex(text: str) -> Option<str> {
+    if text.len() < 7 || !text.starts_with("#") { return .None }
+    for i in 1..7 { let c = text.lower().byte(i); if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return .None } }
+    .Some(text[0..7].upper())
+}
+
+priv fn times(c: Component, name: str) -> Vec<When> {
+    let out: Vec<When> = []
+    for p in c.properties {
+        if p.name != name { continue }
+        // A period counts from its start.
+        for one in p.value.split(",") { if when(p, one.split("/")[0]) is .Some(w) { out.push(w) } }
+    }
+    out
+}
+
+priv fn entry(c: Component) -> Option<Entry> {
+    let from = c.get("DTSTART")?
+    let start = when(from, from.value)?
+    let all_day = start.wall.secs is .None
+    let long: i64 = if all_day { DAY } else { 0 }
+    if c.get("DURATION") is .Some(d) { long = duration(d.value) ?? long }
+    let end: Option<When> = if c.get("DTEND") is .Some(p) { when(p, p.value) } else { .None }
+    let guests: Vec<Guest> = []
+    for p in c.properties { if p.name == "ORGANIZER" { guests.push(guest(p, true)) } }
+    for p in c.properties {
+        if p.name != "ATTENDEE" || (p.param("CUTYPE") ?? "").upper() == "RESOURCE" || (p.param("CUTYPE") ?? "").upper() == "ROOM" { continue }
+        let g = guest(p, false)
+        // The organizer is often on the list too, with their answer.
+        if !guests.is_empty() && guests[0].organizer && guests[0].email == g.email && g.email.is_some() { guests[0].answer = g.answer; continue }
+        guests.push(move g)
+    }
+    // An organizer nobody was invited by is just whoever made the event.
+    if guests.len() == 1 && guests[0].organizer { guests = [] }
+    let rule: Option<Rule> = if c.get("RRULE") is .Some(r) { Rule.parse(r.value) } else { .None }
+    let more = times(c, "RDATE")
+    let instead_of: Option<When> = if c.get("RECURRENCE-ID") is .Some(p) { when(p, p.value) } else { .None }
+    .Some(Entry {
+        about: Event {
+            uid: c.text("UID") ?? "", title: c.text("SUMMARY") ?? "", start: 0, end: 0, all_day
+            // Google's feeds keep the Meet link apart.
+            url: c.first(["URL", "X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL"])
+            location: c.text("LOCATION"), notes: c.text("DESCRIPTION"), guests
+            repeats: rule.is_some() || !more.is_empty() || instead_of.is_some()
+        }
+        start, end, long, rule, more, except: times(c, "EXDATE"), instead_of
+        cancelled: (c.text("STATUS") ?? "").upper() == "CANCELLED"
+    })
+}
+
+priv fn guest(p: Property, organizer: bool) -> Guest {
+    let email: Option<str> = if p.value.lower().starts_with("mailto:") { .Some(p.value[7..].trim().clone()) } else { .None }
+    Guest { name: p.param("CN") ?? (email.clone() ?? p.value.clone()), email, answer: (p.param("PARTSTAT") ?? (if organizer { "ACCEPTED" } else { "NEEDS-ACTION" })).lower(), organizer }
+}
+
+priv fn turns(zone: Component) -> Vec<Turn> {
+    let out: Vec<Turn> = []
+    for c in zone.inside {
+        let .Some(p) = c.get("DTSTART") else { continue }
+        let .Some((first, _)) = wall(p.value) else { continue }
+        let (from, to) = (offset(c.text("TZOFFSETFROM") ?? ""), offset(c.text("TZOFFSETTO") ?? ""))
+        if from is .Some(before) { if to is .Some(after) {
+            out.push(Turn { first, rule: if c.get("RRULE") is .Some(r) { Rule.parse(r.value) } else { .None }, from: before, to: after })
+        } }
+    }
+    out
+}
+
+/// `-0530` in seconds.
+priv fn offset(text: str) -> Option<i64> {
+    let t = text.trim().clone()
+    if t.len() < 5 || (t.byte(0) != '+' && t.byte(0) != '-') { return .None }
+    let n = digits(t, 1, 3)? * 3600 + digits(t, 3, 5)? * 60
+    .Some(if t.byte(0) == '-' { -n } else { n })
+}
+
+/// The seconds east of UTC the last of `turns` before `local` left the clocks at.
+priv fn turned(turns: [Turn], local: i64) -> i64 {
+    let (last, east): (Option<i64>, i64) = (.None, if turns.is_empty() { 0 } else { turns[0].from })
+    for t in turns {
+        let secs = t.first.secs ?? 0
+        let at = t.first.day * DAY + secs
+        if at > local { continue }
+        if t.rule is .Some(rule) {
+            rule.each(t.first.day) { day =>
+                if day * DAY + secs > local { false }
+                else if rule.ends is .At { wall: until, .. } && day > until.day { false }
+                else { at = day * DAY + secs; true }
+            }
+        }
+        if last is .None || at > (last ?? 0) { last = .Some(at); east = t.to }
+    }
+    east
+}
+
+/// The names of zones the file uses, for `Clocks.named`.
+pub fn Book.zone_ids(b: Book) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in b.entries {
+        let all: Vec<When> = [e.start.clone()]
+        if e.end is .Some(w) { all.push(w.clone()) }
+        if e.instead_of is .Some(w) { all.push(w.clone()) }
+        all.append_cloned(e.more)
+        all.append_cloned(e.except)
+        for w in all { if w.zone is .Named(id) { if !out.contains(id) { out.push(id.clone()) } } }
+    }
+    out
+}
+
+/// A time as seconds since 1970.
+priv fn Book.at(b: Book, w: When, clocks: Clocks) -> i64 { b.at_wall(w.zone, w.wall.seconds(), clocks) }
+
+priv fn Book.at_wall(b: Book, zone: Zone, local: i64, clocks: Clocks) -> i64 {
+    match zone {
+        .Utc => local
+        .Floating => moment(clocks.home, local)
+        .Named(id) => {
+            if clocks.named.get_view(id) is .Some(rules) { return moment(rules, local) }
+            for z in b.zones { if z.0 == id { return local - turned(z.1, local) } }
+            moment(clocks.home, local)
+        }
+    }
+}
+
+/// How long an entry lasts, in seconds; whole days for one that takes days.
+priv fn Book.length(b: Book, e: Entry, clocks: Clocks) -> i64 {
+    let .Some(end) = e.end else { return e.long }
+    let long = if e.about.all_day { (end.wall.day - e.start.wall.day) * DAY } else { b.at(end, clocks) - b.at(e.start, clocks) }
+    std.num.max(long, if e.about.all_day { DAY } else { 0 })
+}
+
+/// The days and moments an entry starts on up to `last`, but for those the file takes away.
+priv fn Book.starts(b: Book, e: Entry, clocks: Clocks, last: i64) -> Vec<(i64, i64)> {
+    let gone: Vec<i64> = [b.at(w, clocks) for w in e.except if w.wall.secs.is_some() || e.about.all_day]
+    // `EXDATE` with a date alone takes away whatever is on that day.
+    let gone_days: Vec<i64> = [w.wall.day for w in e.except if w.wall.secs is .None]
+    // A changed occurrence comes as an entry of its own.
+    if e.instead_of is .None { for o in b.entries { if o.about.uid == e.about.uid { if o.instead_of is .Some(w) { gone.push(b.at(w, clocks)) } } } }
+    let out: Vec<(i64, i64)> = []
+    let secs = e.start.wall.secs ?? 0
+    if e.rule is .Some(rule) {
+        rule.each(e.start.wall.day) { day =>
+            let at = b.at_wall(e.start.zone, day * DAY + secs, clocks)
+            let over = day > last || match rule.ends {
+                .At { wall: until, utc } => if until.secs is .None { day > until.day } else if utc { at > until.seconds() } else { day * DAY + secs > until.seconds() }
+                _ => false
+            }
+            if !over && !gone.contains(at) && !gone_days.contains(day) { out.push((day, at)) }
+            !over
+        }
+    } else { out.push((e.start.wall.day, b.at(e.start, clocks))) }
+    for w in e.more {
+        let one = (w.wall.day, b.at(w, clocks))
+        if !out.contains(one) && !gone.contains(one.1) { out.push(one) }
+    }
+    out
+}
+
+/// Whether every event in it is the same one, as in a folder with a file for each.
+pub fn Book.is_single(b: Book) -> bool { b.entries.all({ e => e.about.uid == b.entries[0].about.uid }) }
+
+/// The occurrences that overlap `from`..`to` (milliseconds since 1970), in the order they start.
+pub fn Book.events(b: Book, clocks: Clocks, from: i64, to: i64) -> Vec<Event> {
+    let out: Vec<Event> = []
+    for e in b.entries {
+        if e.cancelled { continue }
+        let long = b.length(e, clocks)
+        // A day more, for a zone ahead of UTC.
+        for (day, at) in b.starts(e, clocks, std.i64.div_floor(to, DAY * 1000) + 1) {
+            let one = e.about.clone()
+            one.start = at * 1000
+            // A day the clocks change on isn't 24 hours long.
+            one.end = (if one.all_day { b.at_wall(.Floating, day * DAY + long, clocks) } else { at + long }) * 1000
+            // One of no length counts where it is.
+            if one.start < to && (one.end > from || one.start == one.end && one.start >= from) { out.push(move one) }
+        }
+    }
+    out.sort_by_key { e => (e.start, e.end) }
+    out
+}

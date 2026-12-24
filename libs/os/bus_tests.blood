@@ -95,12 +95,14 @@ test "KGlobalAccel's answers: our actions, the chord it gave, the one pressed" {
 priv fn key(id: u32, chord: str) -> WaylandKey { WaylandKey { id, chord: chord.clone(), title: "Open", qt: 0, qt_alt: 0, trigger: "ALT+space" } }
 
 test "a chord is written as the portal reads it" {
-    assert(portal_trigger(Keys.parse("cmd+shift+space", false)?) == "CTRL+SHIFT+space")
+    assert(portal_trigger(Keys.parse("ctrl+shift+space", false)?) == "CTRL+SHIFT+space")
     assert(portal_trigger(Keys.parse("super+alt+a", false)?) == "ALT+LOGO+a")
+    // What the recorder saves for Super+K.
+    assert(portal_trigger(Keys.parse("cmd+k", false)?) == "LOGO+k")
     assert(portal_trigger(Keys.parse("f5", false)?) == "F5")
     assert(portal_trigger(Keys.parse("f", false) ?? Keys { code: 33 }) == "f")
-    assert(portal_trigger(Keys.parse("cmd+pageup", false)?) == "CTRL+Page_Up")
-    assert(portal_trigger(Keys.parse("cmd+`", false)?) == "CTRL+grave")
+    assert(portal_trigger(Keys.parse("ctrl+pageup", false)?) == "CTRL+Page_Up")
+    assert(portal_trigger(Keys.parse("ctrl+`", false)?) == "CTRL+grave")
 }
 
 priv fn activated(session: str, chord: str, keys: [WaylandKey]) -> Option<HotkeyEvent> {

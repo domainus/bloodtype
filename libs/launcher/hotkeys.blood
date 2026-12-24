@@ -7,6 +7,8 @@ pub enum Recorder {
     Idle
     /// Waiting for a chord to be pressed for `action`.
     Recording { action: str }
+    /// One tap of a modifier alone was pressed: `chord`, unless a second tap comes before `serial` is over.
+    Tapped { action: str, chord: str, serial: u64 }
     /// The one pressed belongs to `owner`: asking whether to move it.
     Asking { action: str, chord: str, owner: str }
 }
@@ -16,6 +18,9 @@ pub enum RecorderEvent {
     Start { action: str }
     /// `owner` is the other action that holds the chord.
     Pressed { chord: str, owner: Option<str> }
+    Tapped { chord: str, serial: u64 }
+    /// No second tap came.
+    Settled { serial: u64, owner: Option<str> }
     /// Move it.
     Replace
     Cancel
@@ -25,18 +30,31 @@ pub enum RecorderEvent {
 @derive(Eq, Show)
 pub struct Recorded { pub action: str, pub chord: str, pub from: Option<str> }
 
+/// The action it listens for, while it does.
+pub fn Recorder.listens(r: Recorder) -> Option<str> { match r { .Recording(action) => .Some(action.clone()), .Tapped { action, .. } => .Some(action.clone()), _ => .None } }
+
 pub fn record(mut r: Recorder, event: RecorderEvent) -> Option<Recorded> {
     let was = std.mem.replace(mut r, .Idle)
     match (was, event) {
         (_, .Start(action)) => r = .Recording { action: action.clone() }
-        (.Recording(action), .Pressed { chord, owner }) => match owner {
-            .Some(by) => r = .Asking { action: action.clone(), chord: chord.clone(), owner: by.clone() }
-            .None => return .Some(Recorded { action: action.clone(), chord: chord.clone(), from: .None })
+        (.Recording(action), .Pressed { chord, owner }) => return pressed(mut r, action, chord, owner)
+        (.Tapped { action, .. }, .Pressed { chord, owner }) => return pressed(mut r, action, chord, owner)
+        (.Recording(action), .Tapped { chord, serial }) => r = .Tapped { action: action.clone(), chord: chord.clone(), serial }
+        (.Tapped { action, .. }, .Tapped { chord, serial }) => r = .Tapped { action: action.clone(), chord: chord.clone(), serial }
+        (.Tapped { action, chord, serial: mine }, .Settled { serial, owner }) => {
+            if mine == serial { return pressed(mut r, action, chord, owner) }
+            r = was.clone()
         }
         (.Asking { action, chord, owner }, .Replace) => return .Some(Recorded { action: action.clone(), chord: chord.clone(), from: .Some(owner.clone()) })
         (_, .Cancel) => {}
         (other, _) => r = other.clone()
     }
+    .None
+}
+
+priv fn pressed(mut r: Recorder, action: str, chord: str, owner: Option<str>) -> Option<Recorded> {
+    let .Some(by) = owner else { return .Some(Recorded { action: action.clone(), chord: chord.clone(), from: .None }) }
+    r = .Asking { action: action.clone(), chord: chord.clone(), owner: by.clone() }
     .None
 }
 

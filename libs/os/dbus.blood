@@ -1,5 +1,5 @@
 /// Just enough of the D-Bus protocol, over the session bus's own socket, for what needs a connection
-/// that stays: hearing global shortcuts. Everything asked once goes through `gdbus` instead. All of it
+/// that stays: hearing global shortcuts, and the system tray. Everything asked once goes through `gdbus` instead. All of it
 /// waits, so all of it runs on workers.
 ///
 /// Names and numbers are from the D-Bus Specification, version 0.43.
@@ -181,7 +181,9 @@ pub struct BusMethod { pub name: str, pub path: str, pub iface: str, pub member:
 @derive(Eq, Show)
 pub struct BusMessage {
     pub kind: u8
+    pub serial: u32 = 0
     pub reply_to: u32 = 0
+    pub sender: str = ""
     pub path: str = ""
     pub iface: str = ""
     pub member: str = ""
@@ -201,12 +203,17 @@ priv fn header(code: u8, move value: BusValue) -> BusValue { .Struct { items: [.
 
 /// The bytes of a call, whole.
 pub fn bus_call_bytes(serial: u32, to: BusMethod, args: [BusValue]) -> Vec<u8> {
+    let fields: Vec<BusValue> = [header(1, bus_path(to.path)), header(2, bus_text(to.iface)), header(3, bus_text(to.member)), header(6, bus_text(to.name))]
+    bus_bytes(CALL, serial, move fields, args)
+}
+
+/// The bytes of a message of any kind.
+priv fn bus_bytes(kind: u8, serial: u32, move fields: Vec<BusValue>, args: [BusValue]) -> Vec<u8> {
     let body: Vec<u8> = []
     for a in args { bus_encode(mut body, a) }
-    let fields: Vec<BusValue> = [header(1, bus_path(to.path)), header(2, bus_text(to.iface)), header(3, bus_text(to.member)), header(6, bus_text(to.name))]
     if !args.is_empty() { fields.push(header(8, .Text { sig: 'g', text: signature_of(args) })) }
-    // Little-endian, a call, no flags, protocol 1.
-    let out: Vec<u8> = ['l', CALL, 0, 1]
+    // Little-endian, no flags, protocol 1.
+    let out: Vec<u8> = ['l', kind, 0, 1]
     push_number(mut out, body.len(), 4)
     push_number(mut out, serial.to_u64(), 4)
     bus_encode(mut out, .List { of: "(yv)", items: move fields })
@@ -215,8 +222,8 @@ pub fn bus_call_bytes(serial: u32, to: BusMethod, args: [BusValue]) -> Vec<u8> {
     out
 }
 
-/// A connection. `seen` holds signals that came while an answer was awaited.
-pub struct Bus { fd: i32, serial: u32 = 0, seen: Vec<BusMessage> = [] }
+/// A connection, by the name the bus gave it. `seen` holds signals that came while an answer was awaited.
+pub struct Bus { fd: i32, name: str = "", serial: u32 = 0, seen: Vec<BusMessage> = [] }
 
 /// The socket of a `$DBUS_SESSION_BUS_ADDRESS`: the first `unix:path=` in it, or the usual place.
 pub fn bus_socket(address: str, runtime: str) -> str {
@@ -236,7 +243,7 @@ pub fn Bus.connect(session: bloodtype.platform.Session) -> Bus needs { std.os.Li
     let begin: [u8] = "BEGIN\r\n"
     if write_socket(fd, hello) && read_line(fd).starts_with("DATA") && read_line(fd).starts_with("OK") && write_socket(fd, begin) {
         let bus = Bus { fd }
-        let greeted = try { let _ = bus.ask("Hello", [])?; true } catch { Refused { .. } => false }
+        let greeted = try { let said = bus.ask("Hello", [])?; if !said.is_empty() { bus.name = said[0].text() }; true } catch { Refused { .. } => false }
         if greeted { return bus }
     }
     close_raw(fd)
@@ -280,6 +287,29 @@ pub fn Bus.call(mut b: Bus, to: BusMethod, args: [BusValue]) -> Vec<BusValue> ne
 fn Bus.tell(mut b: Bus, to: BusMethod, args: [BusValue]) needs { std.sys.Net } {
     b.serial += 1
     let _ = write_socket(b.fd, bus_call_bytes(b.serial, to, args))
+}
+
+/// The next message of any kind. `.None` when the connection has gone.
+fn Bus.take(mut b: Bus) -> Option<BusMessage> needs { std.sys.Net } { if b.seen.is_empty() { b.read() } else { b.seen.try_remove(0) } }
+
+fn BusMessage.is_call(m: BusMessage) -> bool { m.kind == CALL }
+
+/// Answers the call `m` with `args`, or says there is no such method.
+fn Bus.reply(mut b: Bus, m: BusMessage, args: Option<Vec<BusValue>>) needs { std.sys.Net } {
+    b.serial += 1
+    let _ = write_socket(b.fd, bus_reply_bytes(b.serial, m, args))
+}
+
+fn bus_reply_bytes(serial: u32, m: BusMessage, args: Option<Vec<BusValue>>) -> Vec<u8> {
+    let fields: Vec<BusValue> = [header(5, bus_u32(m.serial)), header(6, bus_text(m.sender))]
+    if args is .Some(all) { return bus_bytes(RETURN, serial, move fields, all) }
+    fields.push(header(4, bus_text("org.freedesktop.DBus.Error.UnknownMethod")))
+    bus_bytes(FAILED, serial, move fields, [bus_text("There is no ${m.member} here")])
+}
+
+fn Bus.signal(mut b: Bus, path: str, iface: str, member: str, args: [BusValue]) needs { std.sys.Net } {
+    b.serial += 1
+    let _ = write_socket(b.fd, bus_bytes(SIGNAL, b.serial, [header(1, bus_path(path)), header(2, bus_text(iface)), header(3, bus_text(member))], args))
 }
 
 /// Asks the bus itself.
@@ -331,7 +361,7 @@ priv fn Bus.read(b: Bus) -> Option<BusMessage> needs { std.sys.Net } {
 
 /// Reads a whole message, whose body starts at `head`.
 pub fn bus_message(whole: [u8], head: u64) -> BusMessage fails { Refused } {
-    let m = BusMessage { kind: whole[1] }
+    let m = BusMessage { kind: whole[1], serial: field(whole, 8, 4).to_u32() }
     let at: u64 = 12
     let signature = ""
     for f in bus_decode(whole[0..head], mut at, "a(yv)", 0)?[0].inside() {
@@ -343,6 +373,7 @@ pub fn bus_message(whole: [u8], head: u64) -> BusMessage fails { Refused } {
             3 => m.member = value
             4 => m.error = value
             5 => m.reply_to = pair[1].inside()[0].number().to_u32()
+            7 => m.sender = value
             8 => signature = value
             _ => {}
         }

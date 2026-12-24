@@ -7,6 +7,7 @@ const b = require("./browsers");
 const marks = require("./bookmarks");
 const past = require("./history");
 const tabs = require("./tabs");
+const connect = require("./connect");
 
 /** The most rows listed. */
 const MOST = 200;
@@ -16,7 +17,7 @@ const NO_SQLITE = "This needs the `sqlite3` program. Install SQLite, then try ag
 /** @typedef {import("./browsers").Source} Source */
 /** @typedef {import("./bookmarks").Bookmark & { from: Source }} Mark */
 /** @typedef {import("./history").Visit & { from: Source }} Seen */
-/** @typedef {{ window: string, index: number, title: string, url: string, browser: import("./browsers").Browser }} Tab */
+/** @typedef {{ window: string, index: number, title: string, url: string, browser: import("./browsers").Browser, tab?: string }} Tab `tab` is its id with Blood Type's extension. */
 
 module.exports = plugin.defineLauncher((ctx) => {
     const Process = ctx.GetService("Process");
@@ -216,15 +217,32 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
+    connect.add(ctx, mac);
+
     /** @type {Tab[]} */
     let openTabs = [];
+
+    /** The tabs Blood Type's extension lists (docs/browser.md), for browsers that answer nobody else. The user is asked first. @returns {Promise<Tab[] | string>} */
+    async function connectedTabs() {
+        const r = /** @type {import("./connect").Report} */ (/** @type {any} */ (await BloodType.Run(/** @type {any} */ ("browser.status"))));
+        const firefox = b.BROWSERS.find((x) => x.id === "firefox");
+        // On macOS the others are asked without the extension.
+        if (!r.on || !(mac ? r.live.includes(firefox.name) : r.live.length)) return [];
+        try {
+            const all = (await ctx.GetService("Browser").Tabs()).map((t) => {
+                const browser = b.BROWSERS.find((x) => x.name === t.browser || (x.names || []).includes(t.browser)) || b.BROWSERS[0];
+                return { window: "", index: 0, title: t.title, url: t.url, browser, tab: t.id };
+            });
+            return mac ? all.filter((t) => t.browser === firefox) : all;
+        } catch (e) { return e instanceof Error ? e.message : String(e); }
+    }
 
     /** @returns {Promise<ViewData>} */
     async function listTabs() {
         /** @type {EmptyView} */
-        let none = { icon: { symbol: "app-window" }, title: "No Open Tabs", description: "Safari and Chromium browsers that are running are asked. Firefox, Zen and LibreWolf don't share their tabs." };
+        let none = { icon: { symbol: "app-window" }, title: "No Open Tabs", description: "Safari and Chromium browsers that are running are asked. Firefox shares its tabs once it is connected." };
         openTabs = [];
-        if (!mac) none = { icon: { symbol: "app-window" }, title: "Not Available on Linux", description: "Browsers here share their open tabs only with an extension of their own." };
+        if (!mac) none = { icon: { symbol: "app-window" }, title: "No Browser Is Connected", description: "Browsers here share their open tabs only through Blood Type's extension: run “Connect a Browser”." };
         else {
             const running = (await Apps.Running()).map((a) => a.name);
             const asked = b.BROWSERS.filter((x) => x.family !== "firefox" && running.includes(x.name));
@@ -235,6 +253,9 @@ module.exports = plugin.defineLauncher((ctx) => {
             }));
             openTabs = all.flat();
         }
+        const more = await connectedTabs();
+        if (typeof more === "string") none = { icon: { symbol: "lock" }, title: "Couldn't Read the Tabs", description: more };
+        else openTabs.push(...more);
         return {
             kind: "list",
             placeholder: "Search open tabs",
@@ -260,6 +281,12 @@ module.exports = plugin.defineLauncher((ctx) => {
         async onAction(action, id) {
             const t = openTabs[Number(id)];
             if (action !== "focus" || !t) return undefined;
+            if (t.tab) {
+                try { await ctx.GetService("Browser").Focus(t.tab); return { close: true }; } catch (e) {
+                    Toast.Show({ style: "failure", title: e instanceof Error ? e.message : String(e) });
+                    return { reload: true };
+                }
+            }
             const r = await Process.Run("/usr/bin/osascript", tabs.command(tabs.FOCUS, [t.browser.family, t.browser.name, t.window, String(t.index), t.url]));
             if (r.status === 0 && r.stdout.trim() === "ok") return { close: true };
             Toast.Show({ style: "failure", title: r.status === 0 ? "That tab is closed" : tabs.refusal(r.stderr, t.browser.name) });

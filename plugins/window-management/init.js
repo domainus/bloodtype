@@ -1,5 +1,5 @@
 // Window Management: Rectangle-style commands for the window in front (halves, quarters,
-// thirds, fourths, sizing, nudges, edge moves, display moves, fullscreen, Restore), each a root
+// thirds, fourths, sixths, sizing, nudges, edge moves, display moves, fullscreen, Restore), each a root
 // search command that can have a hotkey. A port of Tinycast's
 // `Tinycast/Features/WindowManagement/` (AGPL-3.0-or-later, as this folder is; see LICENSE):
 // `engine.js` is its placement engine, `memory.js` its action memory, and `perform` below its
@@ -8,8 +8,8 @@
 //
 // Sizes and layouts the user makes are in `layouts.js`, over `custom.js`.
 //
-// Left out for now: Tinycast's Space switching (a synthetic Dock swipe on undocumented event
-// fields), Rooms and shortcut presets. The hotkeys below are
+// Left out for now: moving a window to another Space (macOS has no public way), Tinycast's Space
+// switching (a synthetic Dock swipe on undocumented event fields), Rooms and shortcut presets. The hotkeys below are
 // Rectangle's, as Tinycast's Rectangle preset gives them; like every plugin hotkey they are only
 // suggested until accepted in Settings.
 //
@@ -21,6 +21,13 @@ const memory = require("./memory");
 const custom = require("./custom");
 const layouts = require("./layouts");
 
+/**
+ * A place of the command's own instead of a built-in one.
+ * @typedef {object} How
+ * @property {(window: Frame, screens: ScreenInfo[]) => import("./engine").Placement | undefined} place
+ * @property {boolean=} gapped Whether it keeps to the gap.
+ * @property {string=} expects The window it is for, by `memory.key`: with another one in front nothing moves.
+ */
 /** @typedef {{ id: string, title: string, icon: Image, group: string, hotkey?: string, keywords?: string[] }} Command */
 
 /** @param {string} name @returns {Image} A window diagram from `assets/`, drawn in the text colour. */
@@ -38,6 +45,10 @@ const COMMANDS = [
     { id: "top-right-quarter", title: "Top Right Quarter", icon: pic("top-right-quarter"), group: "Quarters", hotkey: "ctrl+alt+i" },
     { id: "bottom-left-quarter", title: "Bottom Left Quarter", icon: pic("bottom-left-quarter"), group: "Quarters", hotkey: "ctrl+alt+j" },
     { id: "bottom-right-quarter", title: "Bottom Right Quarter", icon: pic("bottom-right-quarter"), group: "Quarters", hotkey: "ctrl+alt+k" },
+    { id: "first-fourth", title: "First Fourth", icon: pic("first-fourth"), group: "Fourths" },
+    { id: "second-fourth", title: "Second Fourth", icon: pic("second-fourth"), group: "Fourths" },
+    { id: "third-fourth", title: "Third Fourth", icon: pic("third-fourth"), group: "Fourths" },
+    { id: "last-fourth", title: "Last Fourth", icon: pic("last-fourth"), group: "Fourths" },
     { id: "first-three-fourths", title: "First Three Fourths", icon: pic("first-three-fourths"), group: "Fourths" },
     { id: "last-three-fourths", title: "Last Three Fourths", icon: pic("last-three-fourths"), group: "Fourths" },
     { id: "first-third", title: "First Third", icon: pic("first-third"), group: "Thirds", hotkey: "ctrl+alt+d" },
@@ -45,6 +56,12 @@ const COMMANDS = [
     { id: "last-third", title: "Last Third", icon: pic("last-third"), group: "Thirds", hotkey: "ctrl+alt+g" },
     { id: "first-two-thirds", title: "First Two Thirds", icon: pic("first-two-thirds"), group: "Thirds", hotkey: "ctrl+alt+e" },
     { id: "last-two-thirds", title: "Last Two Thirds", icon: pic("last-two-thirds"), group: "Thirds", hotkey: "ctrl+alt+t" },
+    { id: "top-left-sixth", title: "Top Left Sixth", icon: pic("top-left-sixth"), group: "Sixths" },
+    { id: "top-center-sixth", title: "Top Center Sixth", icon: pic("top-center-sixth"), group: "Sixths" },
+    { id: "top-right-sixth", title: "Top Right Sixth", icon: pic("top-right-sixth"), group: "Sixths" },
+    { id: "bottom-left-sixth", title: "Bottom Left Sixth", icon: pic("bottom-left-sixth"), group: "Sixths" },
+    { id: "bottom-center-sixth", title: "Bottom Center Sixth", icon: pic("bottom-center-sixth"), group: "Sixths" },
+    { id: "bottom-right-sixth", title: "Bottom Right Sixth", icon: pic("bottom-right-sixth"), group: "Sixths" },
     { id: "maximize", title: "Maximize", icon: pic("maximize"), group: "Sizing", hotkey: "ctrl+alt+enter", keywords: ["fill", "full"] },
     { id: "almost-maximize", title: "Almost Maximize", icon: pic("almost-maximize"), group: "Sizing" },
     { id: "reasonable-size", title: "Reasonable Size", icon: pic("reasonable-size"), group: "Sizing" },
@@ -155,8 +172,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         return false;
     }
 
-    /** @param {string} command @param {import("./custom").Spec=} spec A custom command's size and place. */
-    async function perform(command, spec) {
+    /** @param {string} command @param {How=} how */
+    async function perform(command, how) {
         if (!(await allowed())) return;
         const win = await Windows.Focused();
         if (!win) {
@@ -164,6 +181,10 @@ module.exports = plugin.defineLauncher((ctx) => {
             return;
         }
         const k = memory.key(win);
+        if (how && how.expects && how.expects !== k) {
+            await HUD.Show("Focused window changed");
+            return;
+        }
         const press = ++presses;
         pending.set(k, press);
         const opts = settings();
@@ -191,14 +212,14 @@ module.exports = plugin.defineLauncher((ctx) => {
 
         /** @param {Frame} frame @param {ScreenInfo[]} on */
         const plan = (frame, on) =>
-            spec ? custom.placement(spec, frame, on) : engine.placement({ command, window: frame, screens: on, gap: opts.gap, step: d.step, cycle: opts.cycle, origin: d.origin, restore: d.canRestore ? d.restore : undefined, lastTile: d.lastTile, wraps: opts.wraps, keepsProportions: opts.keepsProportions });
+            how ? how.place(frame, on) : engine.placement({ command, window: frame, screens: on, gap: opts.gap, step: d.step, cycle: opts.cycle, origin: d.origin, restore: d.canRestore ? d.restore : undefined, lastTile: d.lastTile, wraps: opts.wraps, keepsProportions: opts.keepsProportions });
 
         /** @param {WindowInfo} w @param {boolean} endsFullscreen */
         const apply = async (w, endsFullscreen) => {
             const p = plan(w.frame, screens);
             if (!p) return;
             const to = screens.find((s) => s.id === p.screen);
-            const within = to && engine.canvas(to.visible, spec ? 0 : engine.sanitizedGap(opts.gap, to.visible));
+            const within = to && engine.canvas(to.visible, how && !how.gapped ? 0 : engine.sanitizedGap(opts.gap, to.visible));
             const landed = await Windows.Move(w, p.frame, { anchor: anchorName(p.anchor), resize: p.resizes, within });
             const on = engine.screenOf(landed, screens);
             memory.commit(k, command, p.tile, d, landed, on ? on.id : p.screen, endsFullscreen);
@@ -221,11 +242,47 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (back) await Windows.SetFullscreen(settled, true);
     }
 
-    /** @param {string} id @param {string} title @param {import("./custom").Spec=} spec */
-    async function run(id, title, spec) {
+    /** Minimizes every window on the display of the one in front. */
+    async function minimizeDisplay() {
+        if (!(await allowed())) return;
+        const [win, screens, windows] = await Promise.all([Windows.Focused(), Windows.Screens(), Windows.List(true)]);
+        const here = win ? engine.screenOf(win.frame, screens) : custom.mainOf(screens);
+        for (const w of windows) {
+            if (w.minimized || w.fullscreen || engine.screenOf(w.frame, screens) !== here) continue;
+            // One that can't be minimized (a dialog) shouldn't stop the rest.
+            await Windows.Minimize(w).catch(() => undefined);
+        }
+    }
+
+    /** Shows the grid over the front window's display, and fills the part dragged over. */
+    async function grid() {
+        if (!(await allowed())) return;
+        const [win, screens] = await Promise.all([Windows.Focused(), Windows.Screens()]);
+        const host = win && engine.screenOf(win.frame, screens);
+        if (!win || !host) {
+            await HUD.Show("No window to move");
+            return;
+        }
+        // Sixths and halves both fall on its lines.
+        const [cols, rows] = host.frame.h > host.frame.w ? [4, 6] : [6, 4];
+        const part = await Windows.PickRegion(host.visible, cols, rows);
+        if (!part) return;
+        const share = { x0: part.x / cols, x1: (part.x + part.w) / cols, y0: part.y / rows, y1: (part.y + part.h) / rows };
+        await perform("grid", { expects: memory.key(win), gapped: true, place: (_, on) => engine.region(share, host.id, settings().gap, on) });
+    }
+
+    /** @param {number} by */
+    async function toDesktop(by) {
+        const win = await Windows.Focused();
+        if (!win) await HUD.Show("No window to move");
+        else if (!(await Windows.MoveToDesktop(win, by))) await HUD.Show(by > 0 ? "No next desktop" : "No previous desktop");
+    }
+
+    /** @param {string} title @param {() => Promise<void>} work */
+    async function run(title, work) {
         const started = Date.now();
         try {
-            await perform(id, spec);
+            await work();
         } catch (e) {
             await HUD.Show(`${title}: ${e}`);
         }
@@ -233,7 +290,11 @@ module.exports = plugin.defineLauncher((ctx) => {
         Log.Info(`${title}: ${Date.now() - started} ms`);
     }
 
-    layouts.add(ctx, { allowed, runCustom: (c) => run(`custom:${c.id}`, c.name, c) });
+    layouts.add(ctx, {
+        allowed,
+         runCustom: (c) => run(c.name, () => perform(`custom:${c.id}`, { place: (w, on) => custom.placement(c, w, on) })),
+        builtIns: COMMANDS.filter((c) => custom.fromBuiltIn(c.id)),
+    });
 
     for (const c of COMMANDS) {
         ctx.AddCommand({
@@ -243,7 +304,30 @@ module.exports = plugin.defineLauncher((ctx) => {
             icon: c.icon,
             hotkey: c.hotkey,
             keywords: ["window", c.group.toLowerCase(), ...(c.keywords || [])],
-            run: () => run(c.id, c.title),
+            run: () => run(c.title, () => perform(c.id)),
         });
+    }
+
+    /** @param {string} id @param {string} title @param {string} symbol @param {string[]} keywords @param {CommandSpec["run"]} go @param {ArgumentSpec[]=} asks */
+    const command = (id, title, symbol, keywords, go, asks) => ctx.AddCommand({ id, title, subtitle: "Window Management", icon: sym(symbol), keywords: ["window", ...keywords], arguments: asks, run: go });
+
+    command("resize-window", "Resize Window", "scaling", ["size", "width", "height", "exact"], async ({ arguments: typed }) => {
+        const w = Number(typed.width), h = Number(typed.height);
+        if (!(w > 0 && h > 0)) return HUD.Show("Type a width and a height, such as 1920 and 1080");
+        return run("Resize Window", () => perform("resize-window", { place: (now, on) => engine.sized(w, h, now, on) }));
+    }, [{ name: "width", placeholder: "Width", required: true }, { name: "height", placeholder: "Height", required: true }]);
+    command("move-window", "Move Window", "move", ["position", "exact", "coordinates"], async ({ arguments: typed }) => {
+        const at = custom.pair(String(typed.position || ""));
+        if (!at) return HUD.Show("Type a position from the display's top left, such as 100,100");
+        return run("Move Window", () => perform("move-window", { place: (now, on) => engine.movedTo(at[0], at[1], now, on) }));
+    }, [{ name: "position", placeholder: "Position (100,100)", required: true }]);
+    command("minimize-display", "Minimize on This Display", "minimize-2", ["hide", "all", "desktop", "screen"], () => run("Minimize on This Display", minimizeDisplay));
+    if (ctx.GetService("Environment").Get().platform === "linux") {
+        // macOS lets no app move another's window between Spaces.
+        command("next-desktop", "Move to Next Desktop", "square-arrow-right", ["space", "workspace", "virtual"], () => run("Move to Next Desktop", () => toDesktop(1)));
+        command("previous-desktop", "Move to Previous Desktop", "square-arrow-left", ["space", "workspace", "virtual"], () => run("Move to Previous Desktop", () => toDesktop(-1)));
+    } else {
+        // On Linux nothing drawn over the screen can be seen through.
+        command("grid", "Toggle Grid Overlay", "grid-3x3", ["region", "area", "pick", "snap"], () => run("Toggle Grid Overlay", grid));
     }
 });

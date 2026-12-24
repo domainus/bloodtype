@@ -4,6 +4,7 @@ import type { Node } from "./react";
 import type { Root } from "./root";
 import { flatten, toActions, type Panel } from "./actions";
 import { toColor, toImage, toMarkdown } from "./images";
+import { toCard } from "./widget";
 import { toFields, type Field } from "./form";
 
 export interface View {
@@ -25,9 +26,10 @@ const valued = (v: any): { value: any; tooltip?: string } => (v && typeof v === 
 
 export function toView(nodes: Node[], root: Root): View {
   const view: View = { data: null, loading: false, handlers: new Map(), dropdown: null, onSearch: null, onSelect: null, onLoadMore: null, onSubmit: null, fields: new Map() };
-  const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form");
+  const node = nodes.find((n) => n.kind === "List" || n.kind === "Grid" || n.kind === "Detail" || n.kind === "Form" || n.kind.startsWith("Widget."));
   if (!node) view.data = { kind: "detail", markdown: "" };
   else if (node.kind === "Detail") view.data = detail(node, root, view);
+  else if (node.kind.startsWith("Widget.")) view.data = toCard(node, panel(root, view, null));
   else if (node.kind === "Form") view.data = form(node, root, view);
   else view.data = rows(node, root, view);
   view.loading = !!node && node.props.isLoading === true;

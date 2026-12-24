@@ -29,7 +29,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype actions [PREFIX]` | every action id (app:, cmd:, plugin:, item:), or those starting with PREFIX |
 | `bloodtype run ACTION [TEXT...] [--arg NAME=VALUE]... [--context JSON] [--query TEXT] [--then ACTION [--then-title TEXT]]` | run an action id, as its hotkey or row does; TEXT is what an item or command that takes text (a quicklink with {query}) runs with, --arg fills a command's argument by name, --context hands the command data, --then chains a step: the view ACTION opens offers it as its ↵ action |
 | `bloodtype hotkeys [list]` | every bound hotkey and default |
-| `bloodtype hotkeys bind ACTION CHORD` | bind CHORD (alt+space, cmd+shift+v) to ACTION |
+| `bloodtype hotkeys bind ACTION CHORD` | bind CHORD (alt+space, cmd+shift+v, double-alt, right-cmd, both-shift, alt+cmd) to ACTION |
 | `bloodtype hotkeys unbind ACTION` | clear ACTION's hotkey |
 | `bloodtype hotkeys reset ACTION` | restore ACTION's default hotkey |
 | `bloodtype aliases [list]` | every alias |
@@ -60,6 +60,8 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype diag capture [PATH]` | save a file with the state the launcher is in, without any text from it, to send along when something looks wrong |
 | `bloodtype apps rescan` | rescan installed applications |
 | `bloodtype apps uninstall ACTION` | show an app and the files it would leave behind, for you to move to the Trash (macOS only) |
+| `bloodtype apps hide\|quit\|force-quit\|restart ACTION` | hide, quit or restart a running app |
+| `bloodtype apps hotkeys hide\|open` | whether an app's hotkey hides the app when it is already in front, or always opens it |
 | `bloodtype theme [list]` | the appearance (system, light, dark), the theme each uses, and every theme |
 | `bloodtype theme set THEME...` | use THEME (an id or name) for its appearance |
 | `bloodtype theme appearance system\|light\|dark` | follow the system's appearance, or always show light or dark |
@@ -99,15 +101,42 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype ai save [N] [TITLE...] [--answer]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned |
 | `bloodtype widgets [list]` | every widget the plugins offer, and which show over root search |
 | `bloodtype widgets set ID...\|none` | show the widgets ID over root search, in that order (three at most), or none |
-| `bloodtype notes [list [WORDS...]]` | the notes (Markdown files in one folder), or those with every one of WORDS, the last changed first |
-| `bloodtype notes show NAME` | the text of note NAME |
+| `bloodtype notes [list [WORDS...]]` | the notes (Markdown files in one folder), or those with every one of WORDS: the pinned ones, then the one opened or changed last |
+| `bloodtype notes show\|html\|plain NAME` | the text of note NAME, or that as HTML or without Markdown's signs |
 | `bloodtype notes new [TEXT...]` | save a new note that says TEXT (its first line is its title), or open an empty one in the floating window |
 | `bloodtype notes open [NAME]` | show note NAME, or the last one, in the floating window |
 | `bloodtype notes toggle` | show the floating note, or close it |
+| `bloodtype notes daily` | open today's note in the floating window, made the first time |
+| `bloodtype notes pin\|unpin NAME` | pin note NAME to the top of the notes, or take it off |
 | `bloodtype notes delete NAME` | move note NAME to the Trash |
 | `bloodtype link URL` | follow a bloodtype:// link, as a click on one does: `bloodtype://run/ACTION?text=TEXT&arg.NAME=VALUE` asks before it runs ACTION; `bloodtype://open?query=TEXT` opens the launcher with TEXT typed in |
 | `bloodtype quit` | quit Blood Type |
+| `bloodtype ai window [CHAT] [--on-top\|--not-on-top]` | show the chat window, on CHAT when it's given; --on-top keeps it over other windows (macOS) |
+| `bloodtype ai edit N TEXT...` | ask question N (from 1) as TEXT, in a branch: the chat it's in stays as it is |
+| `bloodtype ai branch [N]` | go on from answer N (or the last) in a branch of the chat |
+| `bloodtype ai unqueue N` | take question N of those waiting for the answer to end out |
+| `bloodtype ai rename CHAT TITLE...` | name a chat |
+| `bloodtype ai pin\|unpin CHAT` | keep a chat at the top of the list, or not |
+| `bloodtype ai export [CHAT]` | a whole chat as Markdown (the current one without CHAT) |
+| `bloodtype ai projects` | the projects: groups of chats with instructions, files and a model of their own |
+| `bloodtype ai project new NAME...` | make a project |
+| `bloodtype ai project set PROJECT name\|instructions\|model [VALUE...]` | change a project, for the chats begun in it from then on; model takes provider/model, or default |
+| `bloodtype ai project add PROJECT FILE...` | copy FILEs into a project: the first question of its chats is sent with them |
+| `bloodtype ai project remove PROJECT FILENAME` | take a file out of a project |
+| `bloodtype ai project delete PROJECT` | delete a project, its instructions and its files; its chats stay |
+| `bloodtype ai project chat PROJECT` | start a new, empty chat in a project |
+| `bloodtype ai project move CHAT PROJECT\|none` | put a chat in a project, or in none |
+| `bloodtype ai instructions [TEXT...\|none]` | your own instructions for every chat: print them, set them to TEXT, or clear them |
+| `bloodtype ai memory [list]` | whether memory is on, the facts kept (they go to the model you chose, with every question) and those proposed |
+| `bloodtype ai memory on\|off` | use the facts kept in every chat, and let the model propose more; off by default, and the facts stay when it goes off |
+| `bloodtype ai memory add FACT...` | keep a fact |
+| `bloodtype ai memory edit N FACT...` | change fact N |
+| `bloodtype ai memory delete N\|all` | forget fact N, or all of them |
+| `bloodtype ai memory propose FACT...` | ask the user to keep a fact, as the model does |
+| `bloodtype ai memory keep\|drop N` | answer proposal N |
+| `bloodtype ai servers import FILE [--yes]` | show what the MCP servers in FILE (the mcpServers JSON other apps use) would add to OpenCode's configuration; --yes writes it |
 | `bloodtype version` | this build's version, and the running app's when it's another build |
+| `bloodtype mcp` | serve these commands as MCP tools over standard input and output, for Claude Code, Cursor and the like ([docs/ai.md](ai.md)) |
 
 ## Exit codes
 

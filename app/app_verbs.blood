@@ -1,0 +1,87 @@
+/// Hide, quit and restart an app from its row, its hotkey and `bloodtype apps`: found by where it is
+/// installed, then worked on by a service worker, since an app may take its time.
+namespace bloodtype
+
+/// Who hears how it went: a waiting command, or the user, whose launcher has closed.
+pub struct AppJob {
+    pub does: AppDeed
+    pub title: str
+    pub path: str
+    pub promise: Option<u64> = .None
+}
+
+pub enum AppDeed {
+    Verb { verb: bloodtype.launcher.AppVerb }
+    /// Its hotkey: opens it, or hides it when it is in front already.
+    Toggle
+}
+
+/// How long a restart waits for the app to quit: it may ask about unsaved work.
+priv const PATIENCE_MS: u64 = 20_000
+
+/// Does `verb` to the app `key`.
+fn app_verb(mut s: State, key: str, verb: bloodtype.launcher.AppVerb, promise: Option<u64> = .None) -> Result<(), str> {
+    let .Some(item) = s.catalog.get(key) else { return .Err("That app isn't installed any more") }
+    let .Some(path) = item.target else { return .Err("That app isn't installed any more") }
+    if !(item.kind is .App) { return .Err("${item.title} isn't an app") }
+    s.jobs.push(.Host(.App(AppJob { does: .Verb(verb), title: item.title.clone(), path: path.clone(), promise })))
+    .Ok(())
+}
+
+/// `bloodtype apps quit app:…`.
+fn app_verb_answer(mut s: State, key: str, word: str) -> bloodtype.control.Reply {
+    let .Some(verb) = bloodtype.launcher.AppVerb.parse(word) else { return .Error { code: .Invalid, message: "`${word}` isn't something to do to an app (hide, quit, force-quit, restart)" } }
+    let ticket = promise(mut s)
+    if app_verb(mut s, key, verb, .Some(ticket)) is .Err(why) { s.host.promises.made = .None; return .Error { code: .NotFound, message: why } }
+    .Done("asked")
+}
+
+/// Whether an app's hotkey hides it when it is in front (Raycast's Toggle Visibility, on as there).
+fn hotkey_hides(store: bloodtype.store.Store) -> bool needs { std.sys.Fs } { store.read<bool>("hotkey-hides") ?? true }
+
+pub fn set_hotkey_hides(mut s: State, on: bool) -> bloodtype.control.Reply {
+    let said = if on { "an app's hotkey hides it when it is in front" } else { "an app's hotkey always opens it" }
+    if s.hotkey_hides == on { return .Unchanged("already so: ${said}") }
+    s.hotkey_hides = on
+    save(mut s, s.store.save("hotkey-hides", on))
+    .Done(said)
+}
+
+/// The app installed at `path`, where it runs. `instances` knows those without a window too.
+priv fn running_at(session: bloodtype.platform.Session, path: str) -> Vec<bloodtype.os.Running> needs { bloodtype.os.Desktop } {
+    if std.os.macos() { return bloodtype.os.Desktop.instances(path) }
+    [r.clone() for r in bloodtype.os.Desktop.running(session) if r.path == .Some(path.clone())]
+}
+
+fn app_work(session: bloodtype.platform.Session, job: AppJob) -> HostDone needs { bloodtype.os.Desktop, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    let told: Result<str, str> = try { .Ok(app_deed(session, job)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
+    if job.promise is .Some(promise) {
+        return .Kept { promise, reply: match told { .Ok(text) => bloodtype.control.Reply.done(text), .Err(why) => bloodtype.control.Reply.error(.Failed, why) } }
+    }
+    match told { .Ok(_) => .Nothing, .Err(why) => .AppRefused(why.clone()) }
+}
+
+fn app_deed(session: bloodtype.platform.Session, job: AppJob) -> str needs { bloodtype.os.Desktop, std.sys.Clock, std.sys.Process, std.sys.Fs } fails { bloodtype.os.Refused } {
+    let up = running_at(session, job.path)
+    let .Verb(verb) = job.does else {
+        let front = bloodtype.os.Desktop.frontmost(session)
+        let there: Option<i64> = if front is .Some(f) { if up.any({ r => r.pid == f.pid }) { .Some(f.pid) } else { .None } } else { .None }
+        if there is .Some(pid) { bloodtype.os.Desktop.hide(session, pid)?; return "hid ${job.title}" }
+        bloodtype.os.launch(job.path, .None)?
+        return "opened ${job.title}"
+    }
+    if up.is_empty() { fail bloodtype.os.Refused { why: "${job.title} isn't running" } }
+    if verb is .Hide {
+        for r in up { bloodtype.os.Desktop.hide(session, r.pid)? }
+        return "hid ${job.title}"
+    }
+    for r in up { bloodtype.os.Desktop.quit(r.pid, verb is .ForceQuit)? }
+    if !(verb is .Restart) { return "asked ${job.title} to quit" }
+    let until = std.sys.Clock.now() + PATIENCE_MS * 1_000_000
+    while !running_at(session, job.path).is_empty() {
+        if std.sys.Clock.now() >= until { fail bloodtype.os.Refused { why: "${job.title} is still open, so it wasn't restarted" } }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+    bloodtype.os.launch(job.path, .None)?
+    "restarted ${job.title}"
+}

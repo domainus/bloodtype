@@ -17,7 +17,8 @@ struct Core { which: Builtin, name: str, least: u64, most: u64 }
 
 const MANY: u64 = 1_000_000
 
-const BUILTINS: [Core; 51] = [
+const BUILTINS: [Core; 52] = [
+    Core { which: .Max, name: "max", least: 0, most: MANY },
     Core { which: .Sqrt, name: "sqrt", least: 1, most: 1 }, Core { which: .Cbrt, name: "cbrt", least: 1, most: 1 },
     Core { which: .Abs, name: "abs", least: 1, most: 1 }, Core { which: .Floor, name: "floor", least: 1, most: 1 },
     Core { which: .Ceil, name: "ceil", least: 1, most: 1 }, Core { which: .Round, name: "round", least: 1, most: 2 },
@@ -74,6 +75,8 @@ fn World.call(w: World, mut run: Run, b: Builtin, move args: Vec<Value>, depth: 
             let q = args[0].as_quantity(name)?
             if args.len() == 1 { return .Quantity(Quantity { num: q.num.round(), dims: q.dims }) }
             let step = args[1].as_quantity(name)?
+            // `round(123.456, -1)`: a step can't be negative, so this counts decimals, as Raycast does.
+            if step.num.is_negative() && step.dims.is_none() { step.num = Num.int(10).pow(step.num.neg())? }
             if step.dims != q.dims { fail Wrong.Said("round's step must have the same unit") }
             .Quantity(Quantity { num: q.num.div(step.num)?.round().mul(step.num)?, dims: q.dims })
         }
@@ -163,12 +166,15 @@ fn World.call(w: World, mut run: Run, b: Builtin, move args: Vec<Value>, depth: 
             if args.len() == 1 { .Function(.Base(radix.to_u32())) } else { in_base(args[0], name, radix.to_u32(), "")? }
         }
         .Fraction => .Text(fraction(args[0].as_number(name)?, false)?)
-        .Mixed => .Text(fraction(args[0].as_number(name)?, true)?)
+        .Mixed => {
+            let q = args[0].as_quantity(name)?
+            if q.dims == Dims.of(TIME) { run.span(q.num) } else { .Text(fraction(args[0].as_number(name)?, true)?) }
+        }
         .Sci => .Text(args[0].as_number(name)?.scientific(10))
         .Timespan => {
             let q = args[0].as_quantity(name)?
             if q.dims != Dims.of(TIME) { fail Wrong.Said("timespan wants a time") }
-            .Text(timespan(q.num))
+            run.span(q.num)
         }
     }
 }
@@ -299,10 +305,23 @@ priv fn fraction(n: Num, mixed: bool) -> str fails { Wrong } {
     let .Exact(r) = n else { fail Wrong.Said("this number is not an exact fraction") }
     if !mixed || r.is_int() || r.abs().cmp(rational.Rational.one()) is .Less { return r.to_str() }
     let whole = r.trunc()
-    "${whole.to_str()} ${r.sub(whole).abs().to_str()}"
+    let rest = r.sub(whole).abs().to_str()
+    for g in GLYPHS { if g.0 == rest { return "${whole.to_str()} ${g.1}" } }
+    "${whole.to_str()} ${rest}"
 }
 
-/// `22 h 13 min 20 s`.
+const GLYPHS: [(str, str); 15] = [
+    ("1/2", "½"), ("1/3", "⅓"), ("2/3", "⅔"), ("1/4", "¼"), ("3/4", "¾"), ("1/5", "⅕"), ("2/5", "⅖"), ("3/5", "⅗"),
+    ("4/5", "⅘"), ("1/6", "⅙"), ("5/6", "⅚"), ("1/8", "⅛"), ("3/8", "⅜"), ("5/8", "⅝"), ("7/8", "⅞"),
+]
+
+/// A time that is shown in several units (`2 hours 25 min`) and stays a time in further math.
+fn Run.span(mut run: Run, secs: Num) -> Value {
+    run.shown.push(Shown { label: "", factor: Num.int(1), zero: .None, spans: true })
+    .Quantity(Quantity { num: secs.clone(), dims: Dims.of(TIME), shown: run.shown.len().to_u32() })
+}
+
+/// `22 hours 13 min 20 s`.
 priv fn timespan(secs: Num) -> str {
     let all = secs.round().integer() ?? std.bigint.BigInt.zero()
     let left = try { all.abs().to_u64_checked()? } catch { std.Overflow { .. } => std.u64.MAX }
@@ -310,13 +329,13 @@ priv fn timespan(secs: Num) -> str {
     for unit in SPANS {
         let k = left / unit.0
         left = left % unit.0
-        if k > 0 { parts.push("${k} ${unit.1}") }
+        if k > 0 { parts.push("${k} ${if k == 1 { unit.1 } else { unit.2 }}") }
     }
     if parts.is_empty() { return "0 s" }
     "${if all.is_neg() { "-" } else { "" }}${std.text.join(parts, " ")}"
 }
 
-const SPANS: [(u64, str); 4] = [(86_400, "d"), (3_600, "h"), (60, "min"), (1, "s")]
+const SPANS: [(u64, str, str); 4] = [(86_400, "day", "days"), (3_600, "hour", "hours"), (60, "min", "min"), (1, "s", "s")]
 
 /// Miller-Rabin with the first 13 primes as witnesses: exact below 3.3e24, and wrong above that
 /// only for numbers built to fool them.

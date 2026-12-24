@@ -23,10 +23,26 @@ priv const STARTERS: [str; 3] = ["Which hotkeys have I set?", "Give my browser t
 
 pub fn insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
 
-/// How wide a transcript's lines are.
-pub fn lines_w(look: kit.Look) -> f32 { look.style.panel_w() - 2.0 * SIDE }
+/// Where a transcript is drawn: in the panel, or in the chat window (`chat_window_view.blood`).
+pub struct Sheet {
+    pub home: bloodtype.launcher.TipHome
+    /// How wide its lines are, and the room at each side of them.
+    pub lines: f32
+    pub side: f32
+    /// How much shows, scrolled how far, with how much room under the last line.
+    pub view: f32
+    pub offset: f32
+    pub foot: f32
+}
 
-priv fn tray_h(s: State) -> f32 { if s.ai.engine.tray.is_empty() { 0.0 } else { OUT + DRAFT_TILE + 10.0 } }
+priv fn panel_sheet(s: State, look: kit.Look) -> Sheet {
+    Sheet { home: .Launcher, lines: look.style.panel_w() - 2.0 * SIDE, side: SIDE, view: transcript_h(s), offset: s.ai.reader.offset, foot: look.style.foot_height() + 16.0 }
+}
+
+/// What the wheel over a transcript does.
+priv fn Sheet.wheel(at: Sheet, dy: f32) -> Msg { if at.home is .Chat { .Chat(.Wheel(dy)) } else { .Ai(.Scroll(dy)) } }
+
+fn tray_h(s: State) -> f32 { if s.ai.engine.tray.is_empty() { 0.0 } else { OUT + DRAFT_TILE + 10.0 } }
 priv fn behind_h(s: State) -> f32 { if s.ai.engine.background.is_empty() { 0.0 } else { 38.0 } }
 
 /// How much of the transcript shows.
@@ -45,15 +61,15 @@ pub fn line_of(type_: kit.Type) -> f32 { if type_.line_height > 0.0 { type_.line
 /// Quick AI's view, in place of the panel's rows.
 pub fn draw_ai(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("ai", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        if !s.ai.engine.tray.is_empty() { tray(s, mut look, mut v) }
+        if !s.ai.engine.tray.is_empty() { tray(s, .Launcher, mut look, mut v) }
         if s.ai.engine.next_behind() is .Some(i) { behind(s, i, mut look, mut v) }
-        if s.ai.engine.live.chat.turns.is_empty() { look.texts.tall = 0.0; blank(s, mut look, mut v) } else { transcript(s, mut look, mut v) }
+        if s.ai.engine.live.chat.turns.is_empty() { look.texts.tall = 0.0; blank(s, mut look, mut v) } else { transcript(s, panel_sheet(s, look), mut look, mut v) }
     }
 }
 
 /// An empty chat, as plain as Tinycast's: a sparkle, what to do, and the key that sends. Only a missing
 /// service says more.
-priv fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+pub fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let e = s.ai.engine
     let t = look.style.types
     if e.service is .Unavailable { why } {
@@ -116,28 +132,29 @@ priv fn behind(s: State, i: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn transcript(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+pub fn transcript(s: State, at: Sheet, mut look: kit.Look, mut v: ui.View<Msg>) {
     let live = s.ai.engine.live
-    let from = s.ai.reader.offset
-    let foot = look.style.foot_height() + 16.0
+    let (from, foot) = (at.offset, at.foot)
     let y = ABOVE
-    v.stack("transcript", ui.Box { w: .Fill, h: .Fixed(transcript_h(s)) }) { mut v =>
+    v.stack("transcript", ui.Box { w: .Fill, h: .Fixed(at.view) }) { mut v =>
         v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - from, sticky: .None, count: 1 }) { mut v =>
-                v.col("lines", ui.Box { gap: GAP, pad: insets(SIDE, ABOVE, SIDE, foot) }) { mut v =>
+                v.col("lines", ui.Box { gap: GAP, pad: insets(at.side, ABOVE, at.side, foot) }) { mut v =>
                     for i in 0..live.chat.turns.len() {
-                        y += asked_line(s, i, live.chat.turns[i], mut look, mut v) + GAP
-                        y += answer_of(s, i, live.chat.turns[i], y, mut look, mut v) + GAP
+                        y += asked_line(s, at, i, live.chat.turns[i], mut look, mut v) + GAP
+                        y += answer_of(s, at, i, live.chat.turns[i], y, mut look, mut v) + GAP
                     }
                     match live.run {
-                        .Approving { ask } => y += approval(ask, mut look, mut v)
-                        .Asked { asked } => y += question_card(s, asked, mut look, mut v)
+                        .Approving { ask } => y += approval(ask, at.lines, mut look, mut v)
+                        .Asked { asked } => y += question_card(s, asked, at.lines, mut look, mut v)
                         _ => y -= GAP
                     }
+                    for i in 0..live.later.len() { y += GAP + waiting_line(s, at, i, live.later[i].question, mut look, mut v) }
+                    for p in s.ai.engine.proposals { y += GAP + proposal_card(p, at.lines, mut look, mut v) }
                 }
             }
         }
-        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Ai(.Scroll(dy))), _ => .Pass } }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(at.wheel(dy)), _ => .Pass } }
         if from > 0.0 { kit.fade(look, mut v, "top", 24.0, true) }
     }
     look.texts.tall = y + foot
@@ -145,18 +162,21 @@ priv fn transcript(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// A question in a bubble at the right, as wide as its text up to two thirds of the panel, its files
 /// over it. One of only files has no bubble.
-priv fn asked_line(s: State, i: u64, turn: bloodtype.ai.Turn, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn asked_line(s: State, at: Sheet, i: u64, turn: bloodtype.ai.Turn, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let ground = look.palette.over(look.palette.ground(), .Selection)
     let folds = std.text.char_count(turn.prompt) > FOLD_AT || turn.prompt.split("\n").len() > FOLD_LINES
     let whole = !folds || s.ai.unfolded.contains(i)
     let shown = if whole { turn.prompt.clone() } else { folded(turn.prompt) }
     let line = line_of(t.body)
-    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: shown, type_: t.body, ink: look.palette.of(.Text) }], std.f32.floor(look.style.panel_w() * 2.0 / 3.0) - 24.0)
+    let set = kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: shown, type_: t.body, ink: look.palette.of(.Text) }], std.f32.floor((at.lines + 2.0 * SIDE) * 2.0 / 3.0) - 24.0)
     let text_h = set.lines.to_f32() * line
     let bubble_h = 16.0 + text_h + (if folds { 6.0 + line_of(t.label) } else { 0.0 })
     let bubble = !turn.prompt.trim().is_empty()
     let h = (if turn.files.is_empty() { 0.0 } else { SENT_TILE }) + (if bubble { bubble_h } else { 0.0 }) + (if bubble && !turn.files.is_empty() { 6.0 } else { 0.0 })
+    let versions = s.ai.engine.versions(s.ai.engine.live.chat.id, i)
+    let under = versions is .Some(_) || at.home is .Chat
+    if under { h += 6.0 + UNDER_H }
     v.col_at("q", i, ui.Box { h: .Fixed(h), gap: 6.0, align: .End }) { mut v =>
         if !turn.files.is_empty() { v.row("files", ui.Box { w: .Hug, h: .Fixed(SENT_TILE), gap: 6.0 }) { mut v => for n in 0..turn.files.len() { tile(n, turn.files[n], SENT_TILE, mut look, mut v) } } }
         if bubble {
@@ -171,6 +191,7 @@ priv fn asked_line(s: State, i: u64, turn: bloodtype.ai.Turn, mut look: kit.Look
                 }
             }
         }
+        if under { under_question(s, at, i, versions, mut look, mut v) }
     }
     h
 }
@@ -186,12 +207,12 @@ priv fn folded(prompt: str) -> str {
 }
 
 /// An answer: its text, what it is doing or how it ended, and its foot. `y` is where it starts.
-priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn answer_of(s: State, at: Sheet, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let live = s.ai.engine.live
     let open = turn.reply.end is .Open
     let on = open && live.busy() && i + 1 == live.chat.turns.len()
     let t = look.style.types
-    let w = lines_w(look)
+    let w = at.lines
     let h: f32 = 0.0
     let parts: u64 = 0
     v.col_at("a", i, ui.Box { gap: BLOCK_GAP }) { mut v =>
@@ -200,8 +221,8 @@ priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: k
             if value.trim().is_empty() { continue }
             if parts > 0 { h += BLOCK_GAP }
             parts += 1
-            let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: s.ai.reader.offset - y - h, view: s.ai.reader.view, ground: look.palette.ground() }
-            h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }, { mut v => tip(s, mut v, "Copy Code", true) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
+            let r = kit.Reading { key: "${live.chat.id}-${i}-${b}", text: value.clone(), flow: if on { .Streaming } else { .Whole }, width: w, top: at.offset - y - h, view: at.view, ground: look.palette.ground() }
+            h += kit.markdown(mut look, mut v, r, { url => .Some(.Follow(url.clone())) }, { text => .Some(.CopyCode(text.clone())) }, { mut v => tip(s, mut v, "Copy Code", true, at.home) }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) }
         }
         // While it comes in one line shimmers under it, whatever it is doing; its tool calls fold into
         // one line in its place, so nothing above moves when it ends.
@@ -214,7 +235,7 @@ priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: k
             if parts > 0 { h += BLOCK_GAP }
             parts += 1
             let failed = turn.reply.tool_failed()
-            h += badged("tools", if failed { "✕" } else { "✓" }, if failed { .Danger } else { .SecondaryText }, look.palette.over(look.palette.ground(), .Control), line, mut look, mut v)
+            h += badged("tools", if failed { "✕" } else { "✓" }, if failed { .Danger } else { .SecondaryText }, look.palette.over(look.palette.ground(), .Control), line, at.lines, mut look, mut v)
         }
         let note: Option<(str, str, kit.Token)> = match turn.reply.end {
             .Failed { why } => .Some((why.clone(), "!", .Danger))
@@ -224,18 +245,16 @@ priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: k
         if note is .Some((line, mark, ink)) {
             if parts > 0 { h += BLOCK_GAP }
             parts += 1
-            h += badged("end", mark, ink, look.palette.over(look.palette.ground(), ink, 0.16), line, mut look, mut v)
+            h += badged("end", mark, ink, look.palette.over(look.palette.ground(), ink, 0.16), line, at.lines, mut look, mut v)
         }
         if !open {
             if parts > 0 { h += BLOCK_GAP }
             let copies = live.chat.answer(i).is_some()
             v.row("foot", ui.Box { h: .Fixed(24.0), gap: 8.0, align: .Center }) { mut v =>
-                if copies {
-                    v.row("copy", ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(look.palette.ground(), .Control)) }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
-                        v.on_click(.Ai(.CopyAnswer(i)))
-                        look.icons.draw(mut v, "mark", "bloodtype-copy", 13.0, look.palette.rgba(.SecondaryText))
-                    }
-                    tip(s, mut v, "Copy Answer", true)
+                if copies { small_button(s, at, "copy", "bloodtype-copy", "Copy Answer", .Ai(.CopyAnswer(i)), mut look, mut v) }
+                if at.home is .Chat {
+                    if i + 1 == live.chat.turns.len() && !live.busy() { small_button(s, at, "again", "rotate-ccw", "Ask Again", .Ai(.Tell(.Regenerate { now_ms: s.now_ms })), mut look, mut v) }
+                    if copies { small_button(s, at, "branch", "git-branch", "Branch from Here", .Ai(.Tell(.Branch { turn: i, now_ms: s.now_ms })), mut look, mut v) }
                 }
                 if turn.asked_ms > 0 { kit.label(look, mut v, "clock", clock(turn.asked_ms, s.now_ms, s.ai.zone), t.cap, .TertiaryText) }
             }
@@ -245,13 +264,52 @@ priv fn answer_of(s: State, i: u64, turn: bloodtype.ai.Turn, y: f32, mut look: k
     h
 }
 
+/// How high the line under a question is.
+priv const UNDER_H: f32 = 22.0
+
+/// A small icon that is a button.
+pub fn small_button(s: State, at: Sheet, key: str, icon: str, says: str, move press: Msg, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = look.palette.ground()
+    v.row(key, ui.Box { style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(look.palette.over(ground, .Control)) }), w: .Fixed(24.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "mark", icon, 13.0, look.palette.rgba(.SecondaryText))
+    }
+    tip(s, mut v, says, true, at.home)
+}
+
+/// Under a question: "‹ 2/3 ›" where it was asked in other words too, and in the chat window a way to
+/// do so.
+priv fn under_question(s: State, at: Sheet, i: u64, versions: Option<bloodtype.ai.Versions>, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.row("under", ui.Box { h: .Fixed(UNDER_H), gap: 2.0, align: .Center, justify: .End }) { mut v =>
+        if versions is .Some(all) {
+            let n = all.chats.len()
+            small_button(s, at, "earlier", "bloodtype-chevron-left", "Earlier Version", .Ai(.Tell(.Open { chat: all.chats[(all.at + n - 1) % n].clone() })), mut look, mut v)
+            kit.label(look, mut v, "which", "${all.at + 1}/${n}", look.style.types.cap, .SecondaryText)
+            small_button(s, at, "later", "chevron-right", "Later Version", .Ai(.Tell(.Open { chat: all.chats[(all.at + 1) % n].clone() })), mut look, mut v)
+        }
+        if at.home is .Chat { small_button(s, at, "edit", "pencil", "Edit Question", .Chat(.Rewrite(i)), mut look, mut v) }
+    }
+}
+
+/// A question that waits for the answer coming in: quieter than one asked, with an × to take it back.
+priv fn waiting_line(s: State, at: Sheet, i: u64, q: bloodtype.ai.Question, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types.label
+    let files = if q.files.is_empty() { "" } else { " (${q.files.len()} ${if q.files.len() == 1 { "file" } else { "files" }})" }
+    let text = look.texts.widths.cut(mut v, "Next: ${std.text.join(q.text.split("\n"), " ")}${files}", t, at.lines * 2.0 / 3.0)
+    v.row_at("later", i, ui.Box { h: .Fixed(28.0), gap: 4.0, align: .Center, justify: .End }) { mut v =>
+        kit.label(look, mut v, "text", text, t, .TertiaryText)
+        small_button(s, at, "drop", "x", "Don't Ask This", .Ai(.Tell(.Unqueue { i })), mut look, mut v)
+    }
+    28.0
+}
+
 /// A quiet line led by a mark on a round badge.
-priv fn badged(key: str, mark: str, ink: kit.Token, fill: ui.Color, line: str, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn badged(key: str, mark: str, ink: kit.Token, fill: ui.Color, line: str, wide: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let h: f32 = 0.0
     v.row(key, ui.Box { gap: 8.0 }) { mut v =>
         v.row("badge", ui.Box { style: v.style(ui.Style { radius: 9.0, bg: .Some(fill) }), w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "mark", mark, t.cap, ink) }
-        v.col("words", ui.Box { w: .Fill, pad: insets(0.0, 1.0, 0.0, 0.0) }) { mut v => h = 1.0 + wrapped(mut look, mut v, "text", line, t.label, look.palette.of(.SecondaryText), lines_w(look) - 26.0) }
+        v.col("words", ui.Box { w: .Fill, pad: insets(0.0, 1.0, 0.0, 0.0) }) { mut v => h = 1.0 + wrapped(mut look, mut v, "text", line, t.label, look.palette.of(.SecondaryText), wide - 26.0) }
     }
     std.num.max(h, 18.0)
 }
@@ -332,10 +390,10 @@ priv fn kind_of(file: bloodtype.ai.Attachment) -> str {
 
 /// The files waiting to be sent, under the field: a tile each, with an × to take it out (Raycast's AI
 /// Chat attachments; Tinycast has none).
-priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+fn tray(s: State, home: bloodtype.launcher.TipHome, mut look: kit.Look, mut v: ui.View<Msg>) {
     let drafts = s.ai.engine.tray
     let t = look.style.types
-    let side = std.num.max(look.style.list_inset + 10.0, 18.0)
+    let side = if home is .Chat { 0.0 } else { std.num.max(look.style.list_inset + 10.0, 18.0) }
     let raised = look.palette.of(.Raised)
     v.row("tray", ui.Box { h: .Fixed(tray_h(s)), gap: 8.0 - OUT, align: .Start, pad: insets(side, 0.0, side, 10.0) }) { mut v =>
         let pictures: u64 = 0
@@ -359,7 +417,7 @@ priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                         v.on_click(.Ai(.Unattach(drafts[i].id())))
                         kit.label(look, mut v, "mark", "×", t.cap, .SecondaryText)
                     }
-                    tip(s, mut v, "Remove")
+                    tip(s, mut v, "Remove", false, home)
                 }
             }
         }
@@ -371,14 +429,18 @@ priv fn tray(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// The ↓ button that goes back to the newest line, in the foot's band so it never covers that line.
 pub fn to_newest(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    let raised = look.palette.of(.Raised)
     let over = look.style.bar_inset + (look.style.bar_height - 28.0) / 2.0
     v.row("to-newest", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: insets(0.0, 0.0, 0.0, over) }) { mut v =>
-        let style = v.style(ui.Style { radius: 14.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5) })
-        v.row("button", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
-            v.on_click(.Ai(.ToNewest))
-            look.icons.draw(mut v, "mark", "arrow-down", 14.0, look.palette.rgba(.SecondaryText))
-        }
-        tip(s, mut v, "Scroll to Bottom")
+        newest_button(s, .Ai(.ToNewest), .Launcher, mut look, mut v)
     }
+}
+
+fn newest_button(s: State, move press: Msg, home: bloodtype.launcher.TipHome, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let raised = look.palette.of(.Raised)
+    let style = v.style(ui.Style { radius: 14.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5) })
+    v.row("button", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move press)
+        look.icons.draw(mut v, "mark", "arrow-down", 14.0, look.palette.rgba(.SecondaryText))
+    }
+    tip(s, mut v, "Scroll to Bottom", false, home)
 }

@@ -8,11 +8,13 @@ pub struct Contributions {
     pub groups: Vec<Group> = []
     pub views: Vec<ViewInfo> = []
     pub fallbacks: Vec<Fallback> = []
+    pub app_actions: Vec<AppAction> = []
     pub calcs: Vec<Calc> = []
     pub tasks: Vec<Task> = []
     pub triggers: Vec<TextTrigger> = []
     pub prefs: Vec<Preference> = []
     pub widgets: Vec<WidgetInfo> = []
+    pub tools: Vec<ToolInfo> = []
 }
 
 /// A command in root search.
@@ -69,6 +71,10 @@ pub struct ViewInfo { pub id: str, pub title: str, pub hooks: Vec<str> }
 @derive(Eq, std.Json)
 pub struct Fallback { pub id: str, pub title: str, pub icon: std.json.Value }
 
+/// An action on every app in root search, which runs the plugin's `command` with the app.
+@derive(Eq, std.Json)
+pub struct AppAction { pub id: str, pub title: str, pub icon: std.json.Value, pub command: str }
+
 /// Units, constants or phrases for the calculator, which reads them.
 @derive(Eq, std.Json)
 pub struct Calc { pub id: str, pub spec: std.json.Value }
@@ -80,7 +86,7 @@ pub struct Task { pub id: str, pub triggers: Vec<Trigger> }
 @derive(Eq, std.Json)
 pub struct Trigger {
     /// `start`, `clipboard`, `calendar`, `wake`, `sleep`, `lock`, `unlock`, `power`, `network`,
-    /// `every`, `at`, `files`, `app`, `battery` or `mcp`; the fields below go with the last six.
+    /// `preferences`, `every`, `at`, `files`, `app`, `battery`, `mcp` or `typed`; the fields below go with the last seven.
     /// `clipboard` with `change` `all` hears of files and pictures too.
     pub kind: str
     pub seconds: f64 = 0.0
@@ -96,6 +102,8 @@ pub struct Trigger {
     pub server: str = ""
     pub event: str = ""
     pub args: std.json.Value = .Null
+    /// `typed`: a word of the query matches one of these (`*` any run of characters, `?` any one).
+    pub words: Vec<str> = []
 }
 
 /// A keyword that expands wherever the user types.
@@ -126,6 +134,19 @@ pub struct WidgetInfo {
     pub acts: bool
 }
 
+/// A tool for Quick AI, in chats that name the plugin.
+@derive(Eq, std.Json)
+pub struct ToolInfo {
+    pub id: str
+    pub title: str
+    pub description: str
+    /// The JSON Schema of its input, or null.
+    pub input: std.json.Value
+    pub instructions: Option<str>
+    /// Whether it has a `confirm`.
+    pub asks: bool
+}
+
 /// Which of a plugin's functions to call.
 @derive(Eq, Hash, Show)
 pub enum Target {
@@ -138,10 +159,12 @@ pub enum Target {
     Trigger { keyword: str }
     /// A widget's `render()`, or its `onAction(id)`.
     Widget { id: str, hook: Hook }
+    /// A tool's `confirm(input)` or `run(input)`.
+    Tool { id: str, hook: Hook }
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Hook { Render, Action, Submit, Change, Search, SelectionChange, DropdownChange, LoadMore }
+pub enum Hook { Render, Action, Submit, Change, Search, SelectionChange, DropdownChange, LoadMore, Confirm, Run }
 
 /// The function's name in `AddView`'s spec.
 pub fn Hook.name(h: Hook) -> str {
@@ -154,6 +177,8 @@ pub fn Hook.name(h: Hook) -> str {
         .SelectionChange => "onSelectionChange"
         .DropdownChange => "onDropdownChange"
         .LoadMore => "onLoadMore"
+        .Confirm => "confirm"
+        .Run => "run"
     }
 }
 
@@ -169,6 +194,7 @@ pub fn Target.to_json(t: Target) -> std.json.Value {
         .Task(id) => ("task", id.clone(), "")
         .Trigger(keyword) => ("trigger", keyword.clone(), "")
         .Widget { id, hook } => ("widget", id.clone(), hook.name())
+        .Tool { id, hook } => ("tool", id.clone(), hook.name())
     }
     let o = std.json.object()
     o.push("kind", .Str(kind))

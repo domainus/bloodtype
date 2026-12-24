@@ -1,0 +1,53 @@
+/// Which programs play or record sound now, from Core Audio's list of its clients (macOS 14.2 and
+/// later). It needs no permission, and says nothing of what they play.
+namespace bloodtype.os
+
+@target(os: "macos")
+pub shareable extern service SoundSys {
+    fn size(object: u32, @ptr of: [u8], qualifier_len: u32, qualifier: Option<Ref>, mut len: u32) -> i32 = "AudioObjectGetPropertyDataSize"
+    fn read(object: u32, @ptr of: [u8], qualifier_len: u32, qualifier: Option<Ref>, mut len: u32, into: Ref) -> i32 = "AudioObjectGetPropertyData"
+}
+
+/// `kAudioObjectSystemObject`.
+priv const SYSTEM: u32 = 1
+
+/// An `AudioObjectPropertyAddress`: the property's four letters, the whole object, its main element.
+priv fn sound_property(name: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for word in [name.clone(), "glob"] { for i in 0..4u64 { out.push(word.byte(3 - i)) } }
+    for _ in 0..4 { out.push(0) }
+    out
+}
+
+/// The property as whole numbers of 4 bytes, the lower first; `.None` when the object doesn't have it.
+priv fn sound_numbers(object: u32, name: str) -> Option<Vec<u32>> needs { Cf, SoundSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let of = sound_property(name)
+    let len: u32 = 0
+    if SoundSys.size(object, of, 0, .None, mut len) != 0 { return .None }
+    if len == 0 { return .Some([]) }
+    let room = Cf.calloc(1, len.to_u64() + 8)
+    defer Cf.free(room)
+    if SoundSys.read(object, of, 0, .None, mut len, room) != 0 { return .None }
+    .Some([(peek(room, i * 4) & 0xFFFF_FFFF).to_u32() for i in 0..len.to_u64() / 4])
+}
+
+priv fn sounding(object: u32, name: str) -> bool needs { Cf, SoundSys } { match sound_numbers(object, name) { .Some(n) => !n.is_empty() && n[0] != 0, .None => false } }
+
+/// Their bundle ids.
+fn mac_using_sound() -> Vec<str> needs { Cf, SoundSys } fails { Refused } {
+    let out: Vec<str> = []
+    if !(std.os.target() is .MacOs) { return out }
+    let .Some(clients) = sound_numbers(SYSTEM, "prs#") else { fail Refused { why: "Telling which apps use sound needs macOS 14.2" } }
+    for client in clients {
+        if !(sounding(client, "piro") || sounding(client, "piri")) { continue }
+        let .Some(half) = sound_numbers(client, "pbid") else { continue }
+        if half.len() < 2 { continue }
+        let id = Ref { raw: half[0].to_u64() | half[1].to_u64() << 32 }
+        if id.raw == 0 { continue }
+        let text = text_of(.Some(id)) ?? ""
+        Cf.release(id)
+        if !text.is_empty() && !out.contains(text) { out.push(text) }
+    }
+    out
+}

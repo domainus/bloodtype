@@ -47,6 +47,7 @@ fn message_name(msg: Msg) -> str {
         .Aid(_) => "aid"
         .Widget(_) => "widget"
         .Note(_) => "note"
+        .Chat(_) => "chat"
         .Native(_) => "native"
         .Settings(_) => "settings"
         .Host(_) => "host"

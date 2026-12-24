@@ -1,0 +1,113 @@
+/// Days, times and zones as calendar files write them.
+namespace bloodtype.ics
+
+const DAY: i64 = 86_400
+
+/// Days since 1970, and seconds after midnight; `.None` for a day alone.
+@derive(Copy, Eq, Show)
+struct Wall { day: i64, secs: Option<i64> }
+
+/// What a time is told in.
+@derive(Eq, Show)
+enum Zone {
+    Utc
+    /// A `TZID`.
+    Named { id: str }
+    /// Whatever the reader's clock shows.
+    Floating
+}
+
+@derive(Eq, Show)
+struct When { wall: Wall, zone: Zone }
+
+fn Wall.seconds(w: Wall) -> i64 { w.day * DAY + (w.secs ?? 0) }
+
+fn digits(t: str, from: u64, to: u64) -> Option<i64> {
+    if to > t.len() { return .None }
+    let n: i64 = 0
+    for i in from..to {
+        let c = t.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_i64()
+    }
+    .Some(n)
+}
+
+/// The day number of a date, if there is one.
+fn day_of(year: i64, month: i64, day: i64) -> Option<i64> {
+    if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    try { .Some(std.time.days_from_civil(std.time.date(year.to_i32(), std.time.Month(month.to_u8()), std.time.Day(day.to_u8()))?)) } catch { _ => .None }
+}
+
+/// Year, month and day.
+fn civil(day: i64) -> (i64, i64, i64) {
+    let d = std.time.civil_from_days(day)
+    (d.year.to_i64(), d.month.to_i64(), d.day.to_i64())
+}
+
+/// 0 is Monday; 1970 began on a Thursday.
+fn weekday(day: i64) -> i64 { std.i64.rem_floor(day + 3, 7) }
+
+fn month_length(year: i64, month: i64) -> i64 {
+    match month { 2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
+}
+
+/// `20261224`, `20261224T090000` or either with a `Z`; true with it.
+fn wall(text: str) -> Option<(Wall, bool)> {
+    let t = text.trim().clone()
+    let day = day_of(digits(t, 0, 4)?, digits(t, 4, 6)?, digits(t, 6, 8)?)?
+    if t.len() == 8 { return .Some((Wall { day, secs: .None }, false)) }
+    if t.len() < 15 || t.byte(8) != 'T' { return .None }
+    let (h, m, s) = (digits(t, 9, 11)?, digits(t, 11, 13)?, digits(t, 13, 15)?)
+    if h > 23 || m > 59 || s > 60 { return .None }
+    .Some((Wall { day, secs: .Some(h * 3600 + m * 60 + std.num.min(s, 59)) }, t.ends_with("Z")))
+}
+
+/// One value of a date property, in the zone the property names.
+fn when(p: Property, value: str) -> Option<When> {
+    let (at, utc) = wall(value)?
+    let zone: Zone = if utc { .Utc } else if at.secs is .None { .Floating } else if p.param("TZID") is .Some(id) { .Named(id) } else { .Floating }
+    .Some(When { wall: at, zone })
+}
+
+/// `P1DT2H30M` or `P2W` in seconds.
+fn duration(text: str) -> Option<i64> {
+    let t = text.trim().upper()
+    let back = t.starts_with("-")
+    let (n, some, sum): (i64, bool, i64) = (0, false, 0)
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c >= '0' && c <= '9' { if n > 1_000_000 { return .None }; n = n * 10 + (c - '0').to_i64(); some = true; continue }
+        let unit: i64 = match c { 'W' => 7 * DAY, 'D' => DAY, 'H' => 3600, 'M' => 60, 'S' => 1, 'P' | 'T' | '+' | '-' => 0, _ => return .None }
+        if unit > 0 && !some { return .None }
+        sum += n * unit
+        n = 0
+        some = false
+    }
+    .Some(if back { -sum } else { sum })
+}
+
+/// The zones a file names, and the reader's own.
+pub struct Clocks {
+    pub home: time.TimeZone
+    pub named: Map<str, time.TimeZone>
+}
+
+/// The system's name for `id`: itself, or the end of a path such as `/citadel.org/20210210_1/Europe/Berlin`.
+pub fn zone_names(id: str) -> Vec<str> {
+    let parts = [p.clone() for p in id.split("/") if !p.is_empty() && !p.starts_with(".")]
+    let out: Vec<str> = [std.text.join(parts, "/")]
+    for n in [2u64, 3] { if parts.len() > n { out.push(std.text.join(parts.slice(parts.len() - n, parts.len()), "/")) } }
+    out
+}
+
+/// The moment, in seconds since 1970, a clock with `rules` shows `local`. A time it skips is read as if it
+/// hadn't yet, and of one it shows twice the first is meant, as RFC 5545 has it.
+fn moment(rules: time.TimeZone, local: i64) -> i64 {
+    let offset = match rules.resolve_local(local) {
+        .Unique(i) => i.offset_secs
+        .Ambiguous { earlier, .. } => earlier.offset_secs
+        .Gap { before, .. } => before.offset_secs
+    }
+    local - offset.to_i64()
+}

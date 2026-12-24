@@ -5,10 +5,11 @@
 
 const plugin = require("@bloodtype/plugin");
 const { needs, build, nonce } = require("./prompt");
+const { gather } = require("../shared/placeholders");
 const BUILTIN = require("./builtin");
 
 /** @typedef {import("./builtin").AiCommand} AiCommand */
-/** @typedef {{ selection: string, clipboard: string, args: Record<string, string> }} Values */
+/** @typedef {{ texts: Record<string, string>, args: Record<string, string> }} Values */
 
 const ICON = { symbol: "sparkles" };
 const DEFAULT_MODEL = "Quick AI's model";
@@ -89,17 +90,26 @@ module.exports = plugin.defineLauncher((ctx) => {
         return text;
     }
 
+    /** The page the user looks at; Blood Type asks them first. @param {Record<string, string>} how */
+    async function readPage(how) {
+        const format = how.format === "html" || how.format === "text" ? how.format : "markdown";
+        const page = await ctx.GetService("Browser").Content({ format, ...(how.selector ? { selector: how.selector } : {}) });
+        return `${page.title}\n${page.url}\n\n${page.text}`;
+    }
+
     /** Runs a command on what is selected, asking for what is missing. @param {string} id @param {string} [typed] @returns {Promise<Nav | undefined>} */
     async function start(id, typed) {
         const c = find(id);
         if (!c) return undefined;
         const need = needs(c.prompt);
-        const selection = need.selection ? await Selection.Get().catch(() => "") : "";
-        const clipboard = need.clipboard ? await Clipboard.ReadText().catch(() => "") : "";
+        const texts = await gather(need.texts, { Clipboard, Selection, BloodType });
+        if (need.page) {
+            try { texts["browser-tab"] = await readPage(need.page); } catch (e) { Toast.Show({ style: "failure", title: "Couldn't Read the Page", message: why(e) }); return undefined; }
+        }
         /** @type {Record<string, string>} */
         const args = need.args.length === 1 && typed ? { [need.args[0].name]: typed } : {};
-        const values = { selection, clipboard, args };
-        const missing = (need.selection && !selection.trim()) || need.args.some((a) => !args[a.name]);
+        const values = { texts, args };
+        const missing = (need.selection && !(texts.selection || "").trim()) || need.args.some((a) => !args[a.name]);
         return missing ? { push: "fill", props: { id, values } } : run(c, values);
     }
 
@@ -142,7 +152,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             try {
                 const text = await answerFor(props, c);
                 /** @type {ActionSpec} */
-                const paste = { kind: "Paste", title: props.values.selection ? "Replace Selection" : "Paste Answer", content: text };
+                const paste = { kind: "Paste", title: props.values.texts.selection ? "Replace Selection" : "Paste Answer", content: text };
                 /** @type {ActionSpec} */
                 const copy = { kind: "Copy", title: "Copy Answer", content: text, shortcut: "cmd+shift+c" };
                 return {
@@ -196,7 +206,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 const field = a.options.length ? { id: `arg${i}`, title: a.name, type: "dropdown", options: a.options, value: value || a.options[0] } : { id: `arg${i}`, title: a.name, type: "text", value };
                 fields.push({ ...field, error: shown[`arg${i}`] });
             });
-            if (need.selection && !props.values.selection.trim()) fields.push({ id: "text", title: "Text", type: "textarea", placeholder: "Nothing was selected: type or paste the text here", error: shown.text });
+            if (need.selection && !(props.values.texts.selection || "").trim()) fields.push({ id: "text", title: "Text", type: "textarea", placeholder: "Nothing was selected: type or paste the text here", error: shown.text });
             return { kind: "form", title: c.name, fields, actions: [{ id: "run", title: "Run Command" }] };
         },
         onSubmit(form, props) {
@@ -208,10 +218,10 @@ module.exports = plugin.defineLauncher((ctx) => {
                 args[a.name] = String(form[`arg${i}`] || "").trim();
                 if (!args[a.name]) errors[`arg${i}`] = `Give a value for ${a.name}`;
             });
-            const selection = "text" in form ? String(form.text || "") : props.values.selection;
-            if ("text" in form && !selection.trim()) errors.text = "Give the text to work on";
+            const texts = "text" in form ? { ...props.values.texts, selection: String(form.text || "") } : props.values.texts;
+            if ("text" in form && !texts.selection.trim()) errors.text = "Give the text to work on";
             if (Object.keys(errors).length) return { reload: true };
-            return run(c, { ...props.values, selection, args });
+            return run(c, { texts, args });
         },
     });
 
@@ -289,7 +299,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 drafts: !c,
                 fields: [
                     { id: "name", title: "Name", type: "text", value: c ? (id ? c.name : `${c.name} Copy`) : "", error: shown.name },
-                    { id: "prompt", title: "Prompt", type: "textarea", placeholder: "Reply to this message: {selection}", value: c ? c.prompt : "", error: shown.prompt, info: "{selection} · {clipboard} · {argument name=\"Tone\" options=\"Warm, Formal\"}" },
+                    { id: "prompt", title: "Prompt", type: "textarea", placeholder: "Reply to this message: {selection}", value: c ? c.prompt : "", error: shown.prompt, info: "{selection} · {clipboard} · {browser-tab} · {argument name=\"Tone\" options=\"Warm, Formal\"}" },
                     { id: "instructions", title: "Instructions", type: "textarea", placeholder: "Who the model is and the rules it keeps (optional)", value: c ? c.instructions : "" },
                     { id: "output", title: "Answer", type: "dropdown", options: Object.values(OUTPUTS), value: OUTPUTS[c ? c.output : "show"] },
                     { id: "model", title: "Model", type: "dropdown", options: [DEFAULT_MODEL, ...models], value: (c && c.model) || DEFAULT_MODEL },

@@ -1,0 +1,145 @@
+/// Projects: a named group of chats with instructions, files and a model of its own. A chat begun in one
+/// starts its OpenCode session with the project's instructions, and sends its files with the first
+/// question. A change to a project counts for the chats begun after it. Kept in `projects.json`.
+namespace bloodtype.ai
+
+@derive(std.Json, Eq, Show)
+pub struct Project {
+    /// `p` and the time it was made in milliseconds.
+    pub id: str
+    pub name: str
+    pub instructions: str = ""
+    /// Blood Type's copies, as a question's files are.
+    pub files: Vec<Attachment> = []
+    /// What its chats ask with; none for the model picked everywhere else.
+    pub model: Option<ModelRef> = .None
+}
+
+/// What a project gives a new session.
+@derive(Eq)
+pub struct Context { pub name: str, pub instructions: str, pub files: Vec<Attachment> }
+
+pub fn Ai.project(ai: Ai, id: Option<str>) -> Option<Project> {
+    let .Some(want) = id else { return .None }
+    for p in ai.projects { if p.id == want { return .Some(p.clone()) } }
+    .None
+}
+
+/// The project called `name`, or with that id.
+pub fn Ai.project_named(ai: Ai, name: str) -> Option<Project> {
+    if ai.project(.Some(name.clone())) is .Some(p) { return .Some(p.clone()) }
+    for p in ai.projects { if p.name.lower() == name.trim().lower() { return .Some(p.clone()) } }
+    .None
+}
+
+/// An id for a project made now.
+pub fn Ai.project_id(ai: Ai, now_ms: u64) -> str {
+    let ms = now_ms
+    while ai.project(.Some("p${ms}")).is_some() { ms += 1 }
+    "p${ms}"
+}
+
+/// How many chats it has.
+pub fn Ai.project_chats(ai: Ai, id: str) -> u64 {
+    let n: u64 = 0
+    for e in ai.chats { if e.project is .Some(p) && p == id { n += 1 } }
+    n
+}
+
+priv fn save_projects(ai: Ai, mut out: Out) { store(ai.store.save("projects", ai.projects), mut out) }
+
+/// Makes `project`, or replaces the one with its id.
+priv fn save_project(mut ai: Ai, project: Project, mut out: Out) {
+    if project.name.trim().is_empty() { out.toast("A project needs a name"); return }
+    let known = false
+    for i in 0..ai.projects.len() { if ai.projects[i].id == project.id { ai.projects[i] = project.clone(); known = true } }
+    if !known { ai.projects.push(project.clone()) }
+    save_projects(ai, mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+/// Deletes the project, its instructions and its files. Its chats stay, in no project.
+priv fn delete_project(mut ai: Ai, id: str, mut out: Out) {
+    let .Some(p) = ai.project(.Some(id.clone())) else { return }
+    for f in p.files { discard(f, mut out) }
+    ai.projects.retain { q => q.id != id }
+    for i in 0..ai.chats.len() { if ai.chats[i].project == .Some(id.clone()) { ai.chats[i].project = .None } }
+    if ai.live.chat.project == .Some(id.clone()) { ai.live.chat.project = .None }
+    for i in 0..ai.background.len() { if ai.background[i].chat.project == .Some(id.clone()) { ai.background[i].chat.project = .None } }
+    save_projects(ai, mut out)
+    store(ai.store.save("chats", ai.chats), mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+/// Shows a new, empty chat in project `id`, or in none.
+priv fn new_in(mut ai: Ai, id: Option<str>, now_ms: u64, mut out: Out) {
+    if ai.live.chat.turns.is_empty() && !ai.live.busy() && ai.live.chat.fork.is_none() { ai.live.chat.project = id.clone(); return }
+    let chat = Chat.new(chat_id(ai, now_ms), now_ms)
+    chat.project = id.clone()
+    let _ = show(mut ai, Live { chat }, mut out)
+}
+
+/// Puts a chat in a project, or takes it out. What its session began with stays.
+priv fn move_to(mut ai: Ai, chat: str, project: Option<str>, mut out: Out) {
+    each_named(mut ai, chat) { mut c => c.project = project.clone() }
+    for i in 0..ai.chats.len() { if ai.chats[i].id == chat { ai.chats[i].project = project.clone() } }
+    store(ai.store.save("chats", ai.chats), mut out)
+    out.effects.push(.ChatsChanged)
+}
+
+/// Copies `files` for project `id`.
+priv fn add_to_project(mut ai: Ai, id: str, files: Vec<Pasted>, mut out: Out) {
+    if ai.project(.Some(id.clone())) is .None { return }
+    for from in files {
+        let n = ai.next()
+        ai.adding.push((n, id.clone()))
+        out.work(.Prepare { id: n, from: from.clone() })
+    }
+}
+
+/// Takes a copied file into the project it was added to. Says whether it was one of these.
+priv fn added(mut ai: Ai, n: u64, result: Result<Attachment, str>, mut out: Out) -> bool {
+    let .Some(entry) = ai.adding.find({ a => a.0 == n }) else { return false }
+    let id = entry.1.clone()
+    ai.adding.retain { a => a.0 != n }
+    match result {
+        .Err(why) => out.toast(why)
+        .Ok(file) => {
+            let into: Option<u64> = .None
+            for i in 0..ai.projects.len() { if ai.projects[i].id == id { into = .Some(i) } }
+            // The project went while its file was being copied.
+            if into is .Some(i) { ai.projects[i].files.push(file.clone()); save_projects(ai, mut out) } else { discard(file, mut out) }
+        }
+    }
+    true
+}
+
+priv fn take_from_project(mut ai: Ai, id: str, path: str, mut out: Out) {
+    for i in 0..ai.projects.len() {
+        if ai.projects[i].id != id { continue }
+        for f in ai.projects[i].files.clone() { if f.path == path { discard(f, mut out) } }
+        ai.projects[i].files.retain { f => f.path != path }
+    }
+    save_projects(ai, mut out)
+}
+
+/// What a session of `chat` has to begin with.
+fn Ai.context(ai: Ai, chat: Chat) -> Option<Context> {
+    let p = ai.project(chat.project)?
+    if p.instructions.trim().is_empty() && p.files.is_empty() { return .None }
+    .Some(Context { name: p.name.clone(), instructions: p.instructions.trim().clone(), files: p.files.clone() })
+}
+
+/// The project as its session's first message.
+fn Context.text(c: Context) -> str {
+    let out = "This chat is in the user's project “${c.name}”."
+    if !c.instructions.is_empty() { out.push(" The user's instructions for it:\n\n${c.instructions}") }
+    if !c.files.is_empty() { out.push("\n\nThe project's files come with the first question: ${std.text.join(c.files.map { f => f.name.clone() }, ", ")}.") }
+    out
+}
+
+/// Tells `session` something without asking it anything: the model reads it with the next question.
+fn Server.tell(s: Server, session: str, text: str, label: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
+    let id = new_id("msg_", false)?
+    s.ask_twice("/api/session/${encoded(session)}/synthetic", json_object([("id", .Str(id)), ("text", .Str(text.clone())), ("description", .Str(label.clone())), ("resume", .Bool(false))]))?
+}

@@ -43,6 +43,8 @@ pub enum AiMsg {
     /// ⌘V: files and pictures go in the tray, text in the field.
     Paste
     Switch
+    /// Straight to the engine: a branch, a waiting question taken back, a fact kept or not.
+    Tell { event: bloodtype.ai.Event }
     Scroll { dy: f32 }
     ToNewest
 }
@@ -56,7 +58,7 @@ pub fn on_ai(s: State) -> bool { !(s.phase is .Hidden) && !s.stack.is_empty() &&
 
 /// Whether its last answer's "Working" shimmers.
 pub fn ai_works(s: State) -> bool {
-    if !on_ai(s) { return false }
+    if !on_ai(s) && !s.chat.show.is_up() { return false }
     match s.ai.engine.live.run { .Queued { .. } | .Sending | .Answering => true, .Idle | .Approving { .. } | .Asked { .. } => false }
 }
 
@@ -70,8 +72,9 @@ pub fn ai_step(mut s: State, msg: AiMsg, mut cmds: ui.Cmds<Msg>) {
         .Input(input) => tell(mut s, .Answer { input: input.clone() }, mut cmds)
         .Unattach(id) => tell(mut s, .Unattach { id }, mut cmds)
         .Inspect(path) => own_service(mut s, .OpenPath, [.Str(path.clone())])
-        .Paste => s.jobs.push(.Ai(.Clip))
+        .Paste => s.jobs.push(.Ai(.Clip {}))
         .Switch => run_ai(mut s, .Switch, .None, mut cmds)
+        .Tell(event) => tell(mut s, event, mut cmds)
         .Scroll(dy) => scroll_ai(mut s, dy)
         .ToNewest => s.ai.tail = .AtNewest
     }
@@ -82,9 +85,10 @@ priv const TAIL_GAP: f32 = 24.0
 
 priv fn scroll_ai(mut s: State, dy: f32) {
     s.ai.reader.scroll(dy)
-    let r = s.ai.reader
-    s.ai.tail = if r.tall - r.view - r.offset > TAIL_GAP { .ScrolledUp } else { .AtNewest }
+    s.ai.tail = tail_of(s.ai.reader)
 }
+
+fn tail_of(r: Reader) -> Tail { if r.tall - r.view - r.offset > TAIL_GAP { .ScrolledUp } else { .AtNewest } }
 
 /// Takes in how high the last draw's transcript was, and follows its newest line. True when that moved
 /// it, so it has to draw again.
@@ -120,8 +124,10 @@ pub fn carry(mut s: State, effects: Vec<bloodtype.ai.Effect>, mut cmds: ui.Cmds<
             .ToolsChanged => if s.stack.is_empty() && s.query.value.trim_start().starts_with("@") { refresh(mut s) }
         }
     }
+    pages_follow(mut s, mut cmds)
+    tools_follow(mut s, mut cmds)
     let shown = s.ai.engine.live.chat.id.clone()
-    if s.ai.shown != shown { s.ai.shown = shown; s.ai.unfolded = []; s.ai.tail = .AtNewest }
+    if s.ai.shown != shown { s.ai.shown = shown; s.ai.unfolded = []; s.ai.tail = .AtNewest; chat_changed(mut s) }
 }
 
 /// A chat behind the one showing needs the user, or ended: a word at the panel's foot, or a system
@@ -142,14 +148,25 @@ pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
             tell(mut s, event, mut cmds)
         }
         .Watched { result } => step_events(mut s, .Answered { result: move result })
-        .Text { text } => if on_ai(s) {
+        .Text { text, window: true } => chat_pasted(mut s, text)
+        .Text { text, .. } => if on_ai(s) {
             let at = s.query.selection
             if s.query.apply_change(ui.FieldChange { operation: .Paste, selection: at, text }) is .Changed { dispatch(mut s, .QueryEdited, mut cmds) }
         }
-        .Checked { ask, files, missing } => if missing is .Some(path) { keep_promise(mut s, ask, bloodtype.control.Reply.error(.NotFound, "no file ${path}")) } else {
+        .Checked { ask, missing: .Some(path), .. } => keep_promise(mut s, ask, bloodtype.control.Reply.error(.NotFound, "no file ${path}"))
+        .Checked { ask, files, project: .Some(id), .. } => {
+            tell(mut s, .AddToProject { id, files: files.map { f => bloodtype.ai.Pasted.File { path: f.clone() } } }, mut cmds)
+            keep_promise(mut s, ask, bloodtype.control.Reply.done(if files.len() == 1 { "added 1 file" } else { "added ${files.len()} files" }))
+        }
+        .Checked { ask, files, .. } => {
             open_ai(mut s, .None, mut cmds)
             tell(mut s, .Attach { files: files.map { f => bloodtype.ai.Pasted.File { path: f.clone() } } }, mut cmds)
             keep_promise(mut s, ask, bloodtype.control.Reply.done(if files.len() == 1 { "attached 1 file" } else { "attached ${files.len()} files" }))
+        }
+        .Imported { ask, file, confirm, result } => servers_imported(mut s, ask, file, confirm, result)
+        .Exported { path } => match path {
+            .Ok(at) => { s.toast = .Some("Exported to Downloads"); s.jobs.push(.Reveal(at)) }
+            .Err(why) => s.toast = .Some(why)
         }
         .Saved { ask, program, trouble } => if trouble is .Some(why) { s.toast = .Some(why.clone()); keep_promise(mut s, ask, bloodtype.control.Reply.error(.Failed, why)) } else {
             tell(mut s, .SavedCommand { program: program.clone() }, mut cmds)
@@ -170,8 +187,9 @@ pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
 /// Shows Quick AI, summoning the panel if it's hidden, with `draft` in the field.
 pub fn open_ai(mut s: State, draft: Option<str>, mut cmds: ui.Cmds<Msg>) {
     if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
-    // A summon long after the last question starts a new chat; one still answering is kept.
-    tell(mut s, .Summon { now_ms: s.now_ms }, mut cmds)
+    // A summon long after the last question starts a new chat; one still answering, or open in the chat
+    // window, is kept.
+    if !s.chat.show.is_up() { tell(mut s, .Summon { now_ms: s.now_ms }, mut cmds) }
     if s.stack.any({ f => f.source is .Ai }) { while !on_ai(s) { pop(mut s, mut cmds) } }
     else { push(mut s, Frame.ai(s.ai.engine, s.query.value, s.phase.row()), mut cmds) }
     if draft is .Some(text) { s.query.set(text) }
@@ -211,10 +229,17 @@ priv fn submit_ai(mut s: State, mut cmds: ui.Cmds<Msg>) {
         return
     }
     if text.is_empty() && engine.tray.is_empty() { tell(mut s, .Retry, mut cmds); return }
-    let turns = engine.live.chat.turns.len()
-    tell(mut s, .Ask { text, now_ms: s.now_ms }, mut cmds)
-    // What it wouldn't take yet (still answering, still copying a file) stays typed.
-    if s.ai.engine.live.chat.turns.len() > turns || s.ai.engine.live.chat.turns.is_empty() { s.query.set(""); s.ai.tail = .AtNewest }
+    // What it wouldn't take yet (still copying a file) stays typed.
+    if ask_live(mut s, text, mut cmds) { s.query.set(""); s.ai.tail = .AtNewest }
+}
+
+/// Asks `text` in the chat showing. False when the engine wouldn't take it: asked at once, or queued
+/// behind the answer coming in, it is taken.
+pub fn ask_live(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) -> bool {
+    let (turns, later) = (s.ai.engine.live.chat.turns.len(), s.ai.engine.live.later.len())
+    tell(mut s, .Ask { text: text.clone(), now_ms: s.now_ms }, mut cmds)
+    let live = s.ai.engine.live
+    live.chat.turns.len() > turns || live.later.len() > later || live.chat.turns.is_empty()
 }
 
 /// A page is most of what shows; a line is three of text.

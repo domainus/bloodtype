@@ -15,7 +15,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         return reply;
     }
 
-    /** The notes, the last changed first; `detail` is a note's name. @param {string} [query] */
+    /** The notes, the pinned ones and then the one opened or changed last first; `detail` is a note's name. @param {string} [query] */
     async function list(query) {
         const reply = sound(await BloodType.Run("notes.list", query ? { query } : {}));
         return reply.reply === "items" ? reply.items : [];
@@ -43,6 +43,17 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     ctx.AddCommand({ id: "new", title: "New Note", subtitle: "Notes", icon: { symbol: "file-plus" }, keywords: ["note", "write", "markdown"], run: create });
     ctx.AddCommand({
+        id: "daily",
+        title: "Create Daily Note",
+        subtitle: "Notes",
+        icon: { symbol: "calendar-days" },
+        keywords: ["note", "today", "journal", "diary", "date", "open"],
+        async run() {
+            sound(await BloodType.Run("notes.daily"));
+            return { close: true };
+        },
+    });
+    ctx.AddCommand({
         id: "toggle",
         title: "Toggle Floating Note",
         subtitle: "Notes",
@@ -56,33 +67,47 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     const NEW = { id: "new", title: "New Note", icon: { symbol: "plus" }, shortcut: "cmd+n" };
 
+    /** @param {BloodType.ItemInfo} n */
+    function row(n) {
+        const path = n.path ?? "";
+        /** @type {(ActionSpec | ActionSection)[]} */
+        const actions = [
+            { id: "open", title: "Open Note" },
+            { id: n.pinned ? "unpin" : "pin", title: n.pinned ? "Unpin Note" : "Pin Note", shortcut: "cmd+shift+p" },
+            {
+                section: "",
+                actions: [
+                    { id: "copy", title: "Copy Note", shortcut: "cmd+c" },
+                    { id: "copy html", title: "Copy as HTML" },
+                    { id: "copy plain", title: "Copy as Plain Text" },
+                ],
+            },
+            {
+                section: "",
+                actions: [
+                    { kind: "Open", title: "Open in Default App", target: path, shortcut: "cmd+o" },
+                    { kind: "ShowInFinder", target: path },
+                ],
+            },
+            { section: "", actions: [{ id: "delete", title: "Move to Trash", shortcut: "ctrl+x", style: "destructive" }] },
+        ];
+        return { id: n.detail, title: n.title, icon: { symbol: n.pinned ? "pin" : "file-text" }, accessories: [{ date: n.changed_ms }], detail: n.text, actions };
+    }
+
     /** @param {string} [query] @returns {Promise<ViewData>} */
     async function view(query) {
         const notes = await list(query);
+        const pinned = notes.filter((n) => n.pinned);
+        const rest = notes.filter((n) => !n.pinned);
         return {
             kind: "list",
             placeholder: "Search notes",
             searchable: true,
             throttle: true,
-            items: notes.map((n) => {
-                const path = n.path ?? "";
-                /** @type {(ActionSpec | ActionSection)[]} */
-                const actions = [
-                    { id: "open", title: "Open Note" },
-                    { id: "copy", title: "Copy Note", shortcut: "cmd+c" },
-                    { kind: "Open", title: "Open in Default App", target: path, shortcut: "cmd+o" },
-                    { kind: "ShowInFinder", target: path },
-                    { section: "", actions: [{ id: "delete", title: "Move to Trash", shortcut: "ctrl+x", style: "destructive" }] },
-                ];
-                return {
-                    id: n.detail,
-                    title: n.title,
-                    icon: { symbol: "file-text" },
-                    accessories: [{ date: n.changed_ms }],
-                    detail: n.text,
-                    actions,
-                };
-            }),
+            sections: [
+                { title: "Pinned", items: pinned.map(row) },
+                { title: pinned.length ? "Notes" : "", items: rest.map(row) },
+            ].filter((s) => s.items.length),
             actions: [NEW],
             emptyView: query
                 ? { icon: ICON, title: "No Notes Found", description: "Every word has to be in the note." }
@@ -102,8 +127,13 @@ module.exports = plugin.defineLauncher((ctx) => {
             if (action === "new") return create();
             if (!id) return undefined;
             if (action === "open") return open(id);
-            if (action === "copy") {
-                const reply = sound(await BloodType.Run("notes.show", { name: id }));
+            if (action === "pin" || action === "unpin") {
+                sound(await BloodType.Run("notes.pin", { name: id, on: action === "pin" }));
+                return { reload: true };
+            }
+            if (action.startsWith("copy")) {
+                const form = action === "copy html" ? "html" : action === "copy plain" ? "plain" : "markdown";
+                const reply = sound(await BloodType.Run("notes.show", { name: id, form }));
                 if (reply.reply === "answer") await ctx.GetService("Clipboard").WriteText(reply.text);
                 Toast.Show("Copied note");
                 return { close: true };
@@ -119,14 +149,14 @@ module.exports = plugin.defineLauncher((ctx) => {
     ctx.AddWidget({
         id: "recent",
         title: "Notes",
-        description: "The three notes changed last, and a button for a new one.",
+        description: "Your pinned and latest notes, three of them, and a button for a new one.",
         icon: ICON,
         every: 0,
         async render() {
             const notes = await list();
             const add = { id: "new", title: "New Note", icon: { symbol: "plus" } };
             if (!notes.length) return { subtitle: "No notes yet", actions: [add] };
-            return { lines: notes.slice(0, 3).map((n) => n.title), actions: [{ id: `open ${notes[0].detail}`, title: "Open Last Note" }, add] };
+            return { lines: notes.slice(0, 3).map((n) => n.title), actions: [{ id: `open ${notes[0].detail}`, title: "Open First Note" }, add] };
         },
         onAction: (action) => (action === "new" ? create() : open(action.slice(5))),
     });

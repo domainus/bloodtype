@@ -1,0 +1,35 @@
+/// The clipboard offer's messages. The rest needs a compositor.
+namespace bloodtype.os
+
+priv fn heard_word(object: u32, code: u16, args: [u8]) -> WlWord { WlWord { object, code, args: args.to_vec() } }
+
+test "messages are taken whole, one by one" {
+    let two = wl_request(7, 0, wl_text("text/html"))
+    let first = two.len()
+    two.append_move(wl_request(7, 1, []))
+    assert(wl_word([]) is .None && wl_word(two[0..7]) is .None && wl_word(two[0..first - 1]) is .None)
+    let .Some((a, end)) = wl_word(two) else { assert(false); return }
+    assert(end == first && offer_step(a) == .Give("text/html"))
+    let .Some((b, _)) = wl_word(two[end..two.len()]) else { assert(false); return }
+    assert(offer_step(b) == .Over)
+}
+
+test "only the offer's own messages, and the compositor's complaint, count" {
+    // The seat's clipboard tells of the new offer too.
+    assert(offer_step(heard_word(6, 0, [1, 0, 0, 0])) == .Nothing)
+    assert(offer_step(heard_word(6, 1, [1, 0, 0, 0])) == .Nothing)
+    assert(offer_step(heard_word(1, 0, [])) == .Over)
+    // Numbers given back (`delete_id`).
+    assert(offer_step(heard_word(1, 1, [9, 0, 0, 0])) == .Nothing)
+}
+
+test "descriptors come out of the control messages" {
+    let one: Vec<u8> = [20, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
+    assert(passed_fds(one) == [9])
+    let two = one.clone()
+    two.append_move([24u8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0])
+    assert(passed_fds(two) == [9, 4, 5])
+    // Credentials are no descriptors, and a broken length ends it.
+    assert(passed_fds([20, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 9, 0, 0, 0]).is_empty())
+    assert(passed_fds([255, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]).is_empty())
+}

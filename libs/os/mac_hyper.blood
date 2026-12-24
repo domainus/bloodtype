@@ -63,7 +63,7 @@ fn mac_hyper_start(config: HyperConfig) -> HyperPort needs { Cf, TapSys, MainSys
     // nothing. (Tinycast asks for Accessibility alone.)
     if mac_grants().missing().is_some() { fail Refused { why: "The Hyper Key needs Blood Type turned on under System Settings → Privacy & Security → Accessibility and Input Monitoring" } }
     let pipe = pipe_open()?
-    let .Some(context) = tap_start(pipe, true, [(AT_CONFIG, pack_config(config))]) else {
+    let .Some(context) = tap_start(pipe, .Hyper, [(AT_CONFIG, pack_config(config))]) else {
         pipe_finish(pipe)
         close_raw(pipe.read)
         fail Refused { why: "macOS wouldn't let Blood Type change key presses" }

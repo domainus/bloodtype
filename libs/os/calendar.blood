@@ -1,5 +1,5 @@
-/// The user's calendars and events, read and never written: EventKit on macOS, which has every account
-/// set up in Calendar. After Tinycast's `Tinycast/Features/Calendar/Service/CalendarStore.swift`: the
+/// The user's calendars and events: EventKit on macOS, which has every account set up in Calendar. It
+/// changes one occurrence of an event at a time, and invites nobody: no public call does. After Tinycast's `Tinycast/Features/Calendar/Service/CalendarStore.swift`: the
 /// store expands repeating events, a cancelled one never leaves here, one occurrence's id is its event's
 /// id and its start (a series shares one), who is invited is read for one event at a time, and the store
 /// says when it changed, so nothing polls. Every call can wait: call them on a worker, one at a time for
@@ -60,6 +60,39 @@ pub struct CalendarEvent {
     pub url: Option<str> = .None
     pub location: Option<str> = .None
     pub notes: Option<str> = .None
+    /// One of a repeating event's.
+    pub repeats: bool = false
+}
+
+/// A new event, or with `id` what that occurrence becomes. What is `.None` stays as it is, and
+/// `.Some(.None)` clears it.
+@derive(Eq, Show)
+pub struct CalendarDraft {
+    pub id: Option<str> = .None
+    pub title: Option<str> = .None
+    pub start: Option<i64> = .None
+    /// Of an all-day event, any moment of its last day.
+    pub end: Option<i64> = .None
+    pub all_day: Option<bool> = .None
+    pub calendar: Option<str> = .None
+    pub location: Option<Option<str>> = .None
+    pub url: Option<Option<str>> = .None
+    pub notes: Option<Option<str>> = .None
+    /// Minutes before the start, in place of every reminder it has.
+    pub reminder: Option<Option<f64>> = .None
+}
+
+/// Why it can't be saved.
+pub fn CalendarDraft.problem(d: CalendarDraft) -> Option<str> {
+    if d.id is .None {
+        if d.title is .None || d.calendar is .None { return .Some("A new event needs a title and a calendar") }
+        if d.start is .None || d.end is .None { return .Some("A new event needs a start and an end") }
+    }
+    // One without the other would be measured against a time the caller doesn't see.
+    if d.start.is_some() != d.end.is_some() { return .Some("Give the start and the end together") }
+    if (d.start ?? 0) > (d.end ?? 0) { return .Some("The event ends before it starts") }
+    if d.reminder is .Some(.Some(minutes)) { if !(minutes >= 0.0) { return .Some("A reminder comes before the event") } }
+    .None
 }
 
 @derive(Eq, Show)
@@ -86,6 +119,10 @@ pub shareable service Calendars {
     fn events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent>
     /// Who is invited to the occurrence `id`, the organizer first.
     fn attendees(port: CalendarPort, id: str) -> Vec<Attendee> fails { Refused }
+    /// Adds or changes an event.
+    fn save(port: CalendarPort, draft: CalendarDraft) fails { Refused }
+    /// Deletes the occurrence `id` alone.
+    fn delete(port: CalendarPort, id: str) fails { Refused }
     /// Watches for changes while `port` is open, and for waking, when the day may have turned. Main
     /// thread on macOS, as `unwatch` is.
     fn watch(port: CalendarPort) -> CalendarWatch fails { Refused }
@@ -94,7 +131,7 @@ pub shareable service Calendars {
     fn unwatch(watch: CalendarWatch)
 }
 
-pub layer Calendars.Native: Calendars needs { Cf, CalendarSys, ObserveSys, IconSys, NetSys, std.os.Libc, std.sys.Net } {
+pub layer Calendars.Native: Calendars needs { Cf, CalendarSys, EventSys, FileSys, ObserveSys, IconSys, NetSys, std.os.Libc, std.sys.Net } {
     fn access() -> CalendarAccess { mac_calendar_access() }
     fn request() -> CalendarAccess { mac_calendar_request() }
     fn open() -> CalendarPort fails { Refused } { mac_calendar_open()? }
@@ -102,6 +139,8 @@ pub layer Calendars.Native: Calendars needs { Cf, CalendarSys, ObserveSys, IconS
     fn calendars(port: CalendarPort) -> Vec<CalendarInfo> { mac_calendars(port) }
     fn events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> { mac_events(port, from, to) }
     fn attendees(port: CalendarPort, id: str) -> Vec<Attendee> fails { Refused } { mac_attendees(port, id)? }
+    fn save(port: CalendarPort, draft: CalendarDraft) fails { Refused } { mac_event_save(port, draft)? }
+    fn delete(port: CalendarPort, id: str) fails { Refused } { mac_event_delete(port, id)? }
     fn watch(_port: CalendarPort) -> CalendarWatch fails { Refused } { mac_calendar_watch()? }
     fn changed(watch: CalendarWatch) -> bool {
         if pipe_next(watch.pipe).is_some() { return true }

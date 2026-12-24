@@ -1,0 +1,40 @@
+/// The chat window with made-up chats, for `--snap`.
+namespace bloodtype
+
+priv fn past(id: str, title: str, updated_ms: u64, pinned: bool = false, project: Option<str> = .None) -> bloodtype.ai.Entry { bloodtype.ai.Entry { id: id.clone(), title: title.clone(), updated_ms, turns: 2, pinned, project: project.clone() } }
+
+priv fn said_so(prompt: str, answer: str, asked_ms: u64) -> bloodtype.ai.Turn { bloodtype.ai.Turn { prompt: prompt.clone(), reply: bloodtype.ai.Reply { blocks: [.Text { value: answer.clone() }], end: .Done }, asked_ms } }
+
+fn chat_scene(mut s: State, scene: str) {
+    let now = s.now_ms
+    let model = bloodtype.ai.ModelRef { provider: "blood", id: "small" }
+    s.chat.show = .Open
+    s.ai.engine.projects = [bloodtype.ai.Project { id: "p1", name: "Garden", instructions: "I garden in zone 7, on clay. Prefer plants that need little water.", model: .Some(model.clone()), files: [bloodtype.ai.Attachment { path: "/plan.pdf", name: "Garden plan.pdf", mime: "application/pdf" }] }, bloodtype.ai.Project { id: "p2", name: "Release notes" }]
+    s.ai.engine.models = .Loaded { catalog: bloodtype.ai.Catalog { models: [bloodtype.ai.Model { model, name: "Blood Small", provider_name: "Blood" }, bloodtype.ai.Model { model: bloodtype.ai.ModelRef { provider: "blood", id: "large" }, name: "Blood Large", provider_name: "Blood" }] } }
+    s.ai.engine.personal = bloodtype.ai.Personal { instructions: "Short answers. Metric units.", memory: true }
+    s.ai.engine.facts = ["Lives in Lisbon", "Is allergic to walnuts", "Is learning Japanese, and likes to see kana beside kanji"]
+    let origin = past("c1", "Shade plants for a dry corner", now - 60_000, true, .Some("p1"))
+    let branch = past("c2", "Shade plants for a dry corner", now - 30_000, false, .Some("p1"))
+    branch.parted = .Some(bloodtype.ai.Parting { chat: "c1", turn: 1, root: "c1" })
+    s.ai.engine.chats = [branch, origin, past("c3", "Regex for ISO dates", now - 4_000_000), past("c4", "What should I cook with leeks, a tin of white beans and half a lemon", now - 9_000_000), past("c5", "Rename the photos from the trip", now - 90_000_000)]
+    if scene != "chat-empty" {
+        s.ai.engine.live.chat = bloodtype.ai.Chat { id: "c2", title: "Shade plants for a dry corner", updated_ms: now, project: .Some("p1"), parted: .Some(bloodtype.ai.Parting { chat: "c1", turn: 1, root: "c1" }), turns: [
+            said_so("Which plants do well in dry shade?", "Three that need little care:\n\n- **Epimedium**: heart-shaped leaves, and spring flowers\n- **Hellebore**: flowers in late winter\n- **Geranium macrorrhizum**: spreads, and smothers weeds\n\nWater them through the first summer; after that they look after themselves.", now - 120_000)
+            said_so("And one that climbs?", "*Hydrangea anomala* climbs by itself and takes shade. It is slow for two or three years.\n\n```sh\necho \"plant in October\"\n```", now - 60_000)
+        ] }
+        s.ai.engine.proposals = [bloodtype.ai.Proposal { id: 1, fact: "Has a dry, shaded corner in the garden" }]
+        s.chat.area = kit.TextArea.of("How far apart should I plant them,\nand when?")
+    } else { s.ai.engine.live.chat = bloodtype.ai.Chat { id: "c9", turns: [], updated_ms: now } }
+    s.chat.area.focused = true
+    s.chat.place.w = 940.0
+    s.chat.place.h = 680.0
+    match scene {
+        "chat-models" => s.chat.float = .Menu { of: .Models, at: .None, on: 1, reader: 0.0 }
+        "chat-menu" => s.chat.float = .Menu { of: .Chat { id: "c2" }, at: .None, on: 0, reader: 0.0 }
+        "chat-import" => s.chat.float = .Dialog { ask: .Import { file: "/mcp.json", into: "~/.config/opencode/opencode.json", adds: ["files: npx -y files ~/Documents (sets: TOKEN)", "web: https://example.com/mcp (sends: Authorization)"], skips: ["linear: OpenCode has one by that name"] } }
+        "chat-delete" => s.chat.float = .Dialog { ask: .DeleteChat { id: "c4" } }
+        "chat-project" => { let cmds = ui.Cmds.new<Msg>(); show_page(mut s, .Project { id: "p1" }, mut cmds) }
+        "chat-personal" => { let cmds = ui.Cmds.new<Msg>(); show_page(mut s, .Personal, mut cmds) }
+        _ => {}
+    }
+}

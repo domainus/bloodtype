@@ -1,0 +1,31 @@
+/// What can be done to an app that runs, from its row in root search and from `bloodtype apps`.
+namespace bloodtype.launcher
+
+@derive(Copy, Eq, Show)
+pub enum AppVerb { Hide, Quit, ForceQuit, Restart }
+
+/// Each with its word on the command line, its title and its chord (Raycast's; ⇧⌘Q would log out).
+pub const APP_VERBS: [(AppVerb, str, str, str); 4] = [
+    (.Hide, "hide", "Hide Application", "cmd+shift+h"), (.Quit, "quit", "Quit Application", "ctrl+shift+q")
+    (.ForceQuit, "force-quit", "Force Quit Application", "ctrl+alt+shift+q"), (.Restart, "restart", "Restart Application", "cmd+r")
+]
+
+pub fn AppVerb.parse(word: str) -> Option<AppVerb> {
+    for v in APP_VERBS { if v.1 == word { return .Some(v.0) } }
+    .None
+}
+
+/// An action a plugin adds to every app: one of its commands, run with the app.
+@derive(Eq)
+pub struct AppExtra { pub title: str, pub icon: bloodtype.catalog.Icon = .None, pub command: ActionId }
+
+/// The sections an app's row has for the app itself.
+fn app_groups(row_key: str, path: str, macos: bool, extras: [AppExtra]) -> Vec<Vec<Action>> {
+    let about: Vec<Action> = []
+    // Without an id of its own, an app is known by its path.
+    if macos && !row_key.starts_with("app:/") { about.push(act("Copy Bundle Identifier", "cmd+shift+c", .View { does: .Copy(row_key["app:".len()..row_key.len()].clone()), item: .None })) }
+    about.push(act("Copy Path", "cmd+alt+c", .View { does: .Copy(path.clone()), item: .None }))
+    let verbs = [Action { title: v.2.clone(), shortcut: Chord.parse(v.3), destructive: v.0 is .ForceQuit, does: .App { verb: v.0, key: row_key.clone() } } for v in APP_VERBS]
+    for e in extras { verbs.push(Action { title: e.title.clone(), icon: e.icon.clone(), does: .AppExtra { command: e.command.clone(), key: row_key.clone() } }) }
+    [move about, move verbs]
+}

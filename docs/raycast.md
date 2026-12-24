@@ -111,8 +111,9 @@ The images in `assets/` are left out, so use it only for an extension that has n
 | a `view` command with `arguments` | a command that asks for them, then opens a hidden view |
 | a `no-view` command | a command; the last toast it shows becomes a HUD, since the launcher closes |
 | `interval` on a `no-view` command | a background task as well |
-| a `menu-bar` command | a list that root search opens, with what the menu would hold |
-| `tools`, `widgets` | skipped, with a warning |
+| a `menu-bar` command | a list that root search opens, with what the menu would hold; its setting **show in the menu bar** puts the same rows there, renewed at its `interval` |
+| `tools`, and `ai.instructions` (here or in `ai.json`, `ai.yaml`) | tools for Quick AI, in a chat whose question names the extension: `@<plugin id>` |
+| `widgets` | cards for root search, which you pick in Settings → Widgets |
 | `arguments` | `text`, `password` and `dropdown`, three at most |
 | `preferences` | `textfield`, `password` (a secret), `checkbox`, `dropdown`; `file`, `directory` and `appPicker` become text fields |
 | `bloodtype.permissions` | Blood Type's own addition: a list of permissions, as with `--permission` |
@@ -213,7 +214,14 @@ In both:
 - **A pushed screen** doesn't get the React context of the one below it.
 - On Linux an extension still has to suit Linux: AppleScript, `/Applications` and macOS programs
   aren't there. An extension made only for macOS can still be built and tried.
-- `BrowserExtension` always fails: there is no such link to a browser.
+- **`BrowserExtension`** needs a [connected browser](browser.md) and asks you for each site. `getTabs` lists the
+  browser used last.
+- **AI tools:** a tool's `confirmation` is asked in Blood Type's window, without its `image`. The model's input schema
+  is read from the type of the tool's parameter: object types, unions of literals, arrays, and types of the
+  same file. Other types are left open. `evals`, `skills`, and an MCP server in `ai.mcp` are left out.
+- **Widgets** draw as Blood Type's cards: one thing to read large, or three lines, and three actions. A chart shows
+  its latest value, a timer the moment it ends. A card is asked again when the launcher opens, not while it is hidden.
+- **The menu bar** shows the extension's own icon, no pictures in rows, and submenus as `More › Item`.
 - What an extension in Bun keeps only in memory is gone when its process ends, after five minutes without work.
 
 In the sandbox only:

@@ -4,4 +4,4 @@ name = "Browser"
 version = "0.1.0"
 contract = "0.4"
 description = "Search the bookmarks, history and open tabs of your browsers."
-permissions = ["process", "clipboard.write", "bloodtype"]
+permissions = ["process", "clipboard.write", "bloodtype", "browser"]

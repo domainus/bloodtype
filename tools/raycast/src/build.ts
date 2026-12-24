@@ -46,24 +46,28 @@ async function whole(dir: string, options: Options, strict: boolean): Promise<Bu
   report.check();
   const one = options.way === "bun" ? bunWay : sandboxWay;
   try { return await one(extension, options, report); } catch (e) {
-    const { commands } = extension.config;
-    if (strict || commands.length < 2 || !(e instanceof BuildError)) throw e;
+    const kinds = ["commands", "tools", "widgets"] as const;
+    const parts = kinds.flatMap((kind) => (extension.config[kind] || []).map((part) => ({ kind, part })));
+    if (strict || parts.length < 2 || !(e instanceof BuildError)) throw e;
     const wrong = new Map<string, string>();
-    for (const command of commands) {
-      const alone = { ...extension, config: { ...extension.config, commands: [command] } };
+    const key = (kind: string, name: string) => (kind === "commands" ? name : `${kind}/${name}`);
+    for (const { kind, part } of parts) {
+      const alone = { ...extension, config: { ...extension.config, commands: [], tools: [], widgets: [], [kind]: [part] } };
       try { await one(alone, options, new Report()); } catch (e) {
         if (!(e instanceof BuildError)) throw e;
-        wrong.set(command.name, e.message.split("\n")[0]);
+        wrong.set(key(kind, part.name), e.message.split("\n")[0]);
       }
     }
-    if (!wrong.size || wrong.size === commands.length) throw e;
+    if (!wrong.size || wrong.size === parts.length) throw e;
     const fresh = new Report();
     const rest = readExtension(extension.dir, fresh, options.id);
-    for (const [name, why] of wrong) {
-      fresh.warn(`The command "${rest.config.commands.find((c) => c.name === name)!.title}" is left out: ${why}`);
-      delete rest.entries[name];
+    for (const { kind, part } of parts) {
+      const why = wrong.get(key(kind, part.name));
+      if (why === undefined) continue;
+      fresh.warn(`The ${kind.slice(0, -1)} "${part.title}" is left out: ${why}`);
+      delete rest.entries[key(kind, part.name)];
     }
-    rest.config.commands = rest.config.commands.filter((c) => !wrong.has(c.name));
+    for (const kind of kinds) if (rest.config[kind]) (rest.config as any)[kind] = (rest.config[kind] as any[]).filter((c) => !wrong.has(key(kind, c.name)));
     return one(rest, options, fresh);
   }
 }

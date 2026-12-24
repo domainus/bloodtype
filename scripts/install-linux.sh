@@ -229,7 +229,7 @@ copy_resources() {
   mkdir -p "$RESOURCES_DIR.new"
   # -L: the plugins and docs among them are links into the checkout.
   cp -RL "$ROOT/resources/." "$RESOURCES_DIR.new/"
-  rm -rf "$RESOURCES_DIR.new/raycast/"{test,fixtures}
+  rm -rf "$RESOURCES_DIR.new/raycast/"{test,fixtures} "$RESOURCES_DIR.new/browser-extension/test"
   cp "$ROOT/LICENSE" "$RESOURCES_DIR.new/LICENSE"
   : >"$RESOURCES_DIR.new/$MARK"
   rm -rf "$RESOURCES_DIR"

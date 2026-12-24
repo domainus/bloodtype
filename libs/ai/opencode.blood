@@ -33,14 +33,20 @@ pub fn Server.create_session(s: Server, directory: str, id: str, title: str, mod
 /// Asks `text` in `session`, with `files` as `attachment_wire` gives them.
 pub fn Server.prompt(s: Server, session: str, text: str, move files: Vec<std.json.Value>)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { WireError } {
-    let fields: Vec<(str, std.json.Value)> = [("id", .Str(new_id("msg_", false)?)), ("text", .Str(text.clone()))]
+    s.prompt_as(session, new_id("msg_", false)?, text, move files)?
+}
+
+/// Asks it as the message `id`.
+fn Server.prompt_as(s: Server, session: str, id: str, text: str, move files: Vec<std.json.Value>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let fields: Vec<(str, std.json.Value)> = [("id", .Str(id.clone())), ("text", .Str(text.clone()))]
     if !files.is_empty() { fields.push(("files", json_list(move files))) }
     s.ask_twice("/api/session/${encoded(session)}/prompt", json_object(move fields))?
 }
 
 /// Posts something that names what it makes, and once more if the connection broke before the
 /// answer came.
-priv fn Server.ask_twice(s: Server, path: str, body: std.json.Value) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+fn Server.ask_twice(s: Server, path: str, body: std.json.Value) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
     let first = try s.json(.Post, path, .Some(body.clone()), ASK_MS)
     match first {
         .Ok(_) => {}

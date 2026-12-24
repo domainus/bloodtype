@@ -29,6 +29,10 @@ pub enum Fire {
     Power { power: bloodtype.os.Power }
     Battery { power: bloodtype.os.Power }
     Network { network: bloodtype.os.Network }
+    /// One of the plugin's settings changed.
+    Preferences
+    /// Typing in root search paused on a query with one of its words.
+    Typed { query: str }
     Mcp { event: bloodtype.ai.McpEvent }
 }
 
@@ -38,6 +42,8 @@ pub struct Copied {
     pub text: Option<str> = .None
     pub files: Vec<str> = []
     pub picture: Option<bloodtype.os.KeptPicture> = .None
+    /// The text's formatting.
+    pub rich: Option<bloodtype.os.KeptRich> = .None
     /// The app it was made in, where that is known.
     pub from: Option<str> = .None
 }
@@ -56,6 +62,8 @@ pub fn Fire.name(f: Fire) -> str {
         .Power(_) => "power"
         .Battery(_) => "battery"
         .Network(_) => "network"
+        .Preferences => "preferences"
+        .Typed(_) => "typed"
         .Mcp(_) => "mcp"
     }
 }
@@ -67,6 +75,7 @@ fn Fire.event(f: Fire, pictures: str) -> std.json.Value {
     match f {
         .Timed { scheduled, late, .. } => { o.push("scheduled", std.json.Value.from_u64(scheduled)); o.push("late", .Bool(late)) }
         .Manual(.Some(data)) => o.push("data", data.clone())
+        .Typed(query) => o.push("text", .Str(query.clone()))
         .Clipboard(c) => {
             if c.text is .Some(t) { o.push("text", .Str(t.clone())) }
             if !c.files.is_empty() { o.push("files", list_of_text(c.files)) }
@@ -75,6 +84,15 @@ fn Fire.event(f: Fire, pictures: str) -> std.json.Value {
                 i.push("path", .Str("${pictures}/${p.name}"))
                 for n in [("width", p.width), ("height", p.height), ("bytes", p.bytes)] { i.push(n.0, std.json.Value.from_u64(n.1)) }
                 o.push("image", std.json.ObjectBuilder.finish(move i))
+            }
+            if c.rich is .Some(r) {
+                let i = std.json.object()
+                let files: Vec<str> = []
+                if r.html { files.push("${pictures}/${r.name}.html") }
+                if r.rtf { files.push("${pictures}/${r.name}.rtf") }
+                i.push("files", list_of_text(files))
+                i.push("bytes", std.json.Value.from_u64(r.bytes))
+                o.push("rich", std.json.ObjectBuilder.finish(move i))
             }
             if c.from is .Some(app) { o.push("name", .Str(app.clone())) }
         }
@@ -389,6 +407,8 @@ fn trigger_line(g: bloodtype.plugins.Trigger) -> str {
         "power" => "when plugged in or unplugged"
         "battery" => "when the battery drops below ${g.below}%"
         "network" => "when the network changes"
+        "preferences" => "when its settings change"
+        "typed" => "when you type ${std.text.join(g.words, " or ")} in root search"
         "mcp" => "when ${g.server} reports ${g.event}"
         other => "on ${other}"
     }

@@ -1,0 +1,434 @@
+/// The chat window: Quick AI's chats in a window of their own, with a sidebar, projects, and what the
+/// model remembers. It shows the engine's current chat, the same one Quick AI does, so there is one
+/// transcript and nothing to keep in step; this holds only what the window itself adds.
+/// `chat_window_view.blood` draws it, with the sidebar, menus and pages in files beside it.
+namespace bloodtype
+
+/// Whether the window is there, and what it still has to do to come forward.
+@derive(Copy, Eq, Hash, Show)
+pub enum ChatShow {
+    Closed
+    /// Declared; the desktop makes it.
+    Opening
+    /// Has to come to the front.
+    Raising
+    /// Has to give its composer the keyboard.
+    Reaching
+    Open
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ShowEvent {
+    /// The user asked for it.
+    Ask
+    /// It is on the screen.
+    Made
+    Raised
+    Reached
+    Close
+}
+
+pub fn ChatShow.step(now: ChatShow, event: ShowEvent) -> ChatShow {
+    match (now, event) {
+        (_, .Close) => .Closed
+        (.Closed | .Opening, .Ask) => .Opening
+        (_, .Ask) => .Raising
+        (.Opening, .Made) | (.Raising, .Raised) => .Reaching
+        (.Reaching, .Reached) => .Open
+        _ => now
+    }
+}
+
+pub fn ChatShow.is_up(now: ChatShow) -> bool { !(now is .Closed) }
+
+/// What fills the window beside the sidebar.
+@derive(Eq)
+pub enum ChatPage { Talk, Project { id: str }, Personal }
+
+/// What ↵ in the composer does.
+@derive(Eq)
+pub enum Composing {
+    Asking
+    /// Asks question `turn` in other words, in a branch. `kept` is what was typed before.
+    Rewriting { turn: u64, kept: str }
+}
+
+/// Which list a menu shows.
+@derive(Eq)
+pub enum ChatMenu { Models, ProjectModels { project: str }, Chat { id: str }, Move { id: str } }
+
+/// What a dialog asks for, or asks to be sure of.
+@derive(Eq)
+pub enum ChatAsk { Rename { id: str }, NewProject, DeleteChat { id: str }, DeleteProject { id: str }, ForgetAll, Import { file: str, into: str, adds: Vec<str>, skips: Vec<str> } }
+
+/// What floats over the window: one thing at a time.
+@derive(Eq)
+pub enum ChatFloat {
+    Nothing
+    /// `at` is where it was asked for; without one it goes under its button. Row `on` is lit.
+    Menu { of: ChatMenu, at: Option<(f32, f32)>, on: u64, reader: f32 }
+    Dialog { ask: ChatAsk }
+}
+
+@derive(std.Json)
+pub struct ChatPlace { pub w: f32 = 0.0, pub h: f32 = 0.0, pub on_top: bool = false }
+
+pub struct ChatWindow {
+    pub show: ChatShow = .Closed
+    pub place: ChatPlace = ChatPlace {}
+    pub page: ChatPage = .Talk
+    pub float: ChatFloat = .Nothing
+    /// What is typed in a menu's or a dialog's field.
+    pub field: ui.TextField = ui.TextField {}
+    pub area: kit.TextArea = kit.TextArea.of("")
+    pub composing: Composing = .Asking
+    /// The composer's own scrolling, once it is as high as it gets.
+    pub typing: Reader = Reader {}
+    pub follow: bool = false
+    pub tail: Tail = .AtNewest
+    pub reader: Reader = Reader {}
+    pub side: f32 = 0.0
+    pub find: ui.TextField = ui.TextField {}
+    /// The project whose chats the sidebar lists; all of them without one.
+    pub project: Option<str> = .None
+    /// A page's fields: a project's name or a fact, and the instructions.
+    pub name: ui.TextField = ui.TextField {}
+    pub about: kit.TextArea = kit.TextArea.of("")
+    /// The fact being changed; a new one without.
+    pub fact: Option<str> = .None
+    /// Counts what is typed on a page, so only a pause in it saves.
+    pub typed: u64 = 0
+    /// The instructions wait for what the clipboard holds.
+    pub pastes: bool = false
+    /// Pictures its draws asked for: they are uploaded to this window.
+    pub pictures: Vec<kit.PictureKey> = []
+    /// The level the window was last given.
+    pub level: Option<bool> = .None
+}
+
+pub enum ChatMsg {
+    Close
+    Focus
+    Edit { edit: kit.AreaEdit }
+    Wheel { dy: f32 }
+    WheelSide { dy: f32 }
+    WheelMenu { dy: f32 }
+    WheelTyped { dy: f32 }
+    ToNewest
+    Find { change: ui.FieldChange }
+    /// ⌘F
+    Search
+    Send
+    New
+    Open { chat: str }
+    Rewrite { turn: u64 }
+    Escape
+    Float { to: ChatFloat }
+    /// The menu's or dialog's field, ↑ and ↓ in a menu, row `at` of it, and its button (↵).
+    Field { change: ui.FieldChange }
+    Move { down: bool }
+    Pick { at: u64 }
+    Go
+    Page { to: ChatPage }
+    Filter { project: Option<str> }
+    OnTop
+    /// Files picked for the composer, or for a project.
+    AddFiles { project: Option<str> }
+    CopyChat
+    ExportChat
+    /// Pick a file of MCP servers, to see what it would add.
+    ImportServers
+    Name { change: ui.FieldChange }
+    About { edit: kit.AreaEdit }
+    /// Typing on a page paused.
+    Pause { typed: u64 }
+    Fact { fact: Option<str> }
+    SaveFact
+}
+
+pub fn ChatWindow.load(store: bloodtype.store.Store) -> ChatWindow needs { std.sys.Fs } { ChatWindow { place: store.read<ChatPlace>("chat-window") ?? ChatPlace {} } }
+
+/// Shows the window, or brings it forward. The launcher gets out of its way.
+pub fn open_chat(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    // What was typed in Quick AI goes along.
+    if on_ai(s) && !s.query.value.trim().is_empty() && s.chat.area.text.trim().is_empty() { set_composer(mut s, s.query.value.clone()); s.query.set("") }
+    if !(s.phase is .Hidden) { dispatch(mut s, .Dismiss, mut cmds) }
+    if s.chat.show is .Closed {
+        s.chat.tail = .AtNewest
+        s.chat.level = .None
+        // Finds the service, the chats and the models as a summon does, but keeps the chat.
+        tell(mut s, .WantModels, mut cmds)
+    }
+    s.chat.show = s.chat.show.step(.Ask)
+}
+
+pub fn chat_step(mut s: State, move msg: ChatMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Close => close_chat(mut s, mut cmds)
+        .Focus => if s.chat.float is .Nothing { cmds.focus(kit.area_caret(composer_id())) }
+        .Edit(edit) => compose(mut s, edit, mut cmds)
+        .Wheel(dy) => {
+            s.chat.reader.scroll(dy)
+            s.chat.tail = tail_of(s.chat.reader)
+        }
+        .WheelSide(dy) => s.chat.side = std.num.clamp(s.chat.side + dy, 0.0, std.num.max(side_tall(s) - side_view(s), 0.0))
+        .WheelMenu(dy) => if s.chat.float is .Menu { of, at, on, reader } {
+            let most = std.num.max(menu_picks(s).len().to_f32() * kit.MENU_ROW_H - MENU_VIEW, 0.0)
+            s.chat.float = .Menu { of: of.clone(), at, on, reader: std.num.clamp(reader + dy, 0.0, most) }
+        }
+        .WheelTyped(dy) => s.chat.typing.scroll(dy)
+        .ToNewest => s.chat.tail = .AtNewest
+        .Find(change) => { let _ = s.chat.find.apply_change(change); s.chat.side = 0.0 }
+        .Search => cmds.focus(chat_search_id())
+        .Send => send_chat(mut s, mut cmds)
+        .New => {
+            leave_page(mut s, mut cmds)
+            let project = s.chat.project.clone()
+            tell(mut s, if project is .Some(_) { .NewIn { id: project, now_ms: s.now_ms } } else { .New { now_ms: s.now_ms } }, mut cmds)
+            cmds.focus(kit.area_caret(composer_id()))
+        }
+        .Open(chat) => {
+            leave_page(mut s, mut cmds)
+            tell(mut s, .Open { chat }, mut cmds)
+            cmds.focus(kit.area_caret(composer_id()))
+        }
+        .Rewrite(turn) => rewrite(mut s, turn, mut cmds)
+        .Escape => chat_escape(mut s, mut cmds)
+        .Float(to) => float_chat(mut s, to, mut cmds)
+        .Field(change) => {
+            let _ = s.chat.field.apply_change(change)
+            if s.chat.float is .Menu { of, at, .. } { s.chat.float = .Menu { of: of.clone(), at, on: 0, reader: 0.0 } }
+        }
+        .Move(down) => move_menu(mut s, down)
+        .Pick(at) => pick_chat(mut s, at, mut cmds)
+        .Go => match s.chat.float.clone() { .Menu { on, .. } => pick_chat(mut s, on, mut cmds), .Dialog { ask } => chat_answer(mut s, ask, mut cmds), .Nothing => {} }
+        .Page(to) => show_page(mut s, to, mut cmds)
+        .Filter(project) => { leave_page(mut s, mut cmds); s.chat.project = project; s.chat.side = 0.0 }
+        .OnTop => { s.chat.place.on_top = !s.chat.place.on_top; keep_chat_place(mut s) }
+        .AddFiles(project) => s.jobs.push(.Ai(.Pick { project }))
+        .CopyChat => { s.copied = .Some(s.ai.engine.live.chat.markdown()); s.toast = .Some("Chat copied as Markdown") }
+        .ExportChat => export_chat(mut s)
+        .ImportServers => s.jobs.push(.Ai(.Import { ask: .None, file: .None, confirm: false }))
+        .Name(change) => if s.chat.name.apply_change(change) is .Changed { if s.chat.page is .Project { .. } { page_typed(mut s, mut cmds) } }
+        .About(edit) => {
+            let done = s.chat.about.apply(edit)
+            if edit is .Place(_) { cmds.focus(kit.area_caret(about_id())) }
+            if done.copied is .Some(text) { s.copied = .Some(text) }
+            if done.pastes { s.chat.pastes = true }
+            if done.changed { page_typed(mut s, mut cmds) }
+        }
+        .Pause(typed) => if typed == s.chat.typed { keep_page(mut s, mut cmds) }
+        .Fact(fact) => { s.chat.fact = fact.clone(); s.chat.name.set(fact ?? ""); cmds.focus(fact_id()) }
+        .SaveFact => {
+            let text = s.chat.name.value.trim().clone()
+            if text.is_empty() { return }
+            tell(mut s, .Facts { change: match s.chat.fact { .Some(was) => .Reword { was: was.clone(), now: text }, .None => .Add { fact: text } } }, mut cmds)
+            s.chat.fact = .None
+            s.chat.name.set("")
+        }
+    }
+}
+
+priv fn close_chat(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.chat.show.is_up() { return }
+    leave_page(mut s, mut cmds)
+    s.chat.float = .Nothing
+    s.chat.show = s.chat.show.step(.Close)
+    keep_chat_place(mut s)
+}
+
+priv fn keep_chat_place(mut s: State) { save(mut s, s.store.save("chat-window", s.chat.place)) }
+
+/// Files go to the user's Downloads, where they look for them.
+pub fn export_chat(mut s: State) {
+    let chat = s.ai.engine.live.chat
+    if chat.turns.is_empty() { s.toast = .Some("There's nothing to export yet"); return }
+    s.jobs.push(.Ai(.Export { name: chat.file_name(), text: chat.markdown(), dir: "${s.home}/Downloads" }))
+}
+
+// The composer.
+
+priv fn compose(mut s: State, edit: kit.AreaEdit, mut cmds: ui.Cmds<Msg>) {
+    // ↵ sends; ⇧↵ is a line break.
+    if edit is .Break { send_chat(mut s, mut cmds); return }
+    if edit is .Paste { s.jobs.push(.Ai(.Clip { window: true })); return }
+    let done = s.chat.area.apply(edit)
+    if edit is .Place(_) { cmds.focus(kit.area_caret(composer_id())) }
+    if !(edit is .Focus(_) | .LetGo) { s.chat.follow = true }
+    if done.copied is .Some(text) { s.copied = .Some(text) }
+}
+
+/// The clipboard held only text.
+fn chat_pasted(mut s: State, text: str) {
+    if !s.chat.show.is_up() { return }
+    let _ = s.chat.area.apply(.Pasted(text.clone()))
+    s.chat.follow = true
+}
+
+priv fn set_composer(mut s: State, text: str) {
+    let focused = s.chat.area.focused
+    s.chat.area = kit.TextArea.of(text)
+    s.chat.area.focused = focused
+    s.chat.typing = Reader {}
+    s.chat.follow = true
+}
+
+/// ↵: allows what OpenCode asks, answers its question, asks in other words, or asks.
+priv fn send_chat(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let text = s.chat.area.text.trim().clone()
+    let empty = text.is_empty() && s.ai.engine.tray.is_empty()
+    if s.chat.composing is .Rewriting { turn, kept } {
+        if text.is_empty() { return }
+        // Before the engine shows the branch, which would take the composer back to asking.
+        let (at, before) = (turn, kept.clone())
+        s.chat.composing = .Asking
+        let was = s.ai.engine.live.chat.id.clone()
+        tell(mut s, .Edit { turn: at, text, now_ms: s.now_ms }, mut cmds)
+        if s.ai.engine.live.chat.id == was { s.chat.composing = .Rewriting { turn: at, kept: before } } else { set_composer(mut s, before) }
+        return
+    }
+    match s.ai.engine.live.run {
+        .Approving { .. } if empty => { tell(mut s, .Decide { decision: .Once }, mut cmds); return }
+        .Asked { .. } => { set_composer(mut s, ""); tell(mut s, .Answer { input: .Text { text } }, mut cmds); return }
+        _ => {}
+    }
+    if empty {
+        // The next waiting question, after one that was stopped or failed; else another look for OpenCode.
+        if !s.ai.engine.live.later.is_empty() { tell(mut s, .Ask { text: "", now_ms: s.now_ms }, mut cmds) }
+        else if s.ai.engine.service is .Unavailable { .. } { tell(mut s, .Retry, mut cmds) }
+        return
+    }
+    if ask_live(mut s, text, mut cmds) { set_composer(mut s, ""); s.chat.tail = .AtNewest }
+}
+
+priv fn rewrite(mut s: State, turn: u64, mut cmds: ui.Cmds<Msg>) {
+    let turns = s.ai.engine.live.chat.turns
+    if turn >= turns.len() { return }
+    let text = turns[turn].prompt.clone()
+    let kept = if s.chat.composing is .Rewriting { kept, .. } { kept.clone() } else { s.chat.area.text.clone() }
+    s.chat.composing = .Rewriting { turn, kept }
+    set_composer(mut s, text)
+    cmds.focus(kit.area_caret(composer_id()))
+}
+
+/// Another chat shows, here or in Quick AI: it starts at its newest line, and what was being asked in
+/// other words was in the old one.
+fn chat_changed(mut s: State) {
+    s.chat.tail = .AtNewest
+    if s.chat.composing is .Rewriting { kept, .. } { let text = kept.clone(); s.chat.composing = .Asking; set_composer(mut s, text) }
+}
+
+/// Esc puts away the topmost thing; the window itself stays, as other apps' do.
+priv fn chat_escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !(s.chat.float is .Nothing) { float_chat(mut s, .Nothing, mut cmds); return }
+    if s.chat.composing is .Rewriting { .. } { chat_changed(mut s); return }
+    match s.ai.engine.live.run {
+        .Approving { .. } => tell(mut s, .Decide { decision: .Reject }, mut cmds)
+        .Asked { .. } => tell(mut s, .Dismiss, mut cmds)
+        _ => if !(s.chat.page is .Talk) { leave_page(mut s, mut cmds) } else if !s.chat.find.value.is_empty() { s.chat.find.set("") }
+    }
+}
+
+// Pages. What is typed on one is saved when it pauses, and when the page is left.
+
+priv const PAGE_PAUSE_MS: i64 = 600
+
+fn show_page(mut s: State, to: ChatPage, mut cmds: ui.Cmds<Msg>) {
+    leave_page(mut s, mut cmds)
+    s.chat.float = .Nothing
+    match to {
+        .Project { id } => {
+            let .Some(p) = s.ai.engine.project(.Some(id.clone())) else { return }
+            s.chat.name.set(p.name)
+            s.chat.about = kit.TextArea.of(p.instructions)
+            s.chat.project = .Some(id.clone())
+        }
+        .Personal => { s.chat.name.set(""); s.chat.fact = .None; s.chat.about = kit.TextArea.of(s.ai.engine.personal.instructions) }
+        .Talk => {}
+    }
+    s.chat.page = to.clone()
+}
+
+priv fn leave_page(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    keep_page(mut s, mut cmds)
+    s.chat.page = .Talk
+}
+
+priv fn page_typed(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.chat.typed += 1
+    cmds.after(std.time.millis(PAGE_PAUSE_MS), .Chat(.Pause(s.chat.typed)))
+}
+
+priv fn keep_page(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let about = s.chat.about.text.trim().clone()
+    match s.chat.page.clone() {
+        .Talk => {}
+        .Personal => if about != s.ai.engine.personal.instructions { tell(mut s, .SetInstructions { text: about }, mut cmds) }
+        .Project { id } => {
+            let .Some(p) = s.ai.engine.project(.Some(id)) else { return }
+            let named = s.chat.name.value.trim().clone()
+            // A project always has a name: an emptied field leaves the one it had.
+            if named.is_empty() { named = p.name.clone() }
+            if named == p.name && about == p.instructions { return }
+            p.name = named
+            p.instructions = about
+            tell(mut s, .SaveProject { project: p }, mut cmds)
+        }
+    }
+}
+
+// What floats.
+
+fn float_chat(mut s: State, to: ChatFloat, mut cmds: ui.Cmds<Msg>) {
+    s.chat.float = to.clone()
+    s.chat.field.set(match to { .Dialog { ask: .Rename { id } } => chat_title(s, id), _ => "" })
+    match to {
+        .Nothing => if s.chat.page is .Talk { cmds.focus(kit.area_caret(composer_id())) }
+        .Menu { of, .. } => { if of is .Models | .ProjectModels { .. } { tell(mut s, .WantModels, mut cmds) }; cmds.focus(menu_field_id()) }
+        .Dialog { ask } => if ask is .Rename { .. } | .NewProject { cmds.focus(dialog_field_id()) }
+    }
+}
+
+fn chat_title(s: State, id: str) -> str {
+    for e in s.ai.engine.chats { if e.id == id { return e.title.clone() } }
+    if s.ai.engine.live.chat.id == id { s.ai.engine.live.chat.title.clone() } else { "" }
+}
+
+priv fn move_menu(mut s: State, down: bool) {
+    let n = menu_picks(s).len()
+    let .Menu { of, at, on, reader } = s.chat.float else { return }
+    if n == 0 { return }
+    let to = if down { (on + 1) % n } else { (on + n - 1) % n }
+    let top = to.to_f32() * kit.MENU_ROW_H
+    s.chat.float = .Menu { of: of.clone(), at, on: to, reader: std.num.clamp(reader, std.num.max(top + kit.MENU_ROW_H - MENU_VIEW, 0.0), top) }
+}
+
+priv fn pick_chat(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    let picks = menu_picks(s)
+    if at >= picks.len() { return }
+    float_chat(mut s, .Nothing, mut cmds)
+    match picks[at].does.clone() { .Tell(event) => tell(mut s, event, mut cmds), .Step(msg) => chat_step(mut s, msg, mut cmds) }
+}
+
+/// A dialog's button.
+priv fn chat_answer(mut s: State, ask: ChatAsk, mut cmds: ui.Cmds<Msg>) {
+    let text = s.chat.field.value.trim().clone()
+    match ask {
+        .Rename { id } => { if text.is_empty() { return }; tell(mut s, .Rename { chat: id.clone(), title: text }, mut cmds) }
+        .NewProject => {
+            if text.is_empty() { return }
+            let id = s.ai.engine.project_id(s.now_ms)
+            tell(mut s, .SaveProject { project: bloodtype.ai.Project { id: id.clone(), name: text } }, mut cmds)
+            show_page(mut s, .Project { id }, mut cmds)
+        }
+        .DeleteChat { id } => tell(mut s, .Delete { chat: .Some(id.clone()), now_ms: s.now_ms }, mut cmds)
+        .DeleteProject { id } => {
+            s.chat.page = .Talk
+            if s.chat.project == .Some(id.clone()) { s.chat.project = .None }
+            tell(mut s, .DeleteProject { id: id.clone() }, mut cmds)
+        }
+        .Import { file, adds, .. } => if !adds.is_empty() { s.jobs.push(.Ai(.Import { ask: .None, file: .Some(file.clone()), confirm: true })) }
+        .ForgetAll => tell(mut s, .Facts { change: .Clear }, mut cmds)
+    }
+    float_chat(mut s, .Nothing, mut cmds)
+}

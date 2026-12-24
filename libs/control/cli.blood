@@ -25,6 +25,9 @@ priv struct Flags {
     explain: bool
     ask: bool
     bare: bool
+    yes: bool
+    top: bool
+    no_top: bool
     answer: bool
 }
 
@@ -76,6 +79,9 @@ priv fn take_flags(mut words: Vec<str>) -> Flags fails { Usage } {
         explain: take_switch(mut words, "--explain")
         ask: take_switch(mut words, "--ask")
         bare: take_switch(mut words, "--bare")
+        yes: take_switch(mut words, "--yes")
+        top: take_switch(mut words, "--on-top")
+        no_top: take_switch(mut words, "--not-on-top")
         answer: take_switch(mut words, "--answer")
     }
 }
@@ -87,6 +93,8 @@ priv fn check_flags(c: Command, f: Flags) fails { Usage } {
     if f.theme.is_some() && !(c is .Panel(.Preview { .. })) { fail Usage { why: "--theme only goes with preview" } }
     let runs = f.query.is_some() || f.arguments.is_some() || f.then.is_some() || (f.context.is_some() && !(c is .Panel(.Preview { view: .Some(_), .. })))
     if runs && !(c is .Panel(.Run { .. })) { fail Usage { why: "--query, --arg and --context only go with run (and --context with preview view)" } }
+    if f.yes && !(c is .Ai(.ServersImport { .. })) { fail Usage { why: "--yes only goes with ai servers import FILE" } }
+    if (f.top || f.no_top) && !(c is .Ai(.Window { .. })) { fail Usage { why: "--on-top only goes with ai window" } }
     if f.bare && !(c is .Ai(.Ask { .. })) { fail Usage { why: "--bare only goes with ai ask TEXT" } }
     if f.answer && !(c is .Ai(.Save { .. })) { fail Usage { why: "--answer only goes with ai save" } }
     if f.ask && !(c is .Ai(.Open { prompt: .Some(_), .. })) { fail Usage { why: "--ask only goes with ai open TEXT" } }
@@ -162,6 +170,11 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
         "settings" if n < 3 => .App(.SettingsOpen { tab: given(w, 1) })
         "apps" if n == 2 && sub == "rescan" => .App(.AppsRescan)
         "apps" if n == 3 && sub == "uninstall" => .App(.AppsUninstall(w[2].clone()))
+        "apps" => match sub {
+            "hide" | "quit" | "force-quit" | "restart" if n == 3 => .App(.AppsDo { does: sub, action: third })
+            "hotkeys" if n == 3 && (third == "hide" || third == "open") => .App(.AppsHotkeys { hide: third == "hide" })
+            _ => unknown(w)?
+        }
         "welcome" if n == 2 && sub == "reset" => .App(.WelcomeReset)
         "window" if n == 2 && sub == "reset" => .App(.WindowReset)
         "diag" if sub == "capture" && n < 4 => .App(.DiagCapture { path: if n > 2 { .Some(absolute(third)) } else { .None } })
@@ -184,6 +197,15 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
             _ => unknown(w)?
         }
         "ai" => ai(w, f)?
+        "browser" => match sub {
+            "" | "status" if n < 3 => .Browser(.Status)
+            "connect" if n == 3 => .Browser(.Connect { browser: third })
+            "disconnect" if n == 3 => .Browser(.Disconnect { browser: third })
+            "on" if n == 2 => .Browser(.On)
+            "off" if n == 2 => .Browser(.Off)
+            "stop" if n == 2 => .Browser(.Stop)
+            _ => unknown(w)?
+        }
         "widgets" => match sub {
             "" | "list" if n < 3 => .App(.WidgetsList)
             "set" if n > 2 => .App(.WidgetsSet { ids: if n == 3 && third == "none" { [] } else { [w[i].clone() for i in 2..n] } })
@@ -193,9 +215,12 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
             "" if n == 1 => .App(.NotesList {})
             "list" => .App(.NotesList { query: if n > 2 { .Some(rest(w, 2)) } else { .None } })
             "show" if n > 2 => .App(.NotesShow { name: rest(w, 2) })
+            "html" | "plain" if n > 2 => .App(.NotesShow { name: rest(w, 2), form: .Some(sub) })
             "new" => .App(.NotesNew { text: if n > 2 { .Some(rest(w, 2)) } else { .None } })
             "open" => .App(.NotesOpen { name: if n > 2 { .Some(rest(w, 2)) } else { .None } })
             "toggle" if n == 2 => .App(.NotesToggle)
+            "daily" if n == 2 => .App(.NotesDaily)
+            "pin" | "unpin" if n > 2 => .App(.NotesPin { name: rest(w, 2), on: sub == "pin" })
             "delete" if n > 2 => .App(.NotesDelete { name: rest(w, 2) })
             _ => unknown(w)?
         }
@@ -313,7 +338,7 @@ priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } 
         }
         "model" if n > 2 => .Ai(.Model { model: rest(w, 2) })
         "attach" if n > 2 => .Ai(.Attach { files: [absolute(file) for file in w[2..n]] })
-        _ => unknown(w)?
+        _ => chats(w, f)?
     }
 }
 

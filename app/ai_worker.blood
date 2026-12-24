@@ -9,14 +9,21 @@ pub enum AiWork {
     Store { task: bloodtype.ai.Disk, dir: str, mode: bloodtype.store.Mode }
     /// Follow this service from now on.
     Point { server: bloodtype.ai.Server }
-    /// Look at what is on the clipboard.
-    Clip
+    /// Look at what is on the clipboard, for the panel or the chat window.
+    Clip { window: bool = false }
+    /// Have the user pick files: for the composer, or for a project.
+    Pick { project: Option<str> }
+    /// Look at a file of MCP servers, one the user picks without `file`, and with `confirm` add them to
+    /// OpenCode's configuration.
+    Import { ask: Option<u64>, file: Option<str>, confirm: bool }
+    /// Write a chat out as a new file in `dir`, and show it.
+    Export { name: str, text: str, dir: str }
     /// Paste into the app in front.
     Paste { text: str }
     /// Say so in a system notification.
     Notify { line: str }
-    /// Whether `files` are all there, for `bloodtype ai attach`.
-    Check { ask: u64, files: Vec<str> }
+    /// Whether `files` are all there, for `bloodtype ai attach` and a project's `add`.
+    Check { ask: u64, files: Vec<str>, project: Option<str> = .None }
     /// Write the saved commands' plugin into `dir`.
     Save { ask: u64, program: bloodtype.ai.Program, files: Vec<(str, str)>, dir: str }
     /// A plugin's `MCP.Call`.
@@ -37,8 +44,12 @@ pub fn AiWork.calls(w: AiWork) -> bool { w is .Call { .. } | .Tools { .. } | .Lo
 pub enum AiLanded {
     Did { event: bloodtype.ai.Event }
     /// The clipboard had only text.
-    Text { text: str }
-    Checked { ask: u64, files: Vec<str>, missing: Option<str> }
+    Text { text: str, window: bool }
+    /// What adding `file`'s servers comes to, or came to.
+    Imported { ask: Option<u64>, file: str, confirm: bool, result: Result<bloodtype.ai.Import, str> }
+    /// A chat was written to `path`, or why not.
+    Exported { path: Result<str, str> }
+    Checked { ask: u64, files: Vec<str>, missing: Option<str>, project: Option<str> }
     Saved { ask: u64, program: bloodtype.ai.Program, trouble: Option<str> }
     Watched { result: Result<bloodtype.ai.Synced, str> }
 }
@@ -50,7 +61,7 @@ priv fn land_ai(done: std.sync.Sink<Landed>, move what: Landed) needs { bloodtyp
 
 /// Does jobs until the app closes the channel. Several run at once, so a stop isn't kept waiting.
 pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link: bloodtype.ai.Link, places: bloodtype.ai.Places, session: bloodtype.platform.Session)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, bloodtype.os.Clipboard, bloodtype.os.Desktop, bloodtype.os.Accessibility, bloodtype.control.Poke } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks, bloodtype.os.Clipboard, bloodtype.os.Desktop, bloodtype.os.Accessibility, bloodtype.os.Files, bloodtype.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         match job {
@@ -61,13 +72,27 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
             .Work { job } => bloodtype.ai.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
             .Store { .. } => {}
             .Point { server } => link.point(server)
-            .Clip => if read_clip(session, places.dir) is .Some(found) { land_ai(done, .Ai(found)) }
+            .Clip { window } => if read_clip(session, places.dir, window) is .Some(found) { land_ai(done, .Ai(found)) }
             .Paste { text } => try { paste(session, .None, .Text(text), 0, done)? } catch { bloodtype.os.Refused { why } => land_ai(done, .Failed(why.clone())) }
             .Notify { line } => post_notice(line)
-            .Check { ask, files } => {
+            .Pick { project } => {
+                let title = if project is .Some(_) { "Files for this project" } else { "Files to ask about" }
+                let paths = try { bloodtype.os.Files.pick(bloodtype.os.Pick { title, many: true })? } catch { bloodtype.os.Refused { why } => { land_ai(done, .Failed(why.clone())); continue } }
+                let files: Vec<bloodtype.ai.Pasted> = paths.map { p => bloodtype.ai.Pasted.File { path: p.clone() } }
+                if !files.is_empty() { land_ai(done, .Ai(.Did { event: match project { .Some(id) => .AddToProject { id: id.clone(), files }, .None => .Attach { files } } })) }
+            }
+            .Import { ask, file, confirm } => {
+                let from = file ?? (try { bloodtype.os.Files.pick(bloodtype.os.Pick { title: "A JSON file with MCP servers" })?.get(0) ?? "" } catch { bloodtype.os.Refused { why } => { land_ai(done, .Failed(why.clone())); continue } })
+                // The dialog was cancelled.
+                if from.is_empty() { continue }
+                let result: Result<bloodtype.ai.Import, str> = try { .Ok(places.lookout.import_servers(from, confirm)?) } catch { bloodtype.ai.CantImport { why } => .Err(why.clone()) }
+                land_ai(done, .Ai(.Imported { ask, file: from, confirm, result }))
+            }
+            .Export { name, text, dir } => land_ai(done, .Ai(.Exported { path: export_file(dir, name, text) }))
+            .Check { ask, files, project } => {
                 let missing: Option<str> = .None
                 for f in files { if missing is .None && (!f.starts_with("/") || !(std.sys.Fs.exists(f) ?? false)) { missing = .Some(f.clone()) } }
-                land_ai(done, .Ai(.Checked { ask, files: files.clone(), missing }))
+                land_ai(done, .Ai(.Checked { ask, files: files.clone(), missing, project }))
             }
             .Save { ask, program, files, dir } => land_ai(done, .Ai(.Saved { ask, program: program.clone(), trouble: write_files(dir, files) }))
             .Tools { plugin, id } => {
@@ -98,10 +123,10 @@ pub fn keep_ai(work: AiWork) -> Option<Landed> needs { std.sys.Fs } {
 
 /// Files copied in a file manager, or a picture alone (a screenshot), are for the tray. Text wins over
 /// the picture of itself that a document's copy carries.
-priv fn read_clip(session: bloodtype.platform.Session, dir: str) -> Option<AiLanded> needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Clipboard } {
+priv fn read_clip(session: bloodtype.platform.Session, dir: str, window: bool) -> Option<AiLanded> needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Clipboard } {
     let clip: bloodtype.os.Clip = try { bloodtype.os.Clipboard.read(session)? } catch { bloodtype.os.Refused { .. } => return .None }
     if !clip.files.is_empty() { return .Some(.Did { event: .Attach { files: clip.files.map { f => bloodtype.ai.Pasted.File { path: f.clone() } } } }) }
-    if clip.text is .Some(text) && !text.is_empty() { return .Some(.Text { text: text.clone() }) }
+    if clip.text is .Some(text) && !text.is_empty() { return .Some(.Text { text: text.clone(), window }) }
     if clip.image is .None { return .None }
     let path = "${dir}/pasted-${std.sys.Clock.now()}.png"
     defer { std.sys.Fs.remove(path) ?? () }
@@ -110,6 +135,19 @@ priv fn read_clip(session: bloodtype.platform.Session, dir: str) -> Option<AiLan
         bloodtype.os.Clipboard.save_image(session, path)?
         .Some(.Did { event: .Attach { files: [.Image { png: std.sys.Fs.read(path)? }] } })
     } catch { _ => .None }
+}
+
+/// Writes `text` as a new file called `name`, or `name 2` where that is taken.
+priv fn export_file(dir: str, name: str, text: str) -> Result<str, str> needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let stem = if name.ends_with(".md") { name[0..name.len() - 3].clone() } else { name.clone() }
+        let path = "${dir}/${stem}.md"
+        let n: u64 = 2
+        while std.sys.Fs.exists(path)? { path = "${dir}/${stem} ${n}.md"; n += 1 }
+        std.sys.Fs.write_atomic(path, text)?
+        .Ok(path)
+    } catch { std.sys.IoError { kind, .. } => .Err("Couldn't export the chat: ${kind}") }
 }
 
 /// Writes `files`, by their paths within `dir`, and gives why it couldn't.

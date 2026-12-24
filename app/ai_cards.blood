@@ -26,9 +26,9 @@ priv fn button(key: str, title: str, first: bool, move msg: Msg, mut look: kit.L
 }
 
 /// "OpenCode wants to …", what it touches under it, and the three answers. Returns how high it is.
-pub fn approval(ask: bloodtype.ai.PermissionAsk, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+pub fn approval(ask: bloodtype.ai.PermissionAsk, lines: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
-    let w = lines_w(look) - 2.0 * PAD - LEAD
+    let w = lines - 2.0 * PAD - LEAD
     let quiet = look.palette.of(.SecondaryText)
     // The wish alone on the first line: `asking` words it without what it touches.
     let wish = bloodtype.ai.asking(bloodtype.ai.PermissionAsk { request: "", action: ask.action.clone(), resources: [], message: .None })
@@ -53,12 +53,33 @@ pub fn approval(ask: bloodtype.ai.PermissionAsk, mut look: kit.Look, mut v: ui.V
     h + CARD_GAP + 30.0 + 2.0 * PAD
 }
 
+/// "Remember this?": a fact the model proposes to keep. Nothing is kept until the user says so.
+pub fn proposal_card(p: bloodtype.ai.Proposal, lines: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let t = look.style.types
+    let w = lines - 2.0 * PAD - LEAD
+    let h: f32 = 0.0
+    let c = card("proposal-${p.id}", look, mut v)
+    v.row("head", ui.Box { gap: 10.0 }) { mut v =>
+        look.icons.draw(mut v, "mark", "brain", 16.0, look.palette.rgba(.Accent))
+        v.col("words", ui.Box { w: .Fixed(w), gap: 2.0 }) { mut v =>
+            h += wrapped(mut look, mut v, "ask", "Remember this for later chats?", t.label, look.palette.of(.SecondaryText), w)
+            h += 2.0 + wrapped(mut look, mut v, "fact", p.fact, t.body, look.palette.of(.Text), w)
+        }
+    }
+    v.row("buttons", ui.Box { h: .Fixed(30.0), gap: 8.0, justify: .End }) { mut v =>
+        button("no", "Don't Remember", false, .Ai(.Tell(.Judge { id: p.id, keep: false })), mut look, mut v)
+        button("yes", "Remember", true, .Ai(.Tell(.Judge { id: p.id, keep: true })), mut look, mut v)
+    }
+    v.end(move c)
+    h + CARD_GAP + 30.0 + 2.0 * PAD
+}
+
 /// OpenCode's question, one field at a time: the options to press, Yes and No, or a link to finish
 /// outside; typed answers go in the composer. Returns how high it is.
-pub fn question_card(s: State, asked: bloodtype.ai.Asked, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+pub fn question_card(s: State, asked: bloodtype.ai.Asked, lines: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
     let t = look.style.types
     let field = asked.field()
-    let w = lines_w(look) - 2.0 * PAD - LEAD
+    let w = lines - 2.0 * PAD - LEAD
     let h: f32 = 0.0
     let heading = if field.title is .Some(title) && field.title != field.description { title.clone() } else { asked.form.title.clone() }
     let c = card("question", look, mut v)
@@ -85,7 +106,7 @@ pub fn question_card(s: State, asked: bloodtype.ai.Asked, mut look: kit.Look, mu
         v.col("link", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += kit.markdown(mut look, mut v, r, { to => .Some(.Follow(to.clone())) }, { _ => .None }, { mut _v => {} }) { mut look, mut v, move still => still_picture(s, mut look, mut v, still) } }
     }
     if field.typed() {
-        let hint = if field.options().is_empty() { "Type your answer in the field above and press ↵" } else { "Or type your own answer in the field above" }
+        let hint = if field.options().is_empty() { "Type your answer and press ↵" } else { "Or type your own answer" }
         v.col("hint", ui.Box { pad: insets(LEAD, 0.0, 0.0, 0.0) }) { mut v => h += CARD_GAP + wrapped(mut look, mut v, "text", hint, t.label, look.palette.of(.TertiaryText), w) }
     }
     v.end(move c)

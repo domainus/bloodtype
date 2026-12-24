@@ -90,6 +90,9 @@ priv fn general_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         kit.setting(mut look, mut v, "login", kit.Words { title: "Launch at login", about: "Open Blood Type in the menu bar when you log in.", state, ink }) { mut look, mut v =>
             kit.switch(look, mut v, "switch", on, if flip is .Some(to) { Option.Some(Msg.Settings(.Login(to))) } else { .None }, ground)
         }
+        kit.setting(mut look, mut v, "hotkey-hides", kit.Words { title: "App hotkeys hide too", about: "The hotkey of an app that is already in front hides it." }) { mut look, mut v =>
+            kit.switch(look, mut v, "switch", s.hotkey_hides, .Some(.Settings(.HotkeyHides(!s.hotkey_hides))), ground)
+        }
     }
     kit.section(mut look, mut v, "Search") { mut look, mut v =>
         kit.setting(mut look, mut v, "indexed", kit.Words { title: "Items indexed", about: "Apps, commands and plugin items root search finds.", first: true }) { mut look, mut v =>
@@ -145,5 +148,6 @@ fn menu_chord() -> str { std.text.join(kit.caps("cmd+k"), if std.os.macos() { ""
 /// A hotkey's caps, ✦ and all.
 fn caps_of(s: State, chord: Option<str>) -> Vec<str> {
     let .Some(text) = chord else { return [] }
+    if bloodtype.os.Gesture.parse(text) is .Some(g) { return g.caps(std.os.macos()) }
     match bloodtype.launcher.Chord.parse(text) { .Some(c) => c.hotkey_caps(std.os.macos(), s.settings.hyper.choice.cap()), .None => [text.clone()] }
 }

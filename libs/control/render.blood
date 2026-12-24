@@ -14,6 +14,7 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
         .Favorites { favorites } => ["${start("${n + 1}", 2)}  ${end(favorites[n].title, 32)}  ${end(favorites[n].kind, 12)}  ${favorites[n].action}" for n in 0..favorites.len()]
         .Widgets { widgets } => if widgets.is_empty() { ["no plugin offers a widget"] } else { ["${start(if w.place is .Some(n) { "${n}" } else { "-" }, 2)}  ${end(w.id, 26)}  ${end(w.title, 16)}  ${w.error ?? w.description}" for w in widgets] }
         .Themes { report } => themes_text(report)
+        .Browsers { report } => browsers_text(report)
         .Theme { report } => theme_text(report)
         .Plugins { plugins } => plugin_list(plugins)
         .Plugin { report } => plugin_text(report)
@@ -50,6 +51,15 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
             out
         }
         .Answer { text } => [text.clone()]
+        .Projects { projects } => if projects.is_empty() { ["no projects yet (bloodtype ai project new NAME)"] } else {
+            ["${p.id}  ${p.name}  ${p.chats} chats${if p.model is .Some(m) { "  ${m}" } else { "" }}${if p.files.is_empty() { "" } else { "  files: ${std.text.join(p.files, ", ")}" }}${if p.instructions.is_empty() { "" } else { "\n    ${p.instructions.replace("\n", "\n    ")}" }}" for p in projects]
+        }
+        .Memory { on, facts, proposed } => {
+            let out: Vec<str> = [if on { "memory is on: these facts go to the model you chose, with every question" } else { "memory is off: no model sees these facts" }]
+            for i in 0..facts.len() { out.push("${start("${i + 1}", 3)}. ${facts[i]}") }
+            for i in 0..proposed.len() { out.push("proposed ${i + 1}: ${proposed[i]}  (bloodtype ai memory keep ${i + 1}, or drop ${i + 1})") }
+            out
+        }
         .Preview { shots } => {
             let out: Vec<str> = []
             for shot in shots {
@@ -63,7 +73,7 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
 }
 
 /// `x` padded to `width` after, or before.
-priv fn end(x: str, width: u64) -> str { let out = ""; std.text.push_pad_end(mut out, x, width, std.text.Char(' ')); out }
+fn end(x: str, width: u64) -> str { let out = ""; std.text.push_pad_end(mut out, x, width, std.text.Char(' ')); out }
 priv fn start(x: str, width: u64) -> str { let out = ""; std.text.push_pad_start(mut out, x, width, std.text.Char(' ')); out }
 priv fn star(on: bool) -> str { if on { "*" } else { " " } }
 /// Milliseconds as seconds, and microseconds as milliseconds.
@@ -196,6 +206,7 @@ priv fn ai_text(a: AiReport) -> Vec<str> {
     if a.model is .Some(m) { out.push("model: ${m}") }
     if a.chat is .Some(c) { out.push("chat ${c.id}: ${c.title}") }
     for c in a.background { out.push("background chat ${c.id}: ${c.title} (${word<AiState>(c.state ?? .Idle)})") }
+    for q in a.waiting { out.push("waiting: ${q}") }
     for t in a.turns {
         out.push("\n> ${t.prompt}")
         for tool in t.tools { out.push("  [tool] ${tool}") }

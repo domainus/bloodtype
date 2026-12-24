@@ -41,7 +41,7 @@ fn linux_clip_read(session: bloodtype.platform.Session) -> Clip needs { FdSys, s
     for kind in TEXTS {
         if !forms.contains(kind) { continue }
         let text = clip_text(session, direct, kind)?
-        return Clip { origin: if is_transient(session, text) { .Transient } else { .Normal }, text: .Some(text) }
+        return Clip { origin: if is_transient(session, text) { .Transient } else { .Normal }, text: .Some(text), rich: forms.contains("text/html") || RTFS.any { k => forms.contains(k) } }
     }
     if forms.contains("image/png") {
         if direct is .Some(w) { return Clip { image: .Some(std.hash.xxh64(w.read("image/png", false), 0)) } }
@@ -54,6 +54,26 @@ fn linux_clip_read(session: bloodtype.platform.Session) -> Clip needs { FdSys, s
 
 /// The names plain text goes by, best first.
 priv const TEXTS: [str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"]
+
+/// The names RTF goes by.
+const RTFS: [str; 3] = ["text/rtf", "application/rtf", "text/richtext"]
+
+fn linux_clip_read_rich(session: bloodtype.platform.Session) -> Rich needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
+    let direct = WlClip.connect(session)
+    defer { if direct is .Some(w) { close_raw(w.fd) } }
+    let forms = if direct is .Some(w) { w.kinds(false) } else { linux_paste(session, "TARGETS", false)?.lines().map { l => l.clone() } }
+    if forms.contains(SECRET_HINT) { fail Refused { why: "What is on the clipboard is a secret" } }
+    let rich = Rich {}
+    if forms.contains("text/html") { rich.html = clip_bytes(session, direct, "text/html")? }
+    for kind in RTFS { if rich.rtf.is_empty() && forms.contains(kind) { rich.rtf = clip_bytes(session, direct, kind)? } }
+    rich
+}
+
+priv fn clip_bytes(session: bloodtype.platform.Session, direct: Option<WlClip>, kind: str) -> Vec<u8> needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
+    if direct is .Some(w) { return w.read(kind, false) }
+    let text = linux_paste(session, kind, false)?
+    std.bytes.of_str(text)
+}
 
 priv fn clip_text(session: bloodtype.platform.Session, direct: Option<WlClip>, kind: str) -> str needs { FdSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
     if direct is .Some(w) { std.text.from_utf8_lossy(w.read(kind, false)) } else { linux_paste(session, kind, false)? }

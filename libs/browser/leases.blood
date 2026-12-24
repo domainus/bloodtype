@@ -1,0 +1,381 @@
+/// Who may read or control which browser tab: one machine that every request goes through.
+///
+/// A request is for a chat, a plugin, or the person themself. The person's own needs no question. The
+/// others wait for a yes that names the site, and that yes is a lease: for this asker, this tab and
+/// this site. It ends when the tab goes to another site, on Stop, after five idle minutes, or with the
+/// task. What sends, buys, posts or deletes is asked about each time, lease or not. A yes counts only
+/// from a person's hand; nothing a page says is an event here.
+namespace bloodtype.browser
+
+pub const IDLE_MS: u64 = 300_000
+
+@derive(Eq, Hash, Show)
+pub enum Asker {
+    /// A chat's answer that is running: the lease ends with it.
+    Chat { id: str }
+    Plugin { id: str }
+    /// The person asked for the page themself, with a pick or a hotkey.
+    Person
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Right {
+    Look
+    /// Click, type, go elsewhere. It covers `Look`.
+    Use
+}
+
+/// A tab on a site (`host[:port]`). Tab 0 on no site stands for the list of open tabs.
+@derive(Eq, Hash, Show)
+pub struct Spot { pub browser: str, pub tab: u64 = 0, pub site: str = "" }
+
+@derive(Eq, Hash, Show)
+pub enum Want {
+    Tabs
+    /// Bring a listed tab forward.
+    Focus
+    Read
+    Use
+    Close
+    /// Take the tab to a page of `site`.
+    Go { site: str }
+    /// A new tab on `site`.
+    Open { site: str }
+}
+
+/// What a question is about.
+@derive(Eq, Hash, Show)
+pub enum About {
+    Lease { spot: Spot, right: Right }
+    /// Go to `site`, and use the tab there.
+    Site { spot: Spot, site: str }
+    /// Something that can't be taken back: what its button says.
+    Risk { spot: Spot, what: str }
+}
+
+@derive(Eq, Hash, Show)
+pub enum Phase {
+    /// The browser says which tab and site it would be.
+    Finding
+    Asking { about: About }
+    /// The browser does it.
+    Working
+}
+
+@derive(Eq, Hash, Show)
+pub struct Request {
+    pub id: u64
+    pub who: Asker
+    pub want: Want
+    pub spot: Spot
+    pub phase: Phase = .Finding
+    /// The number its question goes by.
+    pub question: u64 = 0
+    /// What can't be taken back about it.
+    pub risk: Option<str> = .None
+    /// The site a yes let it go to.
+    pub bound: Option<str> = .None
+    /// Whether anyone still waits for its answer.
+    pub waited: bool = true
+}
+
+@derive(Eq, Hash, Show)
+pub struct Lease { pub who: Asker, pub spot: Spot, pub right: Right, pub used_ms: u64 }
+
+pub struct Leases {
+    /// Off until the person turns it on.
+    pub on: bool = false
+    pub held: Vec<Lease> = []
+    pub requests: Vec<Request> = []
+    /// What the person said no to, until the chat's answer ends: a site, or `*` after Stop.
+    pub refused: Vec<(Asker, str)> = []
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    Switch { on: bool }
+    /// `by_hand`: a person's pick or hotkey started it just now.
+    Want { id: u64, who: Asker, want: Want, spot: Spot, by_hand: bool }
+    Found { id: u64, spot: Spot, risk: Option<str> }
+    /// The person's answer to question `question`; `by_hand` is false when a program pressed the key.
+    Answer { question: u64, yes: bool, by_hand: bool }
+    /// The extension, about to do it, sees that it can't be taken back.
+    Risky { id: u64, what: str }
+    Done { id: u64, spot: Spot }
+    Failed { id: u64, why: str }
+    /// A tab is on another site now.
+    Moved { spot: Spot }
+    Closed { browser: str, tab: u64 }
+    /// Stop on the page's bar.
+    Stopped { browser: str, tab: u64 }
+    StopAll
+    /// The browser quit, or its extension was turned off.
+    Gone { browser: str }
+    Ended { who: Asker }
+    /// Whoever asked won't wait longer.
+    Tired { id: u64 }
+    /// Time passed.
+    Tick
+}
+
+@derive(Eq, Show)
+pub enum End { Done, Refused { why: str } }
+
+@derive(Eq, Show)
+pub enum Effect {
+    Find { id: u64 }
+    Ask { question: u64, who: Asker, about: About }
+    Unask { question: u64 }
+    /// Do it, in this tab while it is on this site. `sure` is what the person agreed can't be taken back.
+    Order { id: u64, spot: Spot, sure: Option<str> }
+    Settle { id: u64, end: End }
+    /// Nobody uses the tab on this site any longer.
+    Release { spot: Spot }
+}
+
+pub const OFF: str = "Blood Type may not use the browser: the user can turn it on in Connect a Browser"
+priv const MOVED: str = "The tab went to another site, so the permission ended"
+priv const STOPPED: str = "The user stopped Blood Type using this tab. Don't try again unless they ask"
+priv const DENIED: str = "The user said no. Don't try again unless they ask"
+pub const NOT_YET: str = "The user hasn't answered yet: the question is showing in Blood Type. Call this again to wait for them"
+
+fn Spot.same_tab(a: Spot, b: Spot) -> bool { a.browser == b.browser && a.tab == b.tab }
+
+fn Right.covers(has: Right, needs: Right) -> bool { has is .Use || needs is .Look }
+
+/// What a request needs: a lease, or a yes of its own to go to a site.
+priv fn Request.needs_yes(r: Request) -> About {
+    match r.want {
+        .Tabs | .Focus => .Lease { spot: Spot { browser: r.spot.browser.clone() }, right: .Look }
+        .Read => .Lease { spot: r.spot.clone(), right: .Look }
+        .Use | .Close => .Lease { spot: r.spot.clone(), right: .Use }
+        .Go(site) if site == r.spot.site => .Lease { spot: r.spot.clone(), right: .Use }
+        .Go(site) | .Open(site) => .Site { spot: r.spot.clone(), site: site.clone() }
+    }
+}
+
+priv fn About.site(a: About) -> str { match a { .Lease { spot, .. } | .Risk { spot, .. } => spot.site.clone(), .Site { site, .. } => site.clone() } }
+
+/// Whether `who` may do `right` at `spot` now.
+pub fn Leases.allows(l: Leases, who: Asker, spot: Spot, right: Right) -> bool {
+    l.held.any { h => h.who == who && h.spot == spot && h.right.covers(right) }
+}
+
+/// Another asker controls the tab.
+priv fn Leases.taken(l: Leases, who: Asker, spot: Spot) -> bool {
+    spot.tab != 0 && l.held.any { h => h.who != who && h.right is .Use && h.spot.same_tab(spot) }
+}
+
+/// When the next lease runs out.
+pub fn Leases.next_ms(l: Leases) -> Option<u64> {
+    let next: Option<u64> = .None
+    for h in l.held { next = .Some(std.num.min(next ?? h.used_ms + IDLE_MS, h.used_ms + IDLE_MS)) }
+    next
+}
+
+pub fn Leases.step(mut l: Leases, event: Event, now_ms: u64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    let before: Vec<Spot> = []
+    for h in l.held { if h.spot.tab != 0 && !before.contains(h.spot) { before.push(h.spot.clone()) } }
+    // Work under way keeps its lease.
+    let busy = [(r.who.clone(), r.spot.clone()) for r in l.requests if r.phase is .Working]
+    l.held.retain { h => now_ms < h.used_ms + IDLE_MS || busy.any({ b => b.0 == h.who && b.1.same_tab(h.spot) }) }
+    match event {
+        .Switch(on) => {
+            l.on = on
+            if !on { l.held = []; l.end_all({ _ => true }, OFF, mut out) }
+        }
+        .Want { id, who, want, spot, by_hand } => l.wanted(Request { id, who: who.clone(), want: want.clone(), spot: spot.clone(), question: id }, by_hand, now_ms, mut out)
+        .Found { id, spot, risk } => if l.at(id, { p => p is .Finding }) is .Some(i) {
+            l.requests[i].spot = spot.clone()
+            l.requests[i].risk = risk.clone()
+            l.decide(id, now_ms, mut out)
+        }
+        .Answer { question, yes, by_hand } => if by_hand || !yes { l.answered(question, yes, now_ms, mut out) }
+        .Risky { id, what } => if l.at(id, { p => p is .Working }) is .Some(i) { l.ask(i, .Risk { spot: l.requests[i].spot.clone(), what: what.clone() }, mut out) }
+        .Done { id, spot } => if l.at(id, { p => p is .Working }) is .Some(i) { l.done(i, spot, now_ms, mut out) }
+        .Failed { id, why } => l.end_all({ r => r.id == id && !(r.phase is .Asking(_)) }, why, mut out)
+        .Moved(spot) => {
+            l.held.retain { h => !h.spot.same_tab(spot) || h.spot.site == spot.site }
+            l.end_all({ r => r.phase is .Asking(_) && r.spot.tab != 0 && r.spot.same_tab(spot) && r.spot.site != spot.site }, MOVED, mut out)
+        }
+        .Closed { browser, tab } => {
+            l.held.retain { h => h.spot.browser != browser || h.spot.tab != tab }
+            l.end_all({ r => r.spot.browser == browser && tab != 0 && r.spot.tab == tab && !(r.want is .Close && r.phase is .Working) }, "The tab was closed", mut out)
+        }
+        .Stopped { browser, tab } => l.stop(Spot { browser: browser.clone(), tab }, mut out)
+        .StopAll => {
+            for h in l.held { l.refuse(h.who, "*") }
+            for r in l.requests { l.refuse(r.who, "*") }
+            l.held = []
+            l.end_all({ _ => true }, STOPPED, mut out)
+        }
+        .Gone(browser) => {
+            l.held.retain { h => h.spot.browser != browser }
+            l.end_all({ r => r.spot.browser == browser }, "The browser is no longer connected", mut out)
+        }
+        .Ended(who) => {
+            l.held.retain { h => h.who != who }
+            l.end_all({ r => r.who == who }, "The task ended", mut out)
+            l.refused.retain { r => r.0 != who }
+        }
+        .Tired(id) => l.tired(id, mut out)
+        .Tick => {}
+    }
+    // Only a chat's answer has an end to remember a no until.
+    l.refused.retain { r => r.0 is .Chat(_) }
+    for spot in before { if !l.held.any({ h => h.spot == spot }) { out.push(.Release { spot: spot.clone() }) } }
+    out
+}
+
+priv fn Leases.refuse(mut l: Leases, who: Asker, site: str) { if !l.refused.contains((who.clone(), site.clone())) { l.refused.push((who.clone(), site.clone())) } }
+
+/// The request `id`, if it is in such a phase.
+priv fn Leases.at(l: Leases, id: u64, is_in: Phase -> bool) -> Option<u64> {
+    for i in 0..l.requests.len() { if l.requests[i].id == id && is_in(l.requests[i].phase) { return .Some(i) } }
+    .None
+}
+
+priv fn Leases.index(l: Leases, id: u64) -> Option<u64> { l.requests.find_index { r => r.id == id } }
+
+/// Takes request `i` out and answers whoever waits for it.
+priv fn Leases.end(mut l: Leases, i: u64, end: End, mut out: Vec<Effect>) {
+    let r = l.requests[i].clone()
+    let _ = l.requests.try_remove(i)
+    if r.phase is .Asking(_) { out.push(.Unask { question: r.question }) }
+    if r.waited { out.push(.Settle { id: r.id, end: end.clone() }) }
+}
+
+priv fn Leases.end_all(mut l: Leases, which: Request -> bool, why: str, mut out: Vec<Effect>) {
+    let i: u64 = 0
+    while i < l.requests.len() { if which(l.requests[i]) { l.end(i, .Refused { why: why.clone() }, mut out) } else { i += 1 } }
+}
+
+priv fn Leases.wanted(mut l: Leases, r: Request, by_hand: bool, now_ms: u64, mut out: Vec<Effect>) {
+    l.requests.push(r.clone())
+    let i = l.requests.len() - 1
+    if !l.on { l.end(i, .Refused { why: OFF }, mut out); return }
+    if r.who is .Person && !(by_hand && r.want is .Read) { l.end(i, .Refused { why: "Only the user can do this, from the launcher or with a hotkey" }, mut out); return }
+    if l.refused.contains((r.who.clone(), "*")) { l.end(i, .Refused { why: STOPPED }, mut out); return }
+    match r.want {
+        .Tabs | .Focus | .Open(_) => l.decide(r.id, now_ms, mut out)
+        _ => out.push(.Find { id: r.id })
+    }
+}
+
+/// The browser said where it would be: does it, or asks.
+priv fn Leases.decide(mut l: Leases, id: u64, now_ms: u64, mut out: Vec<Effect>) {
+    let .Some(i) = l.index(id) else { return }
+    let r = l.requests[i].clone()
+    if r.who is .Person { l.work(id, .None, now_ms, mut out); return }
+    let about = r.needs_yes()
+    if !(r.want is .Tabs | .Focus | .Read | .Open(_)) && l.taken(r.who, r.spot) { l.end(i, .Refused { why: "Something else is using this tab" }, mut out); return }
+    if about is .Lease { spot, right } && l.allows(r.who, spot, right) { l.sure(id, now_ms, mut out); return }
+    if l.refused.contains((r.who.clone(), about.site())) { l.end(i, .Refused { why: DENIED }, mut out); return }
+    // The same question may be showing from a call that gave up waiting: this one takes it over.
+    for j in 0..l.requests.len() {
+        if l.requests[j].waited || l.requests[j].who != r.who || !(l.requests[j].phase is .Asking(was) && was == about) { continue }
+        l.requests[i].question = l.requests[j].question
+        l.requests[i].phase = .Asking { about }
+        let _ = l.requests.try_remove(j)
+        return
+    }
+    l.ask(i, about, mut out)
+}
+
+priv fn Leases.ask(mut l: Leases, i: u64, about: About, mut out: Vec<Effect>) {
+    l.requests[i].phase = .Asking { about: about.clone() }
+    out.push(.Ask { question: l.requests[i].question, who: l.requests[i].who.clone(), about: about.clone() })
+}
+
+/// It may be done at this place; what can't be taken back is asked about first.
+priv fn Leases.sure(mut l: Leases, id: u64, now_ms: u64, mut out: Vec<Effect>) {
+    let .Some(i) = l.index(id) else { return }
+    if l.requests[i].risk.clone() is .Some(what) { l.ask(i, .Risk { spot: l.requests[i].spot.clone(), what }, mut out) } else { l.work(id, .None, now_ms, mut out) }
+}
+
+priv fn Leases.work(mut l: Leases, id: u64, sure: Option<str>, now_ms: u64, mut out: Vec<Effect>) {
+    let .Some(i) = l.index(id) else { return }
+    l.requests[i].phase = .Working
+    l.touch(l.requests[i].who.clone(), l.requests[i].spot.clone(), now_ms)
+    out.push(.Order { id, spot: l.requests[i].spot.clone(), sure: sure.clone() })
+}
+
+priv fn Leases.touch(mut l: Leases, who: Asker, spot: Spot, now_ms: u64) {
+    for h in mut l.held { if h.who == who && h.spot.same_tab(spot) { h.used_ms = now_ms } }
+}
+
+priv fn Leases.give(mut l: Leases, who: Asker, spot: Spot, right: Right, now_ms: u64) {
+    l.held.retain { h => h.who != who || h.spot != spot || !right.covers(h.right) }
+    l.held.push(Lease { who: who.clone(), spot: spot.clone(), right, used_ms: now_ms })
+}
+
+priv fn Leases.answered(mut l: Leases, question: u64, yes: bool, now_ms: u64, mut out: Vec<Effect>) {
+    let .Some(i) = l.requests.find_index({ r => r.question == question && r.phase is .Asking(_) }) else { return }
+    let r = l.requests[i].clone()
+    let .Asking(about) = r.phase else { return }
+    if !yes {
+        // One no to a button leaves the tab in use; a no to a site stands.
+        if !(about is .Risk { .. }) { l.refuse(r.who, about.site()) }
+        l.end(i, .Refused { why: DENIED }, mut out)
+        return
+    }
+    match about {
+        .Risk { spot, .. } if l.taken(r.who, spot) => l.end(i, .Refused { why: "Something else is using this tab" }, mut out)
+        .Risk { what, .. } => l.work(r.id, .Some(what.clone()), now_ms, mut out)
+        .Site { site, .. } => {
+            if l.taken(r.who, r.spot) { l.end(i, .Refused { why: "Something else is using this tab" }, mut out); return }
+            l.requests[i].bound = .Some(site.clone())
+            l.sure(r.id, now_ms, mut out)
+        }
+        .Lease { spot, right } => {
+            if right is .Use && l.taken(r.who, spot) { l.end(i, .Refused { why: "Something else is using this tab" }, mut out); return }
+            l.give(r.who, spot, right, now_ms)
+            l.settle_covered(question, now_ms, mut out)
+        }
+    }
+}
+
+/// The questions a new lease answers.
+priv fn Leases.settle_covered(mut l: Leases, answered: u64, now_ms: u64, mut out: Vec<Effect>) {
+    for r in l.requests.clone() {
+        if !(r.phase is .Asking(.Lease { spot, right }) && l.allows(r.who, spot, right)) { continue }
+        if r.question != answered { out.push(.Unask { question: r.question }) }
+        if r.waited { l.sure(r.id, now_ms, mut out) } else { l.requests.retain { q => q.id != r.id } }
+    }
+}
+
+priv fn Leases.done(mut l: Leases, i: u64, spot: Spot, now_ms: u64, mut out: Vec<Effect>) {
+    let r = l.requests[i].clone()
+    let end: End = .Done
+    if spot.tab != 0 { l.held.retain { h => !h.spot.same_tab(spot) || h.spot.site == spot.site } }
+    if r.bound is .Some(site) {
+        // A page that sent the tab on to another site isn't the one agreed to.
+        if site == spot.site && spot.tab != 0 && !l.taken(r.who, spot) { l.give(r.who, spot, .Use, now_ms) }
+    } else if r.want is .Read && !(r.who is .Person) && spot != r.spot {
+        end = .Refused { why: MOVED }
+    }
+    l.touch(r.who, spot, now_ms)
+    l.end(i, end, mut out)
+}
+
+priv fn Leases.stop(mut l: Leases, tab: Spot, mut out: Vec<Effect>) {
+    for h in l.held { if h.spot.same_tab(tab) { l.refuse(h.who, "*") } }
+    let stopped = [h.who.clone() for h in l.held if h.spot.same_tab(tab)]
+    l.held.retain { h => !h.spot.same_tab(tab) }
+    // A stopped chat's other requests end too.
+    l.end_all({ r => tab.tab != 0 && r.spot.same_tab(tab) || r.who is .Chat(_) && stopped.contains(r.who) }, STOPPED, mut out)
+}
+
+/// A question about a place stays for the next call; one about a single act goes, so that a late yes
+/// can't do it out of sight.
+priv fn Leases.tired(mut l: Leases, id: u64, mut out: Vec<Effect>) {
+    let .Some(i) = l.index(id) else { return }
+    if l.requests[i].phase is .Asking(.Lease { .. }) && l.requests[i].waited {
+        l.requests[i].waited = false
+        out.push(.Settle { id, end: .Refused { why: NOT_YET } })
+        return
+    }
+    let why = if l.requests[i].phase is .Asking(_) { "The user didn't answer in time, so nothing was done. Ask them in the chat before you try again" } else { "The browser didn't answer" }
+    l.end(i, .Refused { why }, mut out)
+}

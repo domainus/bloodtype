@@ -1,0 +1,46 @@
+/// Copied text with its formatting: the HTML and RTF an app offers beside the plain text. Kept as files,
+/// byte for byte, for a plugin's clipboard history.
+namespace bloodtype.os
+
+pub struct Rich { pub html: Vec<u8> = [], pub rtf: Vec<u8> = [] }
+
+/// A form longer than this isn't kept: the plain text is there, and a table of a megabyte is no snippet.
+pub const RICH_MAX: u64 = 1_048_576
+
+/// The files of one, each present where its flag says so: `<name>.html` and `<name>.rtf`.
+@derive(Eq, Show)
+pub struct KeptRich { pub name: str, pub html: bool, pub rtf: bool, pub bytes: u64 }
+
+pub fn Rich.is_empty(r: Rich) -> bool { r.html.is_empty() && r.rtf.is_empty() }
+
+/// Leaves out a form that is too long.
+fn Rich.within(r: Rich, most: u64) -> Rich {
+    Rich { html: if r.html.len() > most { [] } else { r.html.clone() }, rtf: if r.rtf.len() > most { [] } else { r.rtf.clone() } }
+}
+
+/// Saves the formatting of the text on the clipboard, which `clip` found there, into each of `folders`.
+/// `.None` when there is none, or something else was copied since, perhaps a secret.
+pub fn keep_rich(session: bloodtype.platform.Session, clip: Clip, folders: [str]) -> Option<KeptRich> needs { Clipboard, std.sys.Fs } {
+    if !clip.rich || folders.is_empty() { return .None }
+    try {
+        let rich = Clipboard.read_rich(session)?.within(RICH_MAX)
+        if rich.is_empty() || Clipboard.read(session)? != clip { return .None }
+        let name = "${std.hash.xxh64(rich.html, 0)}-${std.hash.xxh64(rich.rtf, 0)}"
+        for f in folders {
+            std.sys.Fs.make_dir_all(f)?
+            if !rich.html.is_empty() { std.sys.Fs.write_atomic("${f}/${name}.html", rich.html)? }
+            if !rich.rtf.is_empty() { std.sys.Fs.write_atomic("${f}/${name}.rtf", rich.rtf)? }
+        }
+        .Some(KeptRich { name, html: !rich.html.is_empty(), rtf: !rich.rtf.is_empty(), bytes: rich.html.len() + rich.rtf.len() })
+    } catch { _ => .None }
+}
+
+/// What the files `paths` hold, told apart by their endings.
+pub fn read_kept_rich(paths: [str]) -> Rich needs { std.sys.Fs } fails { Refused } {
+    let rich = Rich {}
+    for p in paths {
+        let bytes = try { std.sys.Fs.read(p)? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't read ${p}" } }
+        if p.ends_with(".html") { rich.html = move bytes } else if p.ends_with(".rtf") { rich.rtf = move bytes } else { fail Refused { why: "${p} is neither HTML nor RTF" } }
+    }
+    rich
+}

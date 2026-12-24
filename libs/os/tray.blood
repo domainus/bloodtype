@@ -1,0 +1,200 @@
+/// The system tray on Linux: an item is an object other programs ask about over the session's bus, as
+/// is its menu. Each item has a connection of its own, for a tray drops one only when that ends.
+///
+/// From the freedesktop.org StatusNotifierItem specification with KDE's `ItemIsMenu`, and Canonical's
+/// `com.canonical.dbusmenu`, as Plasma asks for them.
+namespace bloodtype.os
+
+priv const ITEM: str = "org.kde.StatusNotifierItem"
+priv const ITEM_PATH: str = "/StatusNotifierItem"
+priv const MENU: str = "com.canonical.dbusmenu"
+priv const MENU_PATH: str = "/MenuBar"
+priv const WATCHER: str = "org.kde.StatusNotifierWatcher"
+
+/// Tray number `tray` shows `item`, or goes.
+@derive(std.Json)
+struct TrayOrder { tray: u64, serial: u64, item: Option<StatusItem> }
+
+/// Its `bus` has no socket (-1) where there is no tray to talk to.
+struct Tray { number: u64, serial: u64, item: StatusItem, icon: Option<Picture>, bus: Bus }
+
+/// Does the app's orders and answers the tray's questions until a row is picked. `.None` once the app
+/// closes the pipe.
+fn tray_next(session: bloodtype.platform.Session, pipe: Pipe, mut trays: Vec<Tray>) -> Option<StatusPick> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    loop {
+        let fds: Vec<i32> = [pipe.read]
+        for t in trays { fds.push(t.bus.fd) }
+        let ready = first_readable(fds)
+        if ready == 0 {
+            let .Some(m) = pipe_next(pipe) else {
+                while !trays.is_empty() { tray_drop(mut trays, 0) }
+                close_raw(pipe.read)
+                return .None
+            }
+            let order = try { std.json.decode<TrayOrder>(std.text.from_utf8_lossy(m.body))? } catch { _ => continue }
+            tray_order(session, mut trays, order)
+            continue
+        }
+        if tray_hears(mut trays[ready - 1]) is .Some(pick) { return .Some(pick) }
+    }
+}
+
+/// Which of `fds` has something to read, waiting for the first. Those below 0 are left out.
+priv fn first_readable(fds: [i32]) -> u64 needs { std.sys.Poll } {
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }
+        for i in 0..fds.len() { if fds[i] >= 0 { std.sys.Poll.register(mut poll, fds[i], std.sys.Token { raw: i }, std.sys.Interest.of(.Readable))? } }
+        let ready: Vec<std.sys.PollEvent> = []
+        while ready.is_empty() { let _ = std.sys.Poll.wait(mut poll, mut ready, .None)? }
+        ready[0].token.raw
+    } catch { std.sys.IoError { .. } => 0 }
+}
+
+priv fn tray_drop(mut trays: Vec<Tray>, at: u64) needs { std.os.Libc } {
+    if move trays.try_remove(at) is .Some(gone) { let Tray { bus, .. } = move gone; bus.close() }
+}
+
+priv fn tray_order(session: bloodtype.platform.Session, mut trays: Vec<Tray>, order: TrayOrder) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    let at = trays.len()
+    for i in 0..trays.len() { if trays[i].number == order.tray { at = i } }
+    let .Some(item) = order.item.clone() else { if at < trays.len() { tray_drop(mut trays, at) }; return }
+    if at == trays.len() {
+        // Without a tray to go to, the item just doesn't show.
+        let bus = try { tray_join(session)? } catch { Refused { .. } => Bus { fd: -1 } }
+        trays.push(Tray { number: order.tray, serial: 0, item: StatusItem {}, icon: .None, bus: move bus })
+    }
+    let fresh = trays[at].serial == 0
+    if trays[at].item.icon != item.icon || fresh { trays[at].icon = if item.icon is .Some(file) { draw_scaled(file, Fit { w: TRAY_PX, h: TRAY_PX, tint: TRAY_INK }) } else { .None } }
+    trays[at].item = item
+    trays[at].serial = order.serial
+    if trays[at].bus.fd < 0 { return }
+    for name in ["NewTitle", "NewToolTip", "NewIcon"] { trays[at].bus.signal(ITEM_PATH, ITEM, name, []) }
+    trays[at].bus.signal(MENU_PATH, MENU, "LayoutUpdated", [bus_u32(order.serial.to_u32()), bus_i32(0)])
+}
+
+/// Plasma's panel is light or dark; this grey shows on both.
+priv const TRAY_PX: u32 = 32
+priv const TRAY_INK: u32 = 0x9A9A9AFF
+
+/// The answer to `RegisterStatusNotifierItem` isn't waited for: the tray may first ask about the item.
+priv fn tray_join(session: bloodtype.platform.Session) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
+    let bus = Bus.connect(session)?
+    // The tray may start after Blood Type, and again after a crash.
+    bus.hear(WATCHER)?
+    tray_register(mut bus)
+    bus
+}
+
+priv fn tray_register(mut bus: Bus) needs { std.sys.Net } {
+    bus.tell(BusMethod { name: WATCHER, path: "/StatusNotifierWatcher", iface: WATCHER, member: "RegisterStatusNotifierItem" }, [bus_text(ITEM_PATH)])
+}
+
+/// Takes one message in and answers it.
+priv fn tray_hears(mut t: Tray) -> Option<StatusPick> needs { std.os.Libc, std.sys.Net } {
+    let .Some(m) = t.bus.take() else {
+        // The session's bus is gone, and the desktop with it.
+        close_raw(t.bus.fd)
+        t.bus.fd = -1
+        return .None
+    }
+    if m.owner(WATCHER) == .Some(true) { tray_register(mut t.bus); return .None }
+    let (answer, pick) = tray_answer(t, m)
+    if m.is_call() { t.bus.reply(m, answer) }
+    pick
+}
+
+/// What a question about the item or its menu gets, `.None` for one there is no answer to, and the row
+/// it says was picked.
+fn tray_answer(t: Tray, m: BusMessage) -> (Option<Vec<BusValue>>, Option<StatusPick>) {
+    if m.iface == "org.freedesktop.DBus.Properties" {
+        let all = if m.path == MENU_PATH { menu_properties() } else { item_properties(t) }
+        if m.member == "GetAll" { return (.Some([dict(all)]), .None) }
+        if m.member == "Get" && m.args.len() == 2 { for p in all { if p.0 == m.args[1].text() { return (.Some([BusValue.Any { items: [p.1.clone()] }]), .None) } } }
+        return (.None, .None)
+    }
+    let first = if m.args.is_empty() { bus_i32(0) } else { m.args[0].clone() }
+    match m.member {
+        "Activate" | "SecondaryActivate" | "ContextMenu" | "Scroll" => (.Some([]), .None)
+        "GetLayout" => (.Some([bus_u32(t.serial.to_u32()), if first.number() == 0 { menu_layout(t) } else { menu_row(t, first.number().to_u32(), true) }]), .None)
+        "GetGroupProperties" => {
+            let ids = [id.number().to_u32() for id in first.inside()]
+            if ids.is_empty() { ids = [row_id(t, i) for i in 0..t.item.rows.len()] }
+            (.Some([BusValue.List { of: "(ia{sv})", items: [menu_row(t, id, false) for id in ids] }]), .None)
+        }
+        "Event" => (.Some([]), if m.args.len() >= 2 { picked(m.args[0], m.args[1]) } else { .None })
+        "EventGroup" => {
+            let pick: Option<StatusPick> = .None
+            for e in first.inside() { let parts = e.inside(); if parts.len() >= 2 && pick is .None { pick = picked(parts[0], parts[1]) } }
+            (.Some([numbers([])]), pick)
+        }
+        // The menu is always up to date.
+        "AboutToShow" => (.Some([bus_flag(false)]), .None)
+        "AboutToShowGroup" => (.Some([numbers([]), numbers([])]), .None)
+        _ => (.None, .None)
+    }
+}
+
+priv fn bus_flag(on: bool) -> BusValue { .Num { sig: 'b', n: if on { 1 } else { 0 } } }
+priv fn numbers(all: [u32]) -> BusValue { .List { of: "i", items: [bus_i32(n) for n in all] } }
+/// `a{sv}`.
+priv fn dict(pairs: [(str, BusValue)]) -> BusValue {
+    .List { of: "{sv}", items: [BusValue.Entry { items: [bus_text(p.0), BusValue.Any { items: [p.1.clone()] }] } for p in pairs] }
+}
+
+priv fn item_properties(t: Tray) -> Vec<(str, BusValue)> {
+    let pixels: Vec<BusValue> = []
+    if t.icon is .Some(p) { pixels.push(pixmap(p)) }
+    let icon = BusValue.List { of: "(iiay)", items: move pixels }
+    let title = if t.item.title.is_empty() { "Blood Type" } else { t.item.title.clone() }
+    [
+        ("Category", bus_text("ApplicationStatus")), ("Id", bus_text("bloodtype-${t.number}")), ("Title", bus_text(title)), ("Status", bus_text("Active"))
+        ("WindowId", bus_i32(0)), ("IconName", bus_text("")), ("IconThemePath", bus_text("")), ("IconPixmap", icon.clone())
+        ("OverlayIconName", bus_text("")), ("AttentionIconName", bus_text("")), ("AttentionMovieName", bus_text(""))
+        ("OverlayIconPixmap", .List { of: "(iiay)", items: [] }), ("AttentionIconPixmap", .List { of: "(iiay)", items: [] })
+        ("ToolTip", .Struct { items: [bus_text(""), .List { of: "(iiay)", items: [] }, bus_text(title), bus_text(t.item.tooltip)] })
+        ("ItemIsMenu", bus_flag(true)), ("Menu", .Text { sig: 'o', text: MENU_PATH })
+    ]
+}
+
+/// Alpha, red, green, blue: `ARGB32` in network order.
+priv fn pixmap(p: Picture) -> BusValue {
+    let bytes: Vec<BusValue> = Vec.with_capacity(p.pixels.len())
+    let at: u64 = 0
+    while at + 3 < p.pixels.len() {
+        for i in [3u64, 0, 1, 2] { bytes.push(.Num { sig: 'y', n: p.pixels[at + i].to_u64() }) }
+        at += 4
+    }
+    .Struct { items: [bus_i32(p.w), bus_i32(p.h), .List { of: "y", items: move bytes }] }
+}
+
+priv fn menu_properties() -> Vec<(str, BusValue)> {
+    [("Version", bus_u32(3)), ("TextDirection", bus_text("ltr")), ("Status", bus_text("normal")), ("IconThemePath", .List { of: "s", items: [] })]
+}
+
+/// A row's id says which showing it is from, so a click on a menu that has just changed is told apart.
+priv fn row_id(t: Tray, row: u64) -> u32 { status_tag(t.serial % 10_000_000, row).to_u32() }
+
+priv fn row_properties(r: StatusRow) -> BusValue {
+    if r.kind is .Separator { return dict([("type", bus_text("separator"))]) }
+    // An underscore marks the next letter as the row's key.
+    dict([("label", bus_text(r.title.replace("_", "__"))), ("enabled", bus_flag(r.kind is .Pick))])
+}
+
+/// `(ia{sv})`, with an empty `av` of children in a layout.
+priv fn menu_row(t: Tray, id: u32, layout: bool) -> BusValue {
+    let about = dict([])
+    if id == 0 { about = dict([("children-display", bus_text("submenu"))]) }
+    for i in 0..t.item.rows.len() { if row_id(t, i) == id { about = row_properties(t.item.rows[i]) } }
+    let items: Vec<BusValue> = [bus_i32(id), about]
+    if layout { items.push(.List { of: "v", items: [] }) }
+    .Struct { items: move items }
+}
+
+/// `(ia{sv}av)`: the menu, which has no menus in it.
+priv fn menu_layout(t: Tray) -> BusValue {
+    let rows = [BusValue.Any { items: [menu_row(t, row_id(t, i), true)] } for i in 0..std.num.min(t.item.rows.len(), MOST_ROWS)]
+    .Struct { items: [bus_i32(0), dict([("children-display", bus_text("submenu"))]), .List { of: "v", items: rows }] }
+}
+
+priv fn picked(id: BusValue, event: BusValue) -> Option<StatusPick> { if event.text() == "clicked" && id.number() != 0 { .Some(status_pick(id.number())) } else { .None } }

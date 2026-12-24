@@ -1,6 +1,6 @@
 // bun test tools/plugin-tests
 import { expect, test } from "bun:test";
-import { named, percent, quittable } from "../../plugins/system/apps.js";
+import { listed, named, percent, quittable } from "../../plugins/system/apps.js";
 import { load } from "./fake";
 
 const app = (pid: number, name: string, bundleId?: string) => ({ pid, name, bundleId });
@@ -9,6 +9,22 @@ const apps = [app(1, "Finder", "com.apple.finder"), app(2, "Blood Type"), app(3,
 test("quits neither Finder, Blood Type nor the app in front", () => {
     expect(quittable(apps).map((a) => a.pid)).toEqual([3, 4]);
     expect(quittable(apps, 4).map((a) => a.pid)).toEqual([3]);
+});
+
+test("leaves the listed apps open, by name or bundle id", async () => {
+    expect(listed(" Mail, NOTES.app ,,")).toEqual(["mail", "notes"]);
+    expect(quittable(apps, undefined, listed("mail")).map((a) => a.pid)).toEqual([4]);
+    expect(quittable([app(3, "Mail", "com.apple.mail")], undefined, listed("com.apple.Mail"))).toEqual([]);
+    const s = system(true, "macos", "mail");
+    await s.run("quit-all");
+    expect(s.did).toEqual(["Quit every app?", "quit 4"]);
+});
+
+test("Stage Manager and notifications are offered on macOS only", () => {
+    const only = ["dismiss-notifications", "toggle-stage-manager"];
+    expect(system(true).ids).toEqual(expect.arrayContaining([...only, "unhide-all"]));
+    expect(system(true, "linux").ids.filter((id) => only.includes(id))).toEqual([]);
+    expect(system(true, "linux").ids).toContain("unhide-all");
 });
 
 test("names a few apps and counts the rest", () => {
@@ -24,10 +40,12 @@ test("reads a volume", () => {
 
 const running = [app(1, "Finder", "com.apple.finder"), { ...app(3, "Mail"), path: "/A/Mail.app" }, app(4, "Notes")];
 
-function system(yes: boolean) {
+function system(yes: boolean, platform = "macos", keep = "") {
     const did: string[] = [];
     let up = running;
     const { added } = load("system", {
+        Environment: { Get: () => ({ platform }) },
+        Preferences: { Get: (id: string) => (id === "keep" ? keep : undefined) },
         Apps: {
             Running: async () => up,
             Frontmost: async () => running[1],
@@ -37,7 +55,7 @@ function system(yes: boolean) {
         Open: { Path: async (p: string) => void did.push(`open ${p}`) },
         System: { Run: async (a: string) => (did.push(a), "") },
     });
-    return { did, run: (id: string, args = {}) => added[id].run({ arguments: args }) };
+    return { did, ids: Object.keys(added), run: (id: string, args = {}) => added[id].run({ arguments: args }) };
 }
 
 test("quitting every app asks first", async () => {

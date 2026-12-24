@@ -36,6 +36,9 @@ fn kwin_ids(matches: [BusValue]) -> Vec<str> {
     out
 }
 
+/// The contract's ids are numbers, KWin's aren't.
+fn kwin_number(key: str) -> u32 { (std.hash.xxh64(key, 0) & 0xFFFF_FFFF).to_u32() }
+
 priv fn number_under(v: BusValue, key: str) -> u64 { if v.under(key) is .Some(x) { x.number() } else { 0 } }
 priv fn text_under(v: BusValue, key: str) -> str { if v.under(key) is .Some(x) { x.text() } else { "" } }
 
@@ -47,8 +50,7 @@ fn kwin_window(key: str, about: BusValue) -> Option<LinuxWindow> {
         key: key.clone()
         app_id: text_under(about, "desktopFile")
         info: WindowInfo {
-            // The contract's ids are numbers.
-            at: WindowRef { pid: number_under(about, "pid").to_i64(), index: 0, id: .Some((std.hash.xxh64(key, 0) & 0xFFFF_FFFF).to_u32()) }
+            at: WindowRef { pid: number_under(about, "pid").to_i64(), index: 0, id: .Some(kwin_number(key)) }
             app: text_under(about, "resourceClass")
             title: text_under(about, "caption")
             frame: Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
@@ -123,7 +125,7 @@ fn linux_windows(session: bloodtype.platform.Session, pid: Option<i64>) -> Vec<L
 }
 
 /// The name and path of the desktop file `id`.
-priv fn desktop_app(session: bloodtype.platform.Session, id: str) -> Option<(str, str)> needs { std.sys.Fs } {
+fn desktop_app(session: bloodtype.platform.Session, id: str) -> Option<(str, str)> needs { std.sys.Fs } {
     if id.is_empty() || id.contains("/") { return .None }
     for dir in session.data_dirs {
         let path = "${dir}/applications/${id}.desktop"
@@ -145,10 +147,12 @@ fn linux_running(session: bloodtype.platform.Session) -> Vec<Running> needs { st
 
 /// Does `deed` to the window `at` names: by its number first, as on macOS.
 fn linux_window_do(session: bloodtype.platform.Session, at: WindowRef, deed: WindowDeed) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
-    let found: Option<LinuxWindow> = .None
-    for w in linux_windows(session, .Some(at.pid))? { if w.info.at.id == at.id || (at.id is .None && w.info.at.index == at.index) { found = .Some(w.clone()) } }
-    let .Some(w) = found else { fail Refused { why: "That window is gone" } }
-    window_do(session, w, deed)?
+    window_do(session, linux_window(session, at)?, deed)?
+}
+
+fn linux_window(session: bloodtype.platform.Session, at: WindowRef) -> LinuxWindow needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    for w in linux_windows(session, .Some(at.pid))? { if w.info.at.id == at.id || (at.id is .None && w.info.at.index == at.index) { return w.clone() } }
+    fail Refused { why: "That window is gone" }
 }
 
 priv fn window_do(session: bloodtype.platform.Session, w: LinuxWindow, deed: WindowDeed) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process } fails { Refused } {
@@ -173,6 +177,21 @@ priv fn window_do(session: bloodtype.platform.Session, w: LinuxWindow, deed: Win
 fn linux_fullscreen(session: bloodtype.platform.Session, at: WindowRef, on: bool) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
     for w in linux_windows(session, .Some(at.pid))? { if w.info.at.id == at.id && w.info.fullscreen == on && session.display is .Wayland { return } }
     linux_window_do(session, at, .Fullscreen)?
+}
+
+/// Brings every minimized window back. KWin's Minimize, asked of a minimized one, does that without
+/// giving it the keyboard; `xdotool` can't find them.
+fn linux_unhide_all(session: bloodtype.platform.Session) -> u64 needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Fs } fails { Refused } {
+    if !(session.display is .Wayland) { fail Refused { why: "Only KDE Plasma on Wayland says which windows are minimized" } }
+    let n: u64 = 0
+    for w in linux_windows(session, .None)? {
+        if !w.info.minimized { continue }
+        let bus = Bus.connect(session)?
+        defer { close_raw(bus.fd) }
+        let _ = bus.call(runner("Run"), [bus_text("${WindowDeed.Minimize.number()}_${w.key}"), bus_text("")])?
+        n += 1
+    }
+    n
 }
 
 /// Hides an app the way Linux desktops can: by minimizing its windows.

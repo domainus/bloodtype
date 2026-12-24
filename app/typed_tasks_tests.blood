@@ -1,0 +1,8 @@
+namespace bloodtype
+
+test "a typed trigger hears only of queries with one of its words" {
+    let g = bloodtype.plugins.Trigger { kind: "typed", words: ["weather", "$$?*"] }
+    for q in ["weather in paris", "Weather", "25 $$AAPL", "1000 usd / $$MSFT"] { assert(wants_query(g, q)) }
+    for q in ["", "weathering", "firefox", "5 $$", "my notes"] { assert(!wants_query(g, q)) }
+    assert(!wants_query(bloodtype.plugins.Trigger { kind: "start" }, "weather"))
+}

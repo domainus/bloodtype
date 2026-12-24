@@ -1,0 +1,287 @@
+/// The chat window's sidebar, its menus and its dialogs.
+namespace bloodtype
+
+priv const SIDE_ROW: f32 = 30.0
+priv const SIDE_HEAD: f32 = 28.0
+priv const MENU_WIDE: f32 = 300.0
+/// How much of a long menu shows.
+pub const MENU_VIEW: f32 = 8.0 * kit.MENU_ROW_H
+/// Room in the sidebar over the list (search, New Chat) and under it (Personalization).
+priv const SIDE_OVER: f32 = 34.0 + 34.0
+priv const SIDE_UNDER: f32 = 40.0
+
+priv enum SideRow {
+    Heading { text: str }
+    Project { id: str, name: str }
+    NewProject
+    /// Back from a project's chats to all of them.
+    AllChats
+    /// The project whose chats are listed: a press opens its page.
+    Of { id: str, name: str }
+    Chat { entry: bloodtype.ai.Entry }
+    Note { text: str }
+}
+
+priv fn SideRow.tall(r: SideRow) -> f32 { if r is .Heading(_) { SIDE_HEAD } else { SIDE_ROW } }
+
+priv fn side_rows(s: State) -> Vec<SideRow> {
+    let e = s.ai.engine
+    let query = s.chat.find.value
+    let out: Vec<SideRow> = []
+    let of = e.project(s.chat.project.clone())
+    if of is .Some(p) { out.push(.AllChats); out.push(.Of { id: p.id.clone(), name: p.name.clone() }) }
+    else if query.trim().is_empty() {
+        out.push(.Heading("Projects"))
+        for p in e.projects { out.push(.Project { id: p.id.clone(), name: p.name.clone() }) }
+        out.push(.NewProject)
+    }
+    let chats = e.listed(query, if of is .Some(p) { .Some(p.id.clone()) } else { .None })
+    let group = ""
+    for c in chats {
+        let now = if c.pinned { "Pinned" } else { "Chats" }
+        if now != group { group = now.clone(); out.push(.Heading(now.clone())) }
+        out.push(.Chat(c.clone()))
+    }
+    if chats.is_empty() { out.push(.Note(if query.trim().is_empty() { "No chats yet" } else { "No Results" })) }
+    out
+}
+
+pub fn side_tall(s: State) -> f32 { let h: f32 = 0.0; for r in side_rows(s) { h += r.tall() + 2.0 }; h }
+
+priv fn side_top() -> f32 { if std.os.macos() { kit.TOP_H - kit.SIDEBAR_INSET } else { 10.0 } }
+
+/// How much of the list shows.
+pub fn side_view(s: State) -> f32 { std.num.max(s.chat.place.h - 2.0 * kit.SIDEBAR_INSET - side_top() - SIDE_OVER - SIDE_UNDER - 10.0, 60.0) }
+
+pub fn chat_search_id() -> ui.Id { ui.key("chat").child("page").child("sidebar-place").child("sidebar").child("search-box").child("search") }
+
+/// A row of the sidebar's own: an icon, words, and what is at its end.
+priv fn side_line(key: u64, icon: str, title: str, ink: kit.Token, picked: bool, room: f32, mut look: kit.Look, mut v: ui.View<Msg>, press: |mut ui.View<Msg>| -> (), ends: |mut kit.Look, mut ui.View<Msg>| -> ()) {
+    let ground = kit.sidebar_ground(look)
+    let on = look.palette.over(ground, .Selection)
+    let style = ui.Style { radius: std.num.min(look.style.row_radius, 8.0), corners: look.style.corners.shape(), pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(if picked { on } else { look.palette.over(ground, .Control, 0.6) }) }
+    if picked { style.bg = .Some(on) }
+    v.row_ix(key, ui.Box { style: v.style(style), h: .Fixed(SIDE_ROW), gap: 8.0, align: .Center }) { mut v =>
+        press(mut v)
+        if !icon.is_empty() { look.icons.draw(mut v, "icon", icon, 14.0, look.palette.rgba(.SecondaryText)) }
+        let text = look.texts.widths.cut(mut v, title, look.style.types.label, room - 16.0 - (if icon.is_empty() { 0.0 } else { 22.0 }))
+        kit.label(look, mut v, "title", text, look.style.types.label, if picked { .SelectionText } else { ink }, .Fill)
+        ends(mut look, mut v)
+    }
+}
+
+pub fn chat_sidebar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    v.spacer("lights", .Fill, .Fixed(side_top()))
+    kit.search_box(mut look, mut v, "search", "Search Chats", s.chat.find, 28.0, kit.sidebar_ground(look), { move change => .Chat(.Find(change)) })
+    let wide = kit.SIDEBAR_W - 20.0
+    v.col("new", ui.Box { h: .Fixed(34.0), justify: .End }) { mut v =>
+        side_line(0, "square-pen", "New Chat", .Text, false, wide - 40.0, mut look, mut v, { mut v => v.on_click(.Chat(.New)) }, { mut look, mut v => kit.keys(mut look, mut v, kit.caps("cmd+n"), kit.sidebar_ground(look)) })
+    }
+    let rows = side_rows(s)
+    v.col("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - s.chat.side, sticky: .None, count: 1 }) { mut v =>
+            v.col("all", ui.Box { gap: 2.0 }) { mut v =>
+                // Only the rows in view are drawn: there may be hundreds of chats.
+                let (y, gap): (f32, f32) = (0.0, 0.0)
+                for i in 0..rows.len() {
+                    let h = rows[i].tall() + 2.0
+                    if y + h < s.chat.side || y > s.chat.side + side_view(s) + 40.0 { gap += h; y += h; continue }
+                    if gap > 0.0 { v.spacer("gap-${i}", .Fill, .Fixed(gap - 2.0)); gap = 0.0 }
+                    side_row(s, i, rows[i], wide, mut look, mut v)
+                    y += h
+                }
+            }
+        }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Chat(.WheelSide(dy))), _ => .Pass } }
+    }
+    v.col("foot", ui.Box { h: .Fixed(SIDE_UNDER), justify: .Center }) { mut v =>
+        side_line(0, "user-round", "Personalization", .Text, s.chat.page is .Personal, wide, mut look, mut v, { mut v => v.on_click(.Chat(.Page(.Personal))) }, { mut _look, mut _v => {} })
+    }
+}
+
+priv fn side_row(s: State, i: u64, row: SideRow, wide: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    match row {
+        .Heading(text) => v.row_ix(i, ui.Box { h: .Fixed(SIDE_HEAD), align: .End, pad: insets(8.0, 0.0, 8.0, 4.0) }) { mut v => kit.label(look, mut v, "text", look.names.heading(look.style, text), look.style.types.group, if look.style.heading_accent { .Accent } else { .SecondaryText }) }
+        .Note(text) => v.row_ix(i, ui.Box { h: .Fixed(SIDE_ROW), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => kit.label(look, mut v, "text", text, look.style.types.label, .TertiaryText) }
+        .Project { id, name } => side_line(i, "folder", name, .Text, false, wide, mut look, mut v, { mut v => v.on_click(.Chat(.Filter(.Some(id.clone())))) }, { mut _look, mut _v => {} })
+        .NewProject => side_line(i, "folder-plus", "New Project…", .SecondaryText, false, wide, mut look, mut v, { mut v => v.on_click(.Chat(.Float(.Dialog { ask: .NewProject }))) }, { mut _look, mut _v => {} })
+        .AllChats => side_line(i, "bloodtype-chevron-left", "All Chats", .SecondaryText, false, wide, mut look, mut v, { mut v => v.on_click(.Chat(.Filter(.None))) }, { mut _look, mut _v => {} })
+        .Of { id, name } => side_line(i, "folder", name, .Text, s.chat.page is .Project { .. }, wide - 22.0, mut look, mut v, { mut v => v.on_click(.Chat(.Page(.Project { id: id.clone() }))) }, { mut look, mut v => look.icons.draw(mut v, "set", "bloodtype-settings-gear", 13.0, look.palette.rgba(.SecondaryText)) })
+        .Chat(entry) => {
+            let standing = chat_standing(s, entry.id)
+            let title = if entry.title.is_empty() { "Untitled chat" } else { entry.title.clone() }
+            let id = entry.id.clone()
+            side_line(i, if entry.parted is .Some(_) { "git-branch" } else { "" }, title, .Text, id == s.ai.engine.live.chat.id && s.chat.page is .Talk, wide - (if standing is .Some(_) { 14.0 } else { 0.0 }), mut look, mut v, { mut v => chat_press(id, mut v) }, { mut look, mut v => if standing is .Some(how) {
+                let ink: kit.Token = match how { .Waiting => .Accent, .Running => .SecondaryText, .Ended => .Green }
+                v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(look.palette.of(ink)), blocks_input: false }) })
+            } })
+        }
+    }
+}
+
+/// A press shows the chat, and a right press what can be done with it.
+priv fn chat_press(id: str, mut v: ui.View<Msg>) {
+    v.on_click(.Chat(.Open(id.clone())))
+    v.on_input { move e => match e.kind {
+        .Down { button: .Right, .. } => .Send(.Chat(.Float(.Menu { of: .Chat { id: id.clone() }, at: .Some((e.rect.x + 30.0, e.rect.y + SIDE_ROW)), on: 0, reader: 0.0 })))
+        .Wheel { dy, .. } => .Send(.Chat(.WheelSide(dy)))
+        _ => .Pass
+    } }
+}
+
+// Menus.
+
+/// What picking a row does.
+pub enum PickDoes { Tell { event: bloodtype.ai.Event }, Step { msg: ChatMsg } }
+
+pub struct ChatPick { pub title: str, pub icon: str = "", pub caps: Vec<str> = [], pub danger: bool = false, pub ticked: bool = false, pub does: PickDoes }
+
+/// The rows of the menu showing that have what is typed in it.
+pub fn menu_picks(s: State) -> Vec<ChatPick> {
+    let .Menu { of, .. } = s.chat.float else { return [] }
+    let all = match of {
+        .Models => model_picks(s, .None)
+        .ProjectModels { project } => model_picks(s, .Some(project.clone()))
+        .Chat { id } => chat_picks(s, id)
+        .Move { id } => move_picks(s, id)
+    }
+    let want = s.chat.field.value.trim().lower()
+    if want.is_empty() { all } else { all.retain { p => p.title.lower().contains(want) }; all }
+}
+
+/// Has a project's chats, or the ones here, ask `model`.
+priv fn pick_does(project: Option<bloodtype.ai.Project>, model: Option<bloodtype.ai.ModelRef>) -> PickDoes {
+    let .Some(p) = project else { return .Tell(.PickModel { pick: match model { .Some(m) => .Model { model: m.clone() }, .None => .Default } }) }
+    let to = p.clone()
+    to.model = model.clone()
+    .Tell(.SaveProject { project: to })
+}
+
+priv fn model_picks(s: State, project: Option<str>) -> Vec<ChatPick> {
+    let e = s.ai.engine
+    let own = e.project(project.clone())
+    let now: Option<bloodtype.ai.ModelRef> = if own is .Some(p) { p.model.clone() } else if e.project_model(e.live.chat).is_some() { e.wanted() } else { match e.pick { .Model { model } => .Some(model.clone()), .Default => .None } }
+    let none = if project is .Some(_) { "Same as Other Chats" } else if e.project_model(e.live.chat).is_some() { "Project's Default" } else { "OpenCode's Default" }
+    let out: Vec<ChatPick> = [ChatPick { title: none, ticked: now is .None, does: pick_does(own, .None) }]
+    if e.models is .Loaded { catalog } { for m in catalog.models { out.push(ChatPick { title: "${m.name} · ${m.provider_name}", ticked: now == .Some(m.model.clone()), does: pick_does(own, .Some(m.model.clone())) }) } }
+    out
+}
+
+priv fn chat_picks(s: State, id: str) -> Vec<ChatPick> {
+    let e = s.ai.engine
+    let out: Vec<ChatPick> = []
+    let kept = false
+    let pinned = false
+    for c in e.chats { if c.id == id { kept = true; pinned = c.pinned } }
+    if kept {
+        out.push(ChatPick { title: if pinned { "Unpin" } else { "Pin" }, icon: if pinned { "pin-off" } else { "pin" }, does: .Tell(.Pin { chat: id.clone(), on: !pinned }) })
+        out.push(ChatPick { title: "Rename…", icon: "pencil", does: .Step(.Float(.Dialog { ask: .Rename { id: id.clone() } })) })
+        out.push(ChatPick { title: "Move to Project…", icon: "folder-input", does: .Step(.Float(.Menu { of: .Move { id: id.clone() }, at: .None, on: 0, reader: 0.0 })) })
+    }
+    if id == e.live.chat.id && !e.live.chat.turns.is_empty() {
+        out.push(ChatPick { title: "Copy as Markdown", icon: "copy", does: .Step(.CopyChat) })
+        out.push(ChatPick { title: "Export to Downloads", icon: "download", does: .Step(.ExportChat) })
+    }
+    if kept { out.push(ChatPick { title: "Delete…", icon: "trash-2", danger: true, does: .Step(.Float(.Dialog { ask: .DeleteChat { id: id.clone() } })) }) }
+    out
+}
+
+priv fn move_picks(s: State, id: str) -> Vec<ChatPick> {
+    let now: Option<str> = .None
+    for c in s.ai.engine.chats { if c.id == id { now = c.project.clone() } }
+    let out: Vec<ChatPick> = [ChatPick { title: "No Project", ticked: now is .None, does: .Tell(.MoveTo { chat: id.clone(), project: .None }) }]
+    for p in s.ai.engine.projects { out.push(ChatPick { title: p.name.clone(), icon: "folder", ticked: now == .Some(p.id.clone()), does: .Tell(.MoveTo { chat: id.clone(), project: .Some(p.id.clone()) }) }) }
+    out
+}
+
+pub fn menu_field_id() -> ui.Id { ui.key("chat").child("menu-place").child("menu").child("find").child("field") }
+pub fn dialog_field_id() -> ui.Id { ui.key("chat").child("dialog-place").child("dialog").child("field-box").child("field") }
+
+/// What floats over the window. A press anywhere else puts it away.
+pub fn chat_float(s: State, wide: f32, tall: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    if s.chat.float is .Nothing { return }
+    v.rect("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+    v.on_click(.Chat(.Float(.Nothing)))
+    match s.chat.float {
+        .Menu { of, at, on, reader } => chat_menu(s, of, menu_spot(s, of, at, wide, tall), on, reader, mut look, mut v)
+        .Dialog { ask } => chat_dialog(s, ask, mut look, mut v)
+        .Nothing => {}
+    }
+}
+
+priv fn has_find(of: ChatMenu) -> bool { of is .Models | .ProjectModels { .. } }
+
+priv fn menu_tall(s: State, of: ChatMenu) -> f32 { std.num.min(std.num.max(menu_picks(s).len(), 1).to_f32() * kit.MENU_ROW_H, MENU_VIEW) + 2.0 * kit.MENU_PAD + 2.0 + (if has_find(of) { 41.0 } else { 0.0 }) }
+
+/// Where a menu's top left goes: where it was asked for, over the composer's model button, or under the
+/// toolbar's.
+priv fn menu_spot(s: State, of: ChatMenu, at: Option<(f32, f32)>, wide: f32, tall: f32) -> (f32, f32) {
+    let h = menu_tall(s, of)
+    let (x, y) = match at {
+        .Some(spot) => spot
+        .None => if of is .Models { let m = main_place(wide); (m.0 + 44.0, tall - composer_h(s) - h - 2.0) } else { (wide - MENU_WIDE - 14.0, kit.TOP_H - 4.0) }
+    }
+    (std.num.clamp(x, 8.0, std.num.max(wide - MENU_WIDE - 8.0, 8.0)), std.num.clamp(y, 8.0, std.num.max(tall - h - 8.0, 8.0)))
+}
+
+priv fn chat_menu(s: State, of: ChatMenu, spot: (f32, f32), on: u64, reader: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let picks = menu_picks(s)
+    let h = menu_tall(s, of)
+    let slot = picks.any({ p => !p.icon.is_empty() || p.ticked })
+    v.col("menu-place", ui.Box { w: .Fill, h: .Fill, pad: insets(spot.0, spot.1, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.col("menu", ui.Box { w: .Fixed(MENU_WIDE), h: .Fixed(h), style: kit.floating(look, mut v) }) { mut v =>
+            if has_find(of) {
+                v.row("find", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.field(look, mut v, "field", "Search Models", s.chat.field, look.style.types.body, { move change => .Chat(.Field(change)) }) }
+                kit.rule(look, mut v, "line", look.palette.of(.Raised))
+            }
+            v.col("wheel", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(kit.MENU_PAD) }) { mut v =>
+                v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - reader, sticky: .None, count: 1 }) { mut v =>
+                    v.col("all", ui.Box {}) { mut v =>
+                        for i in 0..picks.len() {
+                            let p = picks[i]
+                            let title = look.texts.widths.cut(mut v, p.title, look.style.types.body, MENU_WIDE - 64.0)
+                            let item = kit.MenuItem { slot, title, caps: p.caps.clone(), danger: p.danger }
+                            kit.menu_row(mut look, mut v, i, item, i == on, .Chat(.Pick(i))) { mut look, mut v =>
+                                let icon = if p.ticked { "bloodtype-check" } else { p.icon.clone() }
+                                if !icon.is_empty() { look.icons.draw(mut v, "icon", icon, 15.0, look.palette.rgba(item.quiet(i == on))) }
+                            }
+                        }
+                        if picks.is_empty() { v.row("none", ui.Box { h: .Fixed(kit.MENU_ROW_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => kit.label(look, mut v, "text", "No Results", look.style.types.body, .SecondaryText) } }
+                    }
+                }
+            }
+            v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Chat(.WheelMenu(dy))), _ => .Pass } }
+        }
+    }
+}
+
+priv fn chat_dialog(s: State, ask: ChatAsk, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let (title, text, button): (str, str, str) = match ask {
+        .Rename { .. } => ("Rename Chat", "", "Rename")
+        .NewProject => ("New Project", "A project is a group of chats with its own instructions, files and model.", "Create")
+        .DeleteChat { id } => ("Delete “${bloodtype.ai.short_title(chat_title(s, id))}”?", "The chat is deleted from this computer. This can't be undone.", "Delete")
+        .DeleteProject { id } => ("Delete “${if s.ai.engine.project(.Some(id.clone())) is .Some(p) { p.name.clone() } else { "Project" }}”?", "Its instructions and files are deleted. Its chats stay.", "Delete")
+        .ForgetAll => ("Forget Everything?", "Every fact is deleted from memory.md.", "Forget")
+        .Import { into, adds, skips, .. } => {
+            let lines: Vec<str> = []
+            for one in adds { lines.push("+ ${one}") }
+            for why in skips { lines.push("– Left out: ${why}") }
+            let text = std.text.join(lines, "\n")
+            if adds.is_empty() { ("Nothing to Add", text, "OK") } else { (if adds.len() == 1 { "Add This Server?" } else { "Add These ${adds.len()} Servers?" }, "${text}\n\nThey are written to ${into}, for everything you use OpenCode for. OpenCode runs their commands as you.", "Add") }
+        }
+    }
+    let raised = look.palette.of(.Raised)
+    let danger = ask is .DeleteChat { .. } | .DeleteProject { .. } | .ForgetAll
+    v.col("dialog-place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.col("dialog", ui.Box { w: .Fixed(380.0), h: .Hug, gap: 14.0, pad: ui.Insets.all(20.0), style: kit.floating(look, mut v) }) { mut v =>
+            let words = look.texts.widths.cut(mut v, title, look.style.types.title, 340.0)
+            kit.label(look, mut v, "title", words, look.style.types.title, .Text)
+            if !text.is_empty() { kit.paragraph(look, mut v, "text", text, look.style.types.label, .SecondaryText) }
+            if ask is .Rename { .. } | .NewProject { kit.boxed_field(look, mut v, "field", if ask is .NewProject { "Name" } else { "Title" }, s.chat.field, .Fill, { move change => .Chat(.Field(change)) }, true) }
+            v.row("buttons", ui.Box { h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                kit.push(look, mut v, "cancel", "Cancel", .Some(.Chat(.Float(.Nothing))), raised)
+                kit.push(look, mut v, "go", button, if danger || ask is .Import { .. } || !s.chat.field.value.trim().is_empty() { .Some(.Chat(.Go)) } else { .None }, raised, if danger { .Danger } else { .Primary })
+            }
+        }
+    }
+}

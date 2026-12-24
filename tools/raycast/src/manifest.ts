@@ -2,16 +2,17 @@
 // with it.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { CommandConfig, Config, Pref } from "../runtime/host";
+import type { CommandConfig, Config, Pref, ToolConfig, WidgetConfig } from "../runtime/host";
 import type { Report } from "./diagnostics";
 import { builtinIds } from "./contract";
+import { toolInput } from "./tool-input";
 import { findSignIns, permissionsUsed } from "./signin";
 
 export interface Extension {
   dir: string;
   config: Config;
   description: string;
-  /** The module of each command, by its name. */
+  /** The module of each command, by its name; of a tool or widget by `tools/<name>` or `widgets/<name>`. */
   entries: Record<string, string>;
   /** `package.json`'s own `bloodtype.permissions`, and what sign-ins and a few parts of the API need. */
   permissions: string[];
@@ -51,7 +52,8 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
   if (pkg === null || typeof pkg !== "object" || Array.isArray(pkg)) report.error("package.json must hold an object");
   report.check();
   for (const key of ["name", "title"]) if (typeof pkg[key] !== "string" || !pkg[key].trim()) report.error(`package.json: \`${key}\` must be a non-empty string`);
-  if (!Array.isArray(pkg.commands) || !pkg.commands.length) report.error("package.json: `commands` must list at least one command");
+  const listed = (kind: string): any[] => (Array.isArray(pkg[kind]) ? pkg[kind] : []);
+  if (!["commands", "tools", "widgets"].some((kind) => listed(kind).length)) report.error("package.json: `commands` must list at least one command");
   report.check();
 
   const id = givenId || kebab(pkg.name);
@@ -72,7 +74,7 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
 
   const commands: CommandConfig[] = [];
   const entries: Record<string, string> = {};
-  pkg.commands.forEach((c: any, i: number) => {
+  listed("commands").forEach((c: any, i: number) => {
     const where = c && typeof c.name === "string" ? `Command "${c.name}"` : `Command ${i + 1}`;
     if (!c || typeof c.name !== "string" || !COMMAND.test(c.name)) { report.error(`${where}: \`name\` must be letters, digits, "-" and "_"`); return; }
     if (typeof c.title !== "string" || !c.title.trim()) { report.error(`${where}: \`title\` must be a non-empty string`); return; }
@@ -81,24 +83,39 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
     const entry = findEntry(dir, c.name);
     if (!entry) { report.error(`${where}: no src/${c.name}.tsx, .ts, .jsx or .js`); return; }
     entries[c.name] = entry;
-    if (c.mode === "menu-bar") report.warn(`${where} is for the menu bar: it becomes a list that root search opens`);
+    if (c.mode === "menu-bar") report.warn(`${where} is for the menu bar: it becomes a list that root search opens, and a setting puts it in the menu bar too`);
     if (c.interval !== undefined && c.mode === "view") report.warn(`${where}: \`interval\` works only for a "no-view" command`);
     commands.push({
       name: c.name, title: c.title, subtitle: typeof c.subtitle === "string" && c.subtitle ? c.subtitle : pkg.title, mode: c.mode,
       keywords: Array.isArray(c.keywords) ? c.keywords.map(String) : [], icon: image(c.icon) || icon,
       arguments: readArguments(c.arguments, where, report), preferences: readPreferences(c.preferences, `command.${c.name}.`, where, report),
-      interval: c.mode === "no-view" ? readInterval(c.interval, where, report) : undefined,
+      interval: c.mode !== "view" ? readInterval(c.interval, where, report) : undefined,
     });
   });
-  if (!commands.length && !report.all.some((d) => d.level === "error")) report.error("No command is left to build");
-  const names = commands.map((c) => c.name).concat(commands.filter((c) => c.arguments.length && c.mode !== "no-view").map((c) => c.name + "-view"), "raycast-pushed");
+  const instructions = listed("tools").length ? readAi(dir, pkg.ai, report) : undefined;
+  const parts = (kind: "tools" | "widgets"): any[] => listed(kind).flatMap((t: any) => {
+    const where = `${kind === "tools" ? "Tool" : "Widget"} "${t && t.name}"`;
+    if (!t || typeof t.name !== "string" || !COMMAND.test(t.name) || typeof t.title !== "string" || !t.title.trim()) { report.warn(`${where} is left out: it needs a \`name\` and a \`title\``); return []; }
+    const entry = findEntry(dir, `${kind}/${t.name}`);
+    if (!entry || entries[`${kind}/${t.name}`]) { report.warn(`${where} is left out: ${entry ? "it is listed twice" : `no src/${kind}/${t.name}.tsx, .ts, .jsx or .js`}`); return []; }
+    entries[`${kind}/${t.name}`] = entry;
+    return [{ name: t.name, title: t.title, description: String(t.description || t.title), preferences: readPreferences(t.preferences, `${kind}.${t.name}.`, where, report), from: t, entry, where }];
+  });
+  const tools: ToolConfig[] = parts("tools").map(({ from, entry, where, ...t }, i) => {
+    const source = readFileSync(entry, "utf8"), input = toolInput(source);
+    if (!input && /export\s+default\s+(async\s+)?(function\s*\w*\s*)?\(\s*[^)\s]/.test(source)) report.warn(`${where}: the type of its input couldn't be read, so the model gets only the description`);
+    // Whether it really has one is seen when it is called.
+    return { ...t, input, instructions: i === 0 ? instructions : undefined, asks: /\bconfirmation\b|export\s*\*/.test(source) };
+  });
+  const widgets: WidgetConfig[] = parts("widgets").map(({ from, entry, where, ...w }) => ({ ...w, icon: image(from.icon) || icon, interval: readInterval(from.interval, where, report) }));
+  if (!commands.length && !tools.length && !widgets.length && !report.all.some((d) => d.level === "error")) report.error("No command is left to build");
+  const names = commands.map((c) => c.name).concat(commands.filter((c) => c.arguments.length && c.mode !== "no-view").map((c) => c.name + "-view"), "raycast-pushed", "raycast-menu");
   const twice = names.find((n, i) => names.indexOf(n) !== i);
   if (twice) report.error(`Two views would have the id "${twice}": rename that command`);
-  for (const kind of ["tools", "widgets"]) if (Array.isArray(pkg[kind]) && pkg[kind].length) report.warn(`Its ${kind} are skipped: Blood Type has nothing like them`);
 
   const preferences = readPreferences(pkg.preferences, "extension.", "The extension", report);
-  const sources = filesUnder(join(dir, "src")).filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\.|^widgets\//.test(f)).map((f) => readFileSync(join(dir, "src", f), "utf8"));
-  const found = findSignIns(sources, pkg.title, preferences.concat(...commands.map((c) => c.preferences)));
+  const sources = filesUnder(join(dir, "src")).filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\./.test(f)).map((f) => readFileSync(join(dir, "src", f), "utf8"));
+  const found = findSignIns(sources, pkg.title, preferences.concat(...[...commands, ...tools, ...widgets].map((c) => c.preferences)));
   for (const w of found.warnings) report.warn(w);
   preferences.push(...found.preferences);
   const permissions = pkg.bloodtype && Array.isArray(pkg.bloodtype.permissions) ? pkg.bloodtype.permissions.map(String) : [];
@@ -106,8 +123,20 @@ export function readExtension(dir: string, report: Report, givenId?: string): Ex
   const owner = [pkg.owner, pkg.author && pkg.author.name, pkg.author].find((v) => typeof v === "string") || "";
   return {
     dir, entries, permissions: permissions.concat(found.permissions, permissionsUsed(sources)), description: typeof pkg.description === "string" ? pkg.description : pkg.title,
-    config: { id, name: pkg.name, title: pkg.title, owner, version: typeof pkg.version === "string" ? pkg.version : "1.0.0", preferences, commands, assets, signIns: found.signIns.length ? found.signIns : undefined },
+    config: { id, name: pkg.name, title: pkg.title, owner, version: typeof pkg.version === "string" ? pkg.version : "1.0.0", preferences, commands, tools: tools.length ? tools : undefined, widgets: widgets.length ? widgets : undefined, assets, signIns: found.signIns.length ? found.signIns : undefined },
   };
+}
+
+/** What the extension tells the model about its tools: `ai` in package.json, or a file of that name beside it. */
+function readAi(dir: string, given: any, report: Report): string | undefined {
+  let ai = given;
+  for (const name of ["ai.json", "ai.yaml", "ai.yml", "ai.json5"]) {
+    if (ai || !existsSync(join(dir, name))) continue;
+    // YAML holds JSON too.
+    try { ai = (Bun as any).YAML.parse(readFileSync(join(dir, name), "utf8")); } catch (e: any) { report.warn(`${name} can't be read: ${e.message}`); }
+  }
+  if (ai && ai.mcp) report.warn("Its MCP server is left out: add it to OpenCode yourself");
+  return ai && typeof ai.instructions === "string" ? ai.instructions : undefined;
 }
 
 /** `src/<name>`, or `src/<name>/index`, with any extension Raycast takes. */

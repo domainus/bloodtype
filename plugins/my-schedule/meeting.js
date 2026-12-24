@@ -2,7 +2,7 @@
 // Tinycast's `Tinycast/Features/Calendar/Model/MeetingLink.swift` (AGPL-3.0-or-later, as this
 // folder is; see LICENSE), whose `docs/features/calendar.md` explains each rule.
 
-/** @typedef {"zoom" | "googleMeet" | "teams" | "webex" | "jitsi" | "whereby" | "chime" | "gotoMeeting" | "blueJeans" | "skype" | "telemost" | "generic"} Provider */
+/** @typedef {"zoom" | "googleMeet" | "teams" | "webex" | "jitsi" | "whereby" | "chime" | "gotoMeeting" | "blueJeans" | "skype" | "telemost" | "slack" | "faceTime" | "around" | "chorus" | "riverside" | "streamYard" | "generic"} Provider */
 /** @typedef {{ provider: Provider, url: string, account?: string }} Link */
 
 /** @type {Record<Provider, string>} */
@@ -18,6 +18,12 @@ const TITLES = {
     blueJeans: "BlueJeans",
     skype: "Skype",
     telemost: "Yandex Telemost",
+    slack: "Slack Huddle",
+    faceTime: "FaceTime",
+    around: "Around",
+    chorus: "Chorus",
+    riverside: "Riverside",
+    streamYard: "StreamYard",
     generic: "Meeting Link",
 };
 
@@ -36,6 +42,12 @@ const COLORS = {
     blueJeans: "#2C6EF2",
     skype: "#00AFF0",
     telemost: "#FC3F1D",
+    slack: "#E01E5A",
+    faceTime: "#32D74B",
+    around: "#FF7A59",
+    chorus: "#19B5A5",
+    riverside: "#9671FF",
+    streamYard: "#2C6BFF",
     generic: "secondaryText",
 };
 
@@ -53,6 +65,12 @@ const HOSTS = [
     ["blueJeans", ["bluejeans.com"]],
     ["skype", ["join.skype.com"]],
     ["telemost", ["telemost.yandex.ru", "telemost.yandex.com", "telemost.360.yandex.ru"]],
+    ["slack", ["app.slack.com"]],
+    ["faceTime", ["facetime.apple.com"]],
+    ["around", ["around.co"]],
+    ["chorus", ["chorus.ai"]],
+    ["riverside", ["riverside.fm", "riverside.com"]],
+    ["streamYard", ["streamyard.com"]],
 ];
 
 const TERMINATORS = " \t\n\r\"'<>«» ";
@@ -97,6 +115,12 @@ function admits(provider, path) {
             return segments.includes("meetup-join") || segments.includes("meet");
         case "telemost":
             return segments[0] === "j" && segments.length > 1;
+        case "slack":
+            return segments[0] === "huddle" && segments.length > 1;
+        case "faceTime":
+            return segments[0] === "join";
+        case "riverside":
+            return segments[0] === "studio";
         default:
             return segments.length > 0;
     }

@@ -9,6 +9,9 @@ pub struct AreaRow {
     pub wraps: bool = false
     /// Each place the caret can be, and its x.
     pub stops: Vec<(u64, f32)> = []
+    /// Where it is, down from the first.
+    pub top: f32 = 0.0
+    pub h: f32 = LINE_H
 }
 
 /// Never without a row.
@@ -22,47 +25,55 @@ pub fn area_rows(text: str, room: f32, width: |str| -> f32) -> AreaRows {
     let out = AreaRows {}
     let from: u64 = 0
     for line in text.split("\n") {
-        let row = AreaRow { from, to: from, stops: [(from, 0.0)] }
-        let (x, at): (f32, u64) = (0.0, 0)
-        while at < line.len() {
-            let end = word_end(line, at)
-            let word = line[at..end].clone()
-            let blank = word.starts_with(" ") || word.starts_with("\t")
-            let w = width(word)
-            if x > 0.0 && x + w > (if blank { room + HANG } else { room }) { row = turn(mut out, move row, from + at); x = 0.0 }
-            // Its characters share the word's width as their own say, kerning and all.
-            let marks: Vec<(u64, f32)> = []
-            let sum: f32 = 0.0
-            let k = at
-            while k < end {
-                let next = std.num.max(ui.doc.boundary(line, k + 1, .After), k + 1)
-                let one = width(line[k..next].clone())
-                sum += one
-                marks.push((next, one))
-                k = next
-            }
-            let scale: f32 = if sum > 0.0 { w / sum } else { 1.0 }
-            for i in 0..marks.len() {
-                let one = marks[i].1 * scale
-                // A word longer than a row breaks wherever it must.
-                if x > 0.0 && w > room && x + one > room { row = turn(mut out, move row, if i == 0 { from + at } else { from + marks[i - 1].0 }); x = 0.0 }
-                x += one
-                row.to = from + marks[i].0
-                row.stops.push((row.to, x))
-            }
-            at = end
-        }
-        out.all.push(move row)
+        wrap_line(mut out, line, from, room, 0.0) { a, b => width(line[a..b].clone()) }
         from += line.len() + 1
     }
+    for i in 0..out.all.len() { out.all[i].top = i.to_f32() * LINE_H }
     out
 }
 
+/// Wraps one line, which starts at `from`. Its rows after the first start `hang` in. `width` measures
+/// a part of it.
+fn wrap_line(mut out: AreaRows, line: str, from: u64, room: f32, hang: f32, width: |u64, u64| -> f32) {
+    let row = AreaRow { from, to: from, stops: [(from, 0.0)] }
+    let (x, at): (f32, u64) = (0.0, 0)
+    // Where the row starts: nothing breaks there.
+    let left: f32 = 0.0
+    while at < line.len() {
+        let end = word_end(line, at)
+        let blank = line.byte(at) == ' ' || line.byte(at) == '\t'
+        let w = width(at, end)
+        if x > left && x + w > (if blank { room + HANG } else { room }) { row = turn(mut out, move row, from + at, hang); x = hang; left = hang }
+        // Its characters share the word's width as their own say, kerning and all.
+        let marks: Vec<(u64, f32)> = []
+        let sum: f32 = 0.0
+        let k = at
+        while k < end {
+            let next = std.num.max(ui.doc.boundary(line, k + 1, .After), k + 1)
+            let one = width(k, next)
+            sum += one
+            marks.push((next, one))
+            k = next
+        }
+        let scale: f32 = if sum > 0.0 { w / sum } else { 1.0 }
+        for i in 0..marks.len() {
+            let one = marks[i].1 * scale
+            // A word longer than a row breaks wherever it must.
+            if x > left && w > room - left && x + one > room { row = turn(mut out, move row, if i == 0 { from + at } else { from + marks[i - 1].0 }, hang); x = hang; left = hang }
+            x += one
+            row.to = from + marks[i].0
+            row.stops.push((row.to, x))
+        }
+        at = end
+    }
+    out.all.push(move row)
+}
+
 /// Ends a row whose line goes on, and starts the next at `at`.
-priv fn turn(mut out: AreaRows, move row: AreaRow, at: u64) -> AreaRow {
+priv fn turn(mut out: AreaRows, move row: AreaRow, at: u64, left: f32) -> AreaRow {
     row.wraps = true
     out.all.push(move row)
-    AreaRow { from: at, to: at, stops: [(at, 0.0)] }
+    AreaRow { from: at, to: at, stops: [(at, left)] }
 }
 
 /// The end of the word at `at`: a run without spaces, up to a hyphen, or one space, or one character of
@@ -115,7 +126,8 @@ pub fn AreaRows.place(rows: AreaRows, i: u64, x: f32) -> (u64, bool) {
 
 /// The place under `x`, `y`; above the first row and below the last are those rows.
 pub fn AreaRows.hit(rows: AreaRows, x: f32, y: f32) -> (u64, bool) {
-    let i = if y <= 0.0 { 0 } else { std.num.min((y / LINE_H).to_u64(), rows.all.len() - 1) }
+    let i: u64 = 0
+    while i + 1 < rows.all.len() && rows.all[i + 1].top <= y { i += 1 }
     rows.place(i, x)
 }
 

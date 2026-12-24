@@ -1,0 +1,179 @@
+/// Calendar files as other programs write them, and the examples of RFC 5545, section 3.8.5.3.
+namespace bloodtype.ics
+
+priv fn system(id: str) -> time.TimeZone needs { std.sys.Fs } { time.load_system(id) ?? time.TimeZone.utc() }
+
+/// A reader in New York.
+priv fn clocks(b: Book) -> Clocks needs { std.sys.Fs } {
+    let named: Map<str, time.TimeZone> = Map.new()
+    for id in b.zone_ids() { for name in zone_names(id) { let found: Option<time.TimeZone> = try time.load_system(name)
+        if found is .Some(z) { named.insert(id.clone(), z) } } }
+    Clocks { home: system("America/New_York"), named: move named }
+}
+
+priv fn file(event: str) -> Book { Book.read("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:x\r\n${event.replace("\n", "\r\n")}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n") }
+
+priv fn utc(text: str) -> i64 { if wall(text) is .Some((w, _)) { w.seconds() * 1000 } else { 0 } }
+/// `ms` as `YYYYMMDDTHHMM` in UTC.
+priv fn stamp(ms: i64) -> str {
+    let (y, m, d) = civil(std.i64.div_floor(ms, DAY * 1000))
+    let minute = std.i64.rem_floor(ms, DAY * 1000) / 60_000
+    let two = [if n < 10 { "0${n}" } else { "${n}" } for n in [m, d, minute / 60, minute % 60]]
+    "${y}${two[0]}${two[1]}T${two[2]}${two[3]}"
+}
+priv fn starts(b: Book, from: str, to: str) -> str needs { std.sys.Fs } { std.text.join([stamp(e.start) for e in b.events(clocks(b), utc(from), utc(to))], " ") }
+
+/// The days `rule` gives from September 2, 1997, at nine in New York, where the examples are.
+priv fn days(first: str, rule: str, to: str) -> str {
+    let .Some(r) = Rule.parse(rule) else { return "unread" }
+    let (start, _) = wall(first) ?? (Wall { day: 0, secs: .None }, false)
+    let (last, _) = wall(to) ?? (Wall { day: 0, secs: .None }, false)
+    let out: Vec<str> = []
+    r.each(start.day) { d =>
+        if d > last.day || if r.ends is .At { wall: until, .. } { d > until.day } else { false } { return false }
+        let (_, m, n) = civil(d)
+        out.push("${m}/${n}")
+        true
+    }
+    std.text.join(out, " ")
+}
+
+test "rules give the days RFC 5545 says they do" {
+    assert(days("19970902", "FREQ=DAILY;COUNT=4", "19981231") == "9/2 9/3 9/4 9/5")
+    assert(days("19970902", "FREQ=DAILY;INTERVAL=10;COUNT=5", "19981231") == "9/2 9/12 9/22 10/2 10/12")
+    assert(days("19970902", "FREQ=WEEKLY;UNTIL=19971007T000000Z;WKST=SU;BYDAY=TU,TH", "19981231") == "9/2 9/4 9/9 9/11 9/16 9/18 9/23 9/25 9/30 10/2 10/7")
+    assert(days("19970901", "FREQ=WEEKLY;INTERVAL=2;UNTIL=19970930;WKST=SU;BYDAY=MO,WE,FR", "19981231") == "9/1 9/3 9/5 9/15 9/17 9/19 9/29")
+    // Which week a Sunday is in depends on the day weeks start on.
+    assert(days("19970805", "FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=TU,SU;WKST=MO", "19981231") == "8/5 8/10 8/19 8/24")
+    assert(days("19970805", "FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=TU,SU;WKST=SU", "19981231") == "8/5 8/17 8/19 8/31")
+    assert(days("19970905", "FREQ=MONTHLY;COUNT=5;BYDAY=1FR", "19981231") == "9/5 10/3 11/7 12/5 1/2")
+    assert(days("19970922", "FREQ=MONTHLY;COUNT=4;BYDAY=-2MO", "19981231") == "9/22 10/20 11/17 12/22")
+    assert(days("19970928", "FREQ=MONTHLY;BYMONTHDAY=-3", "19980301") == "9/28 10/29 11/28 12/29 1/29 2/26")
+    assert(days("19970930", "FREQ=MONTHLY;COUNT=5;BYMONTHDAY=1,-1", "19981231") == "9/30 10/1 10/31 11/1 11/30")
+    assert(days("19970913", "FREQ=MONTHLY;BYDAY=SA;BYMONTHDAY=7,8,9,10,11,12,13", "19980215") == "9/13 10/11 11/8 12/13 1/10 2/7")
+    assert(days("19970904", "FREQ=MONTHLY;COUNT=3;BYDAY=TU,WE,TH;BYSETPOS=3", "19981231") == "9/4 10/7 11/6")
+    assert(days("19970929", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-2", "19980130") == "9/29 10/30 11/27 12/30 1/29")
+    assert(days("19970610", "FREQ=YEARLY;COUNT=4;BYMONTH=6,7", "20101231") == "6/10 7/10 6/10 7/10")
+    assert(days("19970519", "FREQ=YEARLY;BYDAY=20MO", "19991231") == "5/19 5/18 5/17")
+    assert(days("19970313", "FREQ=YEARLY;BYMONTH=3;BYDAY=TH", "19980331") == "3/13 3/20 3/27 3/5 3/12 3/19 3/26")
+    assert(days("19961105", "FREQ=YEARLY;INTERVAL=4;BYMONTH=11;BYDAY=TU;BYMONTHDAY=2,3,4,5,6,7,8", "20041231") == "11/5 11/7 11/2")
+    // Days a month lacks are passed over, and only leap years have a February 29.
+    assert(days("20070131", "FREQ=MONTHLY;COUNT=4", "20081231") == "1/31 3/31 5/31 7/31")
+    assert(days("20240229", "FREQ=YEARLY;COUNT=2", "20301231") == "2/29 2/29")
+    // The first is one of them, whatever the rule says.
+    assert(days("19970902", "FREQ=WEEKLY;COUNT=3;BYDAY=MO", "19981231") == "9/2 9/8 9/15")
+}
+
+test "a rule that isn't read, or never comes round, ends" {
+    provide { std.sys.Host } {
+        for bad in ["", "COUNT=2", "FREQ=HOURLY", "FREQ=YEARLY;BYWEEKNO=20", "FREQ=DAILY;INTERVAL=0", "FREQ=DAILY;BYHOUR=9,10", "FREQ=WEEKLY;BYDAY=XX", "FREQ"] { assert(Rule.parse(bad) is .None) }
+        assert(days("20260101", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "99991231") == "1/1")
+        // The first still shows.
+        assert(starts(file("DTSTART:20260105T090000Z\nRRULE:FREQ=HOURLY"), "20260101", "20260201") == "20260105T0900")
+    }
+}
+
+test "a weekly meeting keeps its hour when the clocks change" {
+    provide { std.sys.Host } {
+        // Clocks in the US went forward on March 8, 2026, and in Berlin on March 29.
+        let b = file("DTSTART;TZID=America/New_York:20260302T100000\nDTEND;TZID=America/New_York:20260302T103000\nRRULE:FREQ=WEEKLY;COUNT=3")
+        assert(starts(b, "20260301", "20260401") == "20260302T1500 20260309T1400 20260316T1400")
+        let abroad = file("DTSTART;TZID=/citadel.org/20210210_1/Europe/Berlin:20260323T100000\nRRULE:FREQ=WEEKLY;COUNT=2")
+        assert(starts(abroad, "20260301", "20260501") == "20260323T0900 20260330T0800")
+        // A time told in no zone is the reader's.
+        assert(starts(file("DTSTART:20260701T090000"), "20260701", "20260702") == "20260701T1300")
+    }
+}
+
+test "a moment the clocks skip or show twice" {
+    provide { std.sys.Host } {
+        assert(starts(file("DTSTART;TZID=America/New_York:20260308T023000"), "20260308", "20260309") == "20260308T0730")
+        assert(starts(file("DTSTART;TZID=America/New_York:20261101T013000"), "20261101", "20261102") == "20261101T0530")
+    }
+}
+
+test "UNTIL counts the moment, in UTC, or the day" {
+    provide { std.sys.Host } {
+        let rule = "DTSTART;TZID=America/New_York:20260105T200000\nRRULE:FREQ=DAILY;UNTIL="
+        // Eight in the evening of the 7th is one in the morning of the 8th.
+        assert(starts(file("${rule}20260108T010000Z"), "20260101", "20260201") == "20260106T0100 20260107T0100 20260108T0100")
+        assert(starts(file("${rule}20260108T005959Z"), "20260101", "20260201") == "20260106T0100 20260107T0100")
+        assert(starts(file("${rule}20260106"), "20260101", "20260201") == "20260106T0100 20260107T0100")
+    }
+}
+
+test "days taken away and added, in any zone" {
+    provide { std.sys.Host } {
+        let b = file("DTSTART;TZID=America/New_York:20260105T090000\nRRULE:FREQ=DAILY;COUNT=5\nEXDATE;TZID=America/New_York:20260106T090000\nEXDATE:20260107T140000Z\nEXDATE;VALUE=DATE:20260108\nRDATE;TZID=America/New_York:20260120T120000,20260109T090000")
+        // COUNT counts the ones taken away.
+        assert(starts(b, "20260101", "20260201") == "20260105T1400 20260109T1400 20260120T1700")
+    }
+}
+
+test "one occurrence moved, and one called off" {
+    provide { std.sys.Host } {
+        let b = Book.read(std.text.join([
+            "BEGIN:VCALENDAR", "X-WR-CALNAME:Team", "X-APPLE-CALENDAR-COLOR:#3fb8afff"
+            "BEGIN:VEVENT", "UID:s", "SUMMARY:Standup", "DTSTART;TZID=America/New_York:20260105T090000", "DTEND;TZID=America/New_York:20260105T091500", "RRULE:FREQ=DAILY;COUNT=4", "END:VEVENT"
+            "BEGIN:VEVENT", "UID:s", "SUMMARY:Standup, later", "RECURRENCE-ID;TZID=America/New_York:20260106T090000", "DTSTART;TZID=America/New_York:20260112T110000", "DTEND;TZID=America/New_York:20260112T111500", "END:VEVENT"
+            "BEGIN:VEVENT", "UID:s", "STATUS:CANCELLED", "RECURRENCE-ID:20260107T140000Z", "DTSTART;TZID=America/New_York:20260107T090000", "END:VEVENT"
+            "END:VCALENDAR"
+        ], "\n"))
+        assert(b.name == .Some("Team") && b.color == .Some("#3FB8AF"))
+        let all = b.events(clocks(b), utc("20260101"), utc("20260201"))
+        assert([(stamp(e.start), e.title.clone()) for e in all] == [("20260105T1400", "Standup"), ("20260108T1400", "Standup"), ("20260112T1600", "Standup, later")])
+        assert(all.all({ e => e.repeats }))
+    }
+}
+
+test "all-day events are the reader's days, and end at midnight" {
+    provide { std.sys.Host } {
+        let two = file("DTSTART;VALUE=DATE:20260307\nDTEND;VALUE=DATE:20260309")
+        let e = two.events(clocks(two), utc("20260308"), utc("20260310"))[0].clone()
+        // Saturday and Sunday in New York; the second day is an hour short.
+        assert(e.all_day && stamp(e.start) == "20260307T0500" && stamp(e.end) == "20260309T0400")
+        // Over at midnight, it isn't on the next day.
+        assert(starts(two, "20260309T040000", "20260310") == "")
+        assert(starts(file("DTSTART;VALUE=DATE:20250101\nRRULE:FREQ=YEARLY"), "20260101", "20270102") == "20260101T0500 20270101T0500")
+        assert(starts(file("DTSTART;VALUE=DATE:20260105\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20260106"), "20260101", "20260201") == "20260105T0500 20260107T0500")
+    }
+}
+
+test "an event under way, one of no length, and one that ends in another zone" {
+    provide { std.sys.Host } {
+        let long = file("DTSTART:20260105T090000Z\nDURATION:PT26H")
+        assert(starts(long, "20260106T100000", "20260107") == "20260105T0900" && starts(long, "20260106T110000", "20260107") == "")
+        let none = file("DTSTART:20260105T090000Z")
+        assert(starts(none, "20260105T090000", "20260106") == "20260105T0900" && starts(none, "20260104", "20260105T090000") == "")
+        let flight = file("DTSTART;TZID=America/New_York:20260105T180000\nDTEND;TZID=Europe/Berlin:20260106T080000")
+        assert(stamp(flight.events(clocks(flight), utc("20260105"), utc("20260107"))[0].end) == "20260106T0700")
+    }
+}
+
+test "a zone only the file explains, as Outlook writes them" {
+    provide { std.sys.Host } {
+        let b = Book.read(std.text.join([
+            "BEGIN:VCALENDAR", "BEGIN:VTIMEZONE", "TZID:Our Time"
+            "BEGIN:STANDARD", "DTSTART:16010101T020000", "TZOFFSETFROM:-0400", "TZOFFSETTO:-0500", "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=11", "END:STANDARD"
+            "BEGIN:DAYLIGHT", "DTSTART:16010101T020000", "TZOFFSETFROM:-0500", "TZOFFSETTO:-0400", "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=2SU;BYMONTH=3", "END:DAYLIGHT"
+            "END:VTIMEZONE", "BEGIN:VEVENT", "UID:o", "DTSTART;TZID=\"Our Time\":20260302T100000", "RRULE:FREQ=WEEKLY;COUNT=2", "END:VEVENT", "END:VCALENDAR"
+        ], "\r\n"))
+        assert(starts(b, "20260301", "20260401") == "20260302T1500 20260309T1400")
+    }
+}
+
+test "folded lines, escapes, quotes and guests" {
+    provide { std.sys.Host } {
+        let b = file("DESCRIPTION:One\\, two\\; three\\nfour \\\\ fi\n ve\nLOCATION:Room \"A\"\nX-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\nDTSTART:20260105T090000Z\nORGANIZER;CN=\"Chen, Maya\":mailto:maya@x.org\nATTENDEE;CN=\"Chen, Maya\";PARTSTAT=ACCEPTED:mailto:maya@x.org\nATTENDEE;PARTSTAT=TENTATIVE;X-A=\"b:c;d\":MAILTO:sam@x.org\nATTENDEE;CUTYPE=ROOM:mailto:room@x.org")
+        let e = b.events(clocks(b), utc("20260105"), utc("20260106"))[0].clone()
+        assert(e.notes == .Some("One, two; three\nfour \\ five") && e.location == .Some("Room \"A\"") && e.url == .Some("https://meet.google.com/abc-defg-hij"))
+        assert(e.guests == [Guest { name: "Chen, Maya", email: .Some("maya@x.org"), answer: "accepted", organizer: true }, Guest { name: "sam@x.org", email: .Some("sam@x.org"), answer: "tentative" }])
+    }
+}
+
+test "a broken file gives what can be read" {
+    assert(Book.read("").events(Clocks { home: time.TimeZone.utc(), named: Map.new() }, 0, 1).is_empty())
+    assert(Book.read("END:VEVENT\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:2026\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20260105T090000Z").entries.len() == 1)
+    for bad in ["20261301", "20260230", "2026010", "20260105T2500", "x"] { assert(wall(bad) is .None) }
+    assert(duration("P1DT2H30M") == .Some(95_400) && duration("-PT5M") == .Some(-300) && duration("P2W") == .Some(1_209_600) && duration("1 hour") is .None)
+}

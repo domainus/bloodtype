@@ -154,6 +154,16 @@ function tileFractions(command) {
         case "bottom-right-quarter": return { x0: 0.5, x1: 1, y0: 0.5, y1: 1, anchor: anchor("end", "end") };
         case "first-three-fourths": return { x0: 0, x1: 0.75, y0: 0, y1: 1, anchor: TL };
         case "last-three-fourths": return { x0: 0.25, x1: 1, y0: 0, y1: 1, anchor: anchor("end", "start") };
+        case "first-fourth": return { x0: 0, x1: 0.25, y0: 0, y1: 1, anchor: TL };
+        case "second-fourth": return { x0: 0.25, x1: 0.5, y0: 0, y1: 1, anchor: anchor("center", "start") };
+        case "third-fourth": return { x0: 0.5, x1: 0.75, y0: 0, y1: 1, anchor: anchor("center", "start") };
+        case "last-fourth": return { x0: 0.75, x1: 1, y0: 0, y1: 1, anchor: anchor("end", "start") };
+        case "top-left-sixth": return { x0: 0, x1: ONE_THIRD, y0: 0, y1: 0.5, anchor: TL };
+        case "top-center-sixth": return { x0: ONE_THIRD, x1: TWO_THIRDS, y0: 0, y1: 0.5, anchor: anchor("center", "start") };
+        case "top-right-sixth": return { x0: TWO_THIRDS, x1: 1, y0: 0, y1: 0.5, anchor: anchor("end", "start") };
+        case "bottom-left-sixth": return { x0: 0, x1: ONE_THIRD, y0: 0.5, y1: 1, anchor: anchor("start", "end") };
+        case "bottom-center-sixth": return { x0: ONE_THIRD, x1: TWO_THIRDS, y0: 0.5, y1: 1, anchor: anchor("center", "end") };
+        case "bottom-right-sixth": return { x0: TWO_THIRDS, x1: 1, y0: 0.5, y1: 1, anchor: anchor("end", "end") };
         case "first-third": return { x0: 0, x1: ONE_THIRD, y0: 0, y1: 1, anchor: TL };
         case "center-third": return { x0: ONE_THIRD, x1: TWO_THIRDS, y0: 0, y1: 1, anchor: anchor("center", "start") };
         case "last-third": return { x0: TWO_THIRDS, x1: 1, y0: 0, y1: 1, anchor: anchor("end", "start") };
@@ -170,7 +180,7 @@ function tileFractions(command) {
 const isTile = (command) => tileFractions(command) !== undefined;
 
 // Named by order, not by side, so on a portrait display they stack top to bottom.
-const FOLLOWS_LONG_SIDE = new Set(["first-three-fourths", "last-three-fourths", "first-third", "center-third", "last-third", "first-two-thirds", "last-two-thirds", "center-half", "center-two-thirds"]);
+const FOLLOWS_LONG_SIDE = new Set(["first-fourth", "second-fourth", "third-fourth", "last-fourth", "first-three-fourths", "last-three-fourths", "first-third", "center-third", "last-third", "first-two-thirds", "last-two-thirds", "center-half", "center-two-thirds"]);
 
 /** Reads the display's whole frame, so a side or bottom Dock never decides the orientation.
  * @param {Fractions} f @param {string} command @param {ScreenInfo} screen @returns {Fractions} */
@@ -356,4 +366,28 @@ function geometry(input) {
     }
 }
 
-module.exports = { placement, cycleLength, screenOf, canvas, sanitizedGap, ordered, place, rounded };
+/** An exact size, whatever the display's: the top left stays, moved only if the window would leave
+ * the display. @param {number} w @param {number} h @param {Rect} window @param {ScreenInfo[]} screens
+ * @returns {Placement | undefined} */
+function sized(w, h, window, screens) {
+    const host = screenOf(window, screens);
+    return host && { frame: rounded(clamped({ x: window.x, y: window.y, w, h }, host.visible)), screen: host.id, anchor: TL, resizes: true };
+}
+
+/** An exact place, counted from the top left of the window's display.
+ * @param {number} x @param {number} y @param {Rect} window @param {ScreenInfo[]} screens
+ * @returns {Placement | undefined} */
+function movedTo(x, y, window, screens) {
+    const host = screenOf(window, screens);
+    return host && { frame: rounded({ x: host.frame.x + x, y: host.frame.y + y, w: window.w, h: window.h }), screen: host.id, anchor: TL, resizes: false };
+}
+
+/** A part of one display, in fractions of what windows may use: what the grid picks.
+ * @param {{ x0: number, x1: number, y0: number, y1: number }} part @param {number} id @param {number} gap
+ * @param {ScreenInfo[]} screens @returns {Placement | undefined} */
+function region(part, id, gap, screens) {
+    const host = screens.find((s) => s.id === id);
+    return host && tilePlacement({ ...part, anchor: TL }, host, gap);
+}
+
+module.exports = { placement, sized, movedTo, region, tileFractions, cycleLength, screenOf, canvas, sanitizedGap, ordered, place, rounded };

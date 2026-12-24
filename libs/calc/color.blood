@@ -1,0 +1,315 @@
+/// A colour, the CSS spaces it is read from, and every format it is written in.
+namespace bloodtype.calc
+
+/// Encoded sRGB with opacity. 0 to 1, or past it for a colour sRGB can't show, such as a vivid
+/// `oklch()`: only writing it in an sRGB format clips it.
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: f64, pub g: f64, pub b: f64, pub a: f64 = 1.0 }
+
+@derive(Copy, Eq, Show)
+pub enum ColorFormat {
+    Hex, HexAlpha, Rgb, Rgba, RgbaPercent, RgbCss, Hsl, Hsla, HslCss, Hwb, Lab, Lch, Oklab, Oklch, Hsv, Hsb, Cmyk, NsColor, UiColor
+}
+
+/// What "Copy as" offers, in Raycast's order.
+priv const COPY_FORMATS: [(ColorFormat, str); 15] = [
+    (.Hex, "Hex"), (.HexAlpha, "Hex with Alpha"), (.Rgba, "RGBA"), (.RgbaPercent, "RGBA (Percentage)"), (.RgbCss, "RGB (CSS4)")
+    (.Hsl, "HSL"), (.Hsla, "HSL with Alpha"), (.HslCss, "HSL (CSS4)"), (.Hwb, "HWB"), (.Lab, "Lab"), (.Lch, "LCH")
+    (.Oklab, "Oklab"), (.Oklch, "Oklch"), (.NsColor, "NSColor (macOS)"), (.UiColor, "UIColor (iOS)")
+]
+
+/// The colour in each format it can be copied in, under that format's name.
+pub fn Color.formats(c: Color) -> Vec<(str, str)> { [(f.1.clone(), c.write(f.0)) for f in COPY_FORMATS] }
+
+/// As a swatch draws it: `0xRRGGBBAA`.
+pub fn Color.packed(c: Color) -> u32 { (byte_of(c.r) << 24) | (byte_of(c.g) << 16) | (byte_of(c.b) << 8) | byte_of(c.a) }
+
+// --- numbers ---
+
+fn unit(x: f64) -> f64 { if !(x > 0.0) { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+
+/// 0 to 255, halves up: the nudge keeps 0.7 × 255 = 178.49999… at 179.
+fn byte_of(x: f64) -> u32 { (unit(x) * 255.0 + 0.5 + 1e-9).to_u32() }
+
+/// `x` to at most `places` decimals, with no trailing zeros and no `-0`.
+fn short(x: f64, places: u32) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..places { scale *= 10.0 }
+    let whole = (x.abs() * scale + 0.5 + 1e-9).to_u64()
+    let step = scale.to_u64()
+    let out = "${whole / step}"
+    let rest = whole % step
+    if rest > 0 {
+        let digits = "${step + rest}"
+        let end = digits.len()
+        while digits.byte(end - 1) == '0' { end -= 1 }
+        out.push(".${digits[1..end]}")
+    }
+    if x < 0.0 && whole > 0 { "-${out}" } else { out }
+}
+
+fn percent(x: f64) -> str { "${short(x * 100.0, 2)}%" }
+
+/// An angle within one turn.
+fn turn(h: f64) -> f64 {
+    let x = h - std.f64.floor(h / 360.0) * 360.0
+    if x >= 360.0 { 0.0 } else { x }
+}
+
+// --- sRGB's own coordinates: hue in degrees, the rest 0 to 1 ---
+
+fn Color.clipped(c: Color) -> Color { Color { r: unit(c.r), g: unit(c.g), b: unit(c.b), a: c.a } }
+
+/// The hue with the largest and smallest channel. A grey's hue is 0.
+priv fn Color.hue_span(c: Color) -> (f64, f64, f64) {
+    let hi = std.f64.max(c.r, std.f64.max(c.g, c.b))
+    let lo = std.f64.min(c.r, std.f64.min(c.g, c.b))
+    let d = hi - lo
+    if d < 1e-9 { return (0.0, hi, lo) }
+    let h = if hi == c.r { (c.g - c.b) / d } else if hi == c.g { (c.b - c.r) / d + 2.0 } else { (c.r - c.g) / d + 4.0 }
+    (turn(h * 60.0), hi, lo)
+}
+
+fn Color.hsl(c: Color) -> (f64, f64, f64) {
+    let (h, hi, lo) = c.clipped().hue_span()
+    let l = (hi + lo) / 2.0
+    let room = 1.0 - (2.0 * l - 1.0).abs()
+    (h, if hi - lo < 1e-9 || room <= 0.0 { 0.0 } else { (hi - lo) / room }, l)
+}
+
+fn Color.from_hsl(h: f64, s: f64, l: f64, a: f64) -> Color {
+    let reach = unit(s) * std.f64.min(unit(l), 1.0 - unit(l))
+    let part = turn(h) / 30.0
+    Color { r: hsl_channel(part, unit(l), reach), g: hsl_channel(part + 8.0, unit(l), reach), b: hsl_channel(part + 4.0, unit(l), reach), a }
+}
+
+priv fn hsl_channel(at: f64, l: f64, reach: f64) -> f64 {
+    let k = if at >= 12.0 { at - 12.0 } else { at }
+    l - reach * std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0))
+}
+
+fn Color.from_hwb(h: f64, white: f64, black: f64, a: f64) -> Color {
+    let (w, b) = (unit(white), unit(black))
+    if w + b >= 1.0 { return Color { r: w / (w + b), g: w / (w + b), b: w / (w + b), a } }
+    let pure = Color.from_hsl(h, 1.0, 0.5, 1.0)
+    let left = 1.0 - w - b
+    Color { r: pure.r * left + w, g: pure.g * left + w, b: pure.b * left + w, a }
+}
+
+// --- the spaces reached through CIE XYZ under D65 ---
+
+priv const SRGB_FROM_XYZ: color.ColorMatrix = color.ColorMatrix { x: [3.2409699419045226, -1.537383177570094, -0.4986107602930034], y: [-0.9692436362808796, 1.8759675015077202, 0.04155505740717559], z: [0.05563007969699366, -0.20397695888897652, 1.0569715142428786] }
+/// Bradford's adaptation, as CSS Color 4 gives it.
+priv const D50_FROM_D65: color.ColorMatrix = color.ColorMatrix { x: [1.0479297925449969, 0.022946870601609652, -0.05019226628920524], y: [0.02962780877005599, 0.9904344267538799, -0.017073799063418826], z: [-0.009243040646204504, 0.015055191490298152, 0.7518742814281371] }
+priv const D65_FROM_D50: color.ColorMatrix = color.ColorMatrix { x: [0.955473421488075, -0.02309845494876471, 0.06325924320057072], y: [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323], z: [0.012314014864481998, -0.020507649298898964, 1.330365926242124] }
+priv const XYZ_FROM_A98: color.ColorMatrix = color.ColorMatrix { x: [0.5766690429101305, 0.1855582379065463, 0.1882286462349947], y: [0.29734497525053605, 0.6273635662554661, 0.07529145849399788], z: [0.02703136138641234, 0.07068885253582723, 0.9913375368376388] }
+priv const D50_FROM_PROPHOTO: color.ColorMatrix = color.ColorMatrix { x: [0.7977666449006423, 0.13518129740053308, 0.0313477341283922], y: [0.2880748288194013, 0.711835234241873, 0.00008993693872564], z: [0.0, 0.0, 0.8251046025104602] }
+priv const LMS_FROM_SRGB: color.ColorMatrix = color.ColorMatrix { x: [0.4122214708, 0.5363325363, 0.0514459929], y: [0.2119034982, 0.6806995451, 0.1073969566], z: [0.0883024619, 0.2817188376, 0.6299787005] }
+priv const OKLAB_FROM_LMS: color.ColorMatrix = color.ColorMatrix { x: [0.2104542553, 0.793617785, -0.0040720468], y: [1.9779984951, -2.428592205, 0.4505937099], z: [0.0259040371, 0.7827717662, -0.808675766] }
+priv const LMS_FROM_OKLAB: color.ColorMatrix = color.ColorMatrix { x: [1.0, 0.3963377774, 0.2158037573], y: [1.0, -0.1055613458, -0.0638541728], z: [1.0, -0.0894841775, -1.291485548] }
+priv const SRGB_FROM_LMS: color.ColorMatrix = color.ColorMatrix { x: [4.0767416621, -3.3077115913, 0.2309699292], y: [-1.2684380046, 2.6097574011, -0.3413193965], z: [-0.0041960863, -0.7034186147, 1.707614701] }
+/// D50's white.
+priv const WHITE: [f64; 3] = [0.9642956764295677, 1.0, 0.8251046025104602]
+priv const LAB_KNEE: f64 = 216.0 / 24389.0
+priv const LAB_SLOPE: f64 = 24389.0 / 27.0
+
+fn through(m: color.ColorMatrix, v: [f64; 3]) -> [f64; 3] {
+    [m.x[0] * v[0] + m.x[1] * v[1] + m.x[2] * v[2], m.y[0] * v[0] + m.y[1] * v[1] + m.y[2] * v[2], m.z[0] * v[0] + m.z[1] * v[1] + m.z[2] * v[2]]
+}
+
+priv fn Color.linear(c: Color) -> [f64; 3] { [color.Transfer.Srgb.decode(c.r), color.Transfer.Srgb.decode(c.g), color.Transfer.Srgb.decode(c.b)] }
+
+priv fn from_linear(v: [f64; 3], a: f64) -> Color { Color { r: color.Transfer.Srgb.encode(v[0]), g: color.Transfer.Srgb.encode(v[1]), b: color.Transfer.Srgb.encode(v[2]), a } }
+
+fn Color.from_xyz(v: [f64; 3], a: f64) -> Color { from_linear(through(SRGB_FROM_XYZ, v), a) }
+
+fn Color.from_xyz_d50(v: [f64; 3], a: f64) -> Color { Color.from_xyz(through(D65_FROM_D50, v), a) }
+
+/// `color(display-p3 …)` and the other spaces it names, channels 0 to 1.
+fn Color.from_space(space: str, v: [f64; 3], a: f64) -> Option<Color> {
+    match space {
+        "srgb" => .Some(Color { r: v[0], g: v[1], b: v[2], a })
+        "srgb-linear" => .Some(from_linear(v, a))
+        "display-p3" => .Some(Color.from_xyz(through(color.Primaries.DisplayP3.to_xyz(), decoded(.Srgb, v)), a))
+        "rec2020" => .Some(Color.from_xyz(through(color.Primaries.Rec2020.to_xyz(), decoded(.Rec709, v)), a))
+        "a98-rgb" => .Some(Color.from_xyz(through(XYZ_FROM_A98, [powered(v[0], 563.0 / 256.0), powered(v[1], 563.0 / 256.0), powered(v[2], 563.0 / 256.0)]), a))
+        "prophoto-rgb" => .Some(Color.from_xyz_d50(through(D50_FROM_PROPHOTO, [prophoto(v[0]), prophoto(v[1]), prophoto(v[2])]), a))
+        "xyz" | "xyz-d65" => .Some(Color.from_xyz(v, a))
+        "xyz-d50" => .Some(Color.from_xyz_d50(v, a))
+        _ => .None
+    }
+}
+
+priv fn decoded(t: color.Transfer, v: [f64; 3]) -> [f64; 3] { [t.decode(v[0]), t.decode(v[1]), t.decode(v[2])] }
+
+priv fn powered(x: f64, by: f64) -> f64 { std.f64.copysign(std.f64.pow(x.abs(), by), x) }
+
+priv fn prophoto(x: f64) -> f64 { if x.abs() <= 16.0 / 512.0 { x / 16.0 } else { powered(x, 1.8) } }
+
+priv fn lab_curve(x: f64) -> f64 { if x > LAB_KNEE { std.f64.cbrt(x) } else { (LAB_SLOPE * x + 16.0) / 116.0 } }
+
+priv fn lab_uncurve(t: f64) -> f64 { if t * t * t > LAB_KNEE { t * t * t } else { (116.0 * t - 16.0) / LAB_SLOPE } }
+
+/// Lightness 0 to 100, then the two axes.
+fn Color.lab(c: Color) -> [f64; 3] {
+    let v = through(D50_FROM_D65, through(color.Primaries.Srgb.to_xyz(), c.linear()))
+    let (x, y, z) = (lab_curve(v[0] / WHITE[0]), lab_curve(v[1] / WHITE[1]), lab_curve(v[2] / WHITE[2]))
+    [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
+}
+
+fn Color.from_lab(v: [f64; 3], a: f64) -> Color {
+    let y = (v[0] + 16.0) / 116.0
+    Color.from_xyz_d50([lab_uncurve(y + v[1] / 500.0) * WHITE[0], lab_uncurve(y) * WHITE[1], lab_uncurve(y - v[2] / 200.0) * WHITE[2]], a)
+}
+
+/// Lightness 0 to 1, then the two axes.
+fn Color.oklab(c: Color) -> [f64; 3] {
+    let v = through(LMS_FROM_SRGB, c.linear())
+    through(OKLAB_FROM_LMS, [std.f64.cbrt(v[0]), std.f64.cbrt(v[1]), std.f64.cbrt(v[2])])
+}
+
+fn Color.from_oklab(v: [f64; 3], a: f64) -> Color {
+    let m = through(LMS_FROM_OKLAB, v)
+    from_linear(through(SRGB_FROM_LMS, [m[0] * m[0] * m[0], m[1] * m[1] * m[1], m[2] * m[2] * m[2]]), a)
+}
+
+/// Lightness, chroma and hue as lightness and two axes, and back. A grey's hue is 0.
+fn from_polar(v: [f64; 3]) -> [f64; 3] {
+    let h = v[2] * std.f64.PI / 180.0
+    [v[0], v[1] * std.f64.cos(h), v[1] * std.f64.sin(h)]
+}
+
+fn to_polar(v: [f64; 3], grey: f64) -> [f64; 3] {
+    let chroma = std.f64.sqrt(v[1] * v[1] + v[2] * v[2])
+    if chroma < grey { return [v[0], 0.0, 0.0] }
+    [v[0], chroma, turn(std.f64.atan2(v[2], v[1]) * 180.0 / std.f64.PI)]
+}
+
+// --- what is done with colours ---
+
+/// WCAG's relative luminance, 0 to 1.
+fn Color.luminance(c: Color) -> f64 {
+    let v = c.clipped().linear()
+    0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+}
+
+/// `c` as seen on the opaque `ground`.
+priv fn Color.over(c: Color, ground: Color) -> Color {
+    Color { r: c.r * c.a + ground.r * (1.0 - c.a), g: c.g * c.a + ground.g * (1.0 - c.a), b: c.b * c.a + ground.b * (1.0 - c.a) }
+}
+
+/// WCAG's contrast of `text` on `ground`, 1 to 21. See-through colours count as they look, on white.
+fn contrast(text: Color, ground: Color) -> f64 {
+    let under = ground.over(Color { r: 1.0, g: 1.0, b: 1.0 })
+    let (x, y) = (text.over(under).luminance(), under.luminance())
+    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
+}
+
+/// `share` (0 to 1) of `x` and the rest of `y`, in sRGB. A see-through colour weighs less.
+fn mixed_colors(x: Color, y: Color, share: f64) -> Color {
+    let a = x.a * share + y.a * (1.0 - share)
+    if a <= 0.0 { return Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
+    let k = x.a * share / a
+    Color { r: x.r * k + y.r * (1.0 - k), g: x.g * k + y.g * (1.0 - k), b: x.b * k + y.b * (1.0 - k), a }
+}
+
+/// The CSS name of a colour that looks the same or nearly (`Tomato`).
+pub fn Color.name(c: Color) -> Option<str> {
+    let near = c.clipped().oklab()
+    let best: Option<str> = .None
+    let least = 0.02 * 0.02
+    for name in color.NAMED_NAMES {
+        let .Some(n) = named_color(name) else { continue }
+        let o = n.oklab()
+        let d = (o[0] - near[0]) * (o[0] - near[0]) + (o[1] - near[1]) * (o[1] - near[1]) + (o[2] - near[2]) * (o[2] - near[2])
+        if d < least {
+            least = d
+            best = .Some("${name[..1].upper()}${name[1..]}")
+        }
+    }
+    best
+}
+
+fn named_color(name: str) -> Option<Color> {
+    if name == "transparent" { return .Some(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) }
+    if color.lookup_named(std.bytes.of_str(name).view_of()) is .Some(p) { .Some(Color.from_packed(p)) } else { .None }
+}
+
+fn Color.from_packed(p: u32) -> Color {
+    Color { r: (p >> 24).to_f64() / 255.0, g: ((p >> 16) & 255).to_f64() / 255.0, b: ((p >> 8) & 255).to_f64() / 255.0, a: (p & 255).to_f64() / 255.0 }
+}
+
+// --- writing ---
+
+priv const HEX: str = "0123456789ABCDEF"
+
+priv fn Color.hex(c: Color, alpha: bool) -> str {
+    let p = c.packed()
+    let out = "#"
+    for i in 0..(if alpha { 8u32 } else { 6u32 }) {
+        let at = ((p >> (28 - 4 * i)) & 15).to_u64()
+        out.push(HEX[at..at + 1])
+    }
+    out
+}
+
+pub fn Color.write(c: Color, f: ColorFormat) -> str {
+    let a = short(unit(c.a), 2)
+    let clear = byte_of(c.a) < 255
+    // The CSS 4 forms have one spelling, with the opacity only when there is some.
+    let tail = if clear { " / ${percent(unit(c.a))}" } else { "" }
+    let k = c.clipped()
+    match f {
+        .Hex => c.hex(clear)
+        .HexAlpha => c.hex(true)
+        .Rgb | .Rgba => {
+            let all = "${byte_of(c.r)}, ${byte_of(c.g)}, ${byte_of(c.b)}"
+            if clear || f == .Rgba { "rgba(${all}, ${a})" } else { "rgb(${all})" }
+        }
+        .RgbaPercent => "rgba(${percent(k.r)}, ${percent(k.g)}, ${percent(k.b)}, ${a})"
+        .RgbCss => "rgb(${byte_of(c.r)} ${byte_of(c.g)} ${byte_of(c.b)}${tail})"
+        .Hsl | .Hsla => {
+            let (h, s, l) = c.hsl()
+            let all = "${short(h, 2)}, ${percent(s)}, ${percent(l)}"
+            if clear || f == .Hsla { "hsla(${all}, ${a})" } else { "hsl(${all})" }
+        }
+        .HslCss => {
+            let (h, s, l) = c.hsl()
+            "hsl(${short(h, 2)} ${percent(s)} ${percent(l)}${tail})"
+        }
+        .Hwb => {
+            let (h, hi, lo) = k.hue_span()
+            "hwb(${short(h, 2)} ${percent(lo)} ${percent(1.0 - hi)}${tail})"
+        }
+        .Hsv | .Hsb => {
+            let (h, hi, lo) = k.hue_span()
+            let s = if hi <= 0.0 { 0.0 } else { (hi - lo) / hi }
+            "${if f == .Hsv { "hsv" } else { "hsb" }}(${short(h, 2)}, ${percent(s)}, ${percent(hi)})"
+        }
+        .Cmyk => {
+            let (_, hi, _) = k.hue_span()
+            let white = if hi <= 0.0 { Color { r: 1.0, g: 1.0, b: 1.0 } } else { Color { r: k.r / hi, g: k.g / hi, b: k.b / hi } }
+            "cmyk(${percent(1.0 - white.r)}, ${percent(1.0 - white.g)}, ${percent(1.0 - white.b)}, ${percent(1.0 - hi)})"
+        }
+        .Lab => {
+            let v = c.lab()
+            "lab(${short(v[0], 2)} ${short(v[1], 2)} ${short(v[2], 2)}${tail})"
+        }
+        .Lch => {
+            let v = to_polar(c.lab(), 0.01)
+            "lch(${short(v[0], 2)} ${short(v[1], 2)} ${short(v[2], 2)}${tail})"
+        }
+        .Oklab => {
+            let v = c.oklab()
+            "oklab(${short(v[0], 4)} ${short(v[1], 4)} ${short(v[2], 4)}${tail})"
+        }
+        .Oklch => {
+            let v = to_polar(c.oklab(), 0.0001)
+            "oklch(${short(v[0], 4)} ${short(v[1], 4)} ${short(v[2], 2)}${tail})"
+        }
+        .NsColor => "NSColor(${native(k, a)})"
+        .UiColor => "UIColor(${native(k, a)})"
+    }
+}
+
+priv fn native(c: Color, a: str) -> str { "red: ${short(c.r, 3)}, green: ${short(c.g, 3)}, blue: ${short(c.b, 3)}, alpha: ${a}" }

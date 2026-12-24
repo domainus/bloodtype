@@ -23,7 +23,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, std.sys.Poll } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
     let session = bloodtype.platform.Session.resolve()
     let mode: bloodtype.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(bloodtype.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -34,6 +34,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     }
     state.home = session.home.clone()
     state.host.tz = std.sys.Env.var("TZ")
+    state.browser.root = bloodtype.platform.set(bloodtype.platform.HOME_ENV)
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let shown = state.theme.themes.shown(state.theme.showing()).resolve()
     let look = kit.Look { palette: shown.palette, style: shown.style, names: shown.names.clone(), icons: kit.Icons.new(move source, 2.0) }
@@ -62,6 +63,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let chat = bloodtype.ai.Link.new()
     let line = asked.sink()
     let tell = done.sink()
+    state.native.hotkeys.session = .Some(session.clone())
     // A drawn scene must not take keys from the Blood Type the user has running.
     let keys: Option<bloodtype.os.HotkeyPort> = if start.mode is .Window { try { .Some(bloodtype.os.Hotkeys.open()?) } catch { bloodtype.os.Refused { why } => { state.toast = .Some(why); .None } } } else { .None }
     // Before the window: macOS hands over the link that started Blood Type as its first event.
@@ -86,12 +88,14 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         // tells: the computer's, power's, the network's, the calendar's and the keyboard's.
         let copies = fork { watch_clips(clips, tell, session) }
         let files = fork { watch_folders(folders, tell) }
-        let ear1 = fork { listen(ears, tell) }
-        let ear2 = fork { listen(ears, tell) }
-        let ear3 = fork { listen(ears, tell) }
-        let ear4 = fork { listen(ears, tell) }
-        let ear5 = fork { listen(ears, tell) }
-        let ear6 = fork { listen(ears, tell) }
+        let ear1 = fork { listen(ears, tell, session) }
+        let ear2 = fork { listen(ears, tell, session) }
+        let ear3 = fork { listen(ears, tell, session) }
+        let ear4 = fork { listen(ears, tell, session) }
+        let ear5 = fork { listen(ears, tell, session) }
+        let ear6 = fork { listen(ears, tell, session) }
+        let ear7 = fork { listen(ears, tell, session) }
+        let ear8 = fork { listen(ears, tell, session) }
         // Two, so stopping an answer isn't kept waiting by finding the service.
         let asking = fork { work_ai(ai, tell, chat, places, session) }
         let more = fork { work_ai(ai, tell, chat, places, session) }
@@ -112,6 +116,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         ask.take(mut state)
         wires.camera.close()
         end_watches(mut state)
+        end_menu_bar(mut state)
         orders.close()
         if keys is .Some(port) { bloodtype.os.Hotkeys.close(port) }
         if links is .Some(port) { bloodtype.os.Links.close(port) }
@@ -138,7 +143,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         let _ = hyper.join()
         let _ = copies.join()
         let _ = files.join()
-        let _ = (ear1.join(), ear2.join(), ear3.join(), ear4.join(), ear5.join(), ear6.join())
+        let _ = (ear1.join(), ear2.join(), ear3.join(), ear4.join(), ear5.join(), ear6.join(), ear7.join(), ear8.join())
         code
     }
     let Wires { camera, .. } = move wires
@@ -269,7 +274,7 @@ fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w
 }
 
 fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>, keys: Option<bloodtype.os.HotkeyPort>, wires: Wires) -> u8
-    needs { std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor } {
+    needs { std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     bloodtype.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -287,8 +292,12 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
     let hud_worn: u64 = 0
     let banner = look.fresh()
     let banner_worn: u64 = 0
+    let picking = look.fresh()
+    let picking_worn: u64 = 0
     let note = look.fresh()
     let note_worn: u64 = 0
+    let chat = look.fresh()
+    let chat_worn: u64 = 0
     // Commands whose answer is still on its way.
     let held: Vec<Held> = []
     let docked: Option<bool> = .None
@@ -300,7 +309,9 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
             .Settings => draw_settings(s, mut pane, mut v)
             .Hud => draw_hud(s, hud, mut v)
             .Banner => draw_banner(s, mut banner, mut v)
+            .Region => draw_region(s, picking, mut v)
             .Note => draw_note(s, mut note, mut v)
+            .Chat => draw_chat(s, mut chat, mut v)
         } },
         { mut s, move m, mut c => update(mut s, move m, mut c) }) {
         s.now_ms = now_ms()
@@ -315,6 +326,9 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         }
         let again = opened && answer_all(mut s, mut r, asked, mut held)
         if opened && exchange(mut s, mut r, ask, done) { again = true }
+        // Before the launcher, which takes every picture left.
+        if !s.chat.show.is_up() && chat_worn != 0 { chat = look.fresh(); chat_worn = 0; s.chat.pictures = [] }
+        if opened && chat_turn(mut s, mut r, mut chat, mut chat_worn, resources) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         // Before Settings' window is made, so that it opens in an app with a menu bar.
         tend_dock(s, mut r, mut docked)
@@ -329,11 +343,14 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
             if dress(s.theme, mut banner, mut banner_worn, resources, mut w) { again = true }
             if banner.icons.settle(mut w) { again = true }
         } }
+        if r.is_open(.Region) { let _ = r.with_window(.Region) { mut w => if dress(s.theme, mut picking, mut picking_worn, resources, mut w) { again = true } } }
+        else if picking_worn != 0 { picking = look.fresh(); picking_worn = 0 }
         if !s.notes.shown && note_worn != 0 { note = look.fresh(); note_worn = 0 }
         if opened && note_turn(mut s, mut r, mut note, mut note_worn, resources) { again = true }
         let _ = r.with_window(.Launcher) { mut w => if w.display_at_pointer() is .Some(d) { let r = d.visible_rect(); s.host.screen = Screen { x: r.x, y: r.y, w: r.w, h: r.h, from_bottom: !d.top_left_origin() } } }
         if !s.host.promises.kept.is_empty() { let _ = answer_all(mut s, mut r, asked, mut held) }
         tend_watches(mut s, orders)
+        tend_menu_bar(mut s, orders.ears)
         ask.take(mut s)
         if again { r.invalidate_all() }
     }
@@ -351,6 +368,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     native_windows(s, mut sh)
     if s.settings.display is .Window { declare_settings(s, mut sh) }
     if s.notes.shown { declare_note(s, mut sh) }
+    if s.chat.show.is_up() { declare_chat(s, mut sh) }
     // The overlays are made the first time one has something to say.
     if s.host.hud.serial > 0 || s.host.banner.serial > 0 { declare_overlays(s, mut sh) }
 }
@@ -372,8 +390,8 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
     // Until a few turns pass with nothing left to land.
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
-            { s, sh => if s.notes.shown { sh.window(.Launcher, "Blood Type", 380.0, 420.0) } else { sh.window(.Launcher, "Blood Type", kit.PANEL_W, kit.PANEL_H) } },
-            { _, s, mut v => if s.notes.shown { draw_note(s, mut look, mut v) } else if over { draw_overlay(s, mut look, mut v) } else if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }, .Settings) } else { draw_launcher(s, mut look, mut v) } },
+            { s, sh => if s.chat.show.is_up() { sh.window(.Launcher, "Blood Type", 940.0, 680.0) } else if s.notes.shown { sh.window(.Launcher, "Blood Type", 380.0, 420.0) } else { sh.window(.Launcher, "Blood Type", kit.PANEL_W, kit.PANEL_H) } },
+            { _, s, mut v => if s.chat.show.is_up() { draw_chat(s, mut look, mut v) } else if s.notes.shown { draw_note(s, mut look, mut v) } else if over { draw_overlay(s, mut look, mut v) } else if s.settings.display is .InLauncher { kit.panel(mut look, mut v, { mut look, mut v => draw_settings(s, mut look, mut v) }, .Settings) } else { draw_launcher(s, mut look, mut v) } },
             { mut s, move m, mut c => update(mut s, move m, mut c) })
         if first {
             first = false
@@ -387,7 +405,9 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, scene: str,
         r.wake_now()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
+        if s.chat.show.is_up() && settle_chat(mut s, mut look) { again = true }
         if put_look(mut s, if s.settings.display is .InLauncher { .Settings } else { .Panel }, r.window_handle(.Launcher), mut put) { again = true }
+        if s.notes.shown && settle_note(mut s, mut look) { again = true }
         let drew = camera_turn(mut s, mut r, wires)
         if drew { r.invalidate_all() }
         // A plugin whose question shows waits for the next step.
@@ -450,7 +470,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Blood Type and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     let paths = bloodtype.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(16)
@@ -488,11 +508,12 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
     code
 }
 
-/// Draws one picture and leaves. Nobody can send it commands, and the camera is a test card.
+/// Draws one picture and leaves. Nobody can send it commands, the camera is a test card, and the
+/// calendar and the contacts are made up.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, std.sys.Poll } {
+    needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(1)
-    let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)) } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
+    let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)), bloodtype.os.Calendars.Sample, bloodtype.os.Contacts.Sample } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
     code
 }
@@ -500,6 +521,11 @@ fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native, bloodtype.os.PipeSys } {
         let args = std.os.args()
+        if args.len() == 1 && args[0] == "mcp" { return bloodtype.ai.serve_stdio(bloodtype.platform.Paths.resolve().data) }
+        // The process that stays behind a copy with formatting, on Wayland.
+        if args.len() == 2 && args[0] == bloodtype.os.OFFER { bloodtype.os.serve_offer(bloodtype.platform.Session.resolve(), args[1]); return 0 }
+        // A browser starts this for the extension; Chromium adds the extension's address.
+        if !args.is_empty() && args[0] == "browser-host" { return browser_host(bloodtype.platform.Paths.resolve().data) }
         if bloodtype.control.is_command(args) { return bloodtype.control.run(args, VERSION, bloodtype.platform.Paths.resolve().data) }
         let resources = own_resources()
         if args.is_empty() && hand_off(bloodtype.platform.Paths.resolve().data) { return 0 }

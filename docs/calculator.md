@@ -21,8 +21,14 @@ flowchart LR
     R --> E[evaluate each reading] --> K["rank: most phrase words,<br/>then fewest phrases, then first"] --> A[answer row]
 ```
 
-No plugin JavaScript runs while the user types. A plugin hands over data ahead of time; the host
+No plugin JavaScript runs per keystroke. A plugin hands over data ahead of time; the host
 rebuilds the grammar only when some plugin's sets change.
+
+What can't be known ahead (a share's price, the weather somewhere) is fetched when it is asked for:
+a background task with the trigger `{ typed: ["humidity"] }` runs once typing pauses on a query with
+one of its words, and calls `AddCalc` with a phrase that has no holes
+(`{pattern: "humidity in paris", body: "81% to %"}`). The answer shows as soon as the set is in.
+`plugins/weather/asks.js` and `plugins/stocks/cashtags.js` do this.
 
 ## A set
 
@@ -87,8 +93,9 @@ A phrase is a word pattern with typed holes, rewritten to an expression.
   `{x:Number} l / 100 km to mpg`. `bloodtype calc QUERY --explain` prints the words it read.
 - A phrase word may be a name that's taken (`us` is microseconds, `uk` a zone), so short words
   that clash as names still work as phrase words.
-- A shortcut typed alone (`standup`) must be a phrase with no holes: a lone name, even a `Value`,
-  gets no row.
+- A phrase with no holes gets a row typed alone (`standup`), which a lone name never does, even a
+  `Value`. It is also a name of several words or signs: `astronomical unit` or `$AAPL` can stand in
+  a sum (`25 $AAPL`). One whose body is just a unit is silent alone, as the unit is.
 - A hole takes any expression, including another phrase, so phrases nest
   (`20% off 15% tip on 80 usd`).
 - A hole's type filters readings: a reading whose hole value has another type is dropped.
@@ -100,7 +107,7 @@ A phrase is a word pattern with typed holes, rewritten to an expression.
 |---|---|
 | `Any` | anything (the default) |
 | `Number` | a quantity with no unit (`3`, `1/3`, `12%` is not: `%` is a unit) |
-| `Quantity` | a number with or without a unit |
+| `Quantity` | a number with or without a unit, and a `Period` |
 | `Moment` | a date or date and time (`dec 25`, `5pm`, `now`) |
 | `Period` | calendar months and days (`3 months`, `2 weeks`) |
 | `Zone` | a time zone (`zone("Asia/Tokyo")`, or a city: `tokyo`) |
@@ -112,7 +119,8 @@ Every way to read the query is evaluated. Among the readings that succeed:
 
 1. the one whose phrases cover the most words wins,
 2. then the one using the fewest phrases,
-3. then the first found.
+3. then the one that converts the whole (`half of 5 km to mi` is `(half of 5 km) to mi`),
+4. then the first found.
 
 So a phrase beats the plain arithmetic reading of the same words, and a ranked tie never needs
 your attention. `bloodtype calc QUERY --explain` prints every reading, ranked, with its value or
@@ -135,11 +143,15 @@ non-square, trig, logs), and an answer shows at most 6 decimals.
 | local name | `let i = r / 100 / 12; p * i / (1 - (1 + i) ^ -k)` |
 | choice | `if c then a else b`; `and`/`or` skip the right side when the left decides |
 | function | `x => x * 2`, `(a, b) => a + b`, called as `f(1, 2)` |
-| dates | `2026-12-25`, `dec 25`, `25 dec 2026`, `5pm`, `17:30`, `now`, `today`, `tomorrow`, `yesterday` |
+| joined amounts | `5 ft 11 in`, `6'2"` (also ′ ″), `2 hours 30 min`: units of one dimension, each smaller than the last, added up |
+| short money | `$10K`, `10K usd`, `USD1K` (a code in capitals), also `M` and `B`: only beside a currency, so `10K` alone is ten kelvins |
+| notes | `c4`, `c#4`, `bb3` |
+| dates | `2026-12-25`, `2024-03-15T14:30:00Z` (or `+05:30`), `dec 25`, `25 dec 2026`, `5pm`, `17:30`, `now`, `today`, `tomorrow`, `yesterday` |
 
 Plain numbers: dividing by a unit removes it. `(w / kg) / (h / m) ^ 2` is a BMI as a plain number,
 where `w / (h ^ 2)` would show in a unit made of what was typed (`kg/cm^2`). `round(x, 0.1)` rounds
-a plain number to one decimal; a quantity needs a step in its own dimension (`round(d, 0.1 km)`), so
+a plain number to one decimal; a quantity needs a step in its own dimension (`round(d, 0.1 km)`), and a negative second argument
+is decimal places as elsewhere (`round(123.456, -1)` is 120), so
 the usual way is to divide by the unit, round, and multiply back: `round(v / mpg, 0.01) * mpg`.
 `text(x)` writes a number as the answer row would, without trailing zeros (`23.0` is `23`). A body
 may also answer text (`text(x) + " l/100km"`) for a result that isn't a unit, but text can't be
@@ -152,17 +164,19 @@ guessing which hole got which.
 
 Dates: a date without a year is the nearest one. `moment ± period` is calendar math
 (`jan 31 + 1 month` is Feb 28). `moment ± time` adds exact seconds. `moment - moment` is a
-duration. `1 month` converts to time as 30.436875 days.
+duration. A bare number typed after a date is days and after a clock time hours
+(`august 5 + 5`, `3:45pm + 5`). `1 month` converts to time as 30.436875 days.
 
 ### Built-in functions
 
 | group | functions |
 |---|---|
-| math | `sqrt cbrt abs floor ceil ln exp sin cos tan asin acos atan`, `round(x[, step])`, `log(x[, base])`, `min_of(…)`, `max_of(…)`, `gcd(a, b)`, `is_prime(n)` (false for a fraction) |
+| math | `sqrt cbrt abs floor ceil ln exp sin cos tan asin acos atan`, `round(x[, step])`, `log(x[, base])`, `min_of(…)`, `max_of(…)` (`min(3, 5)` and `max(…)` too: `min` followed by a bracket with several values isn't minutes), `gcd(a, b)`, `is_prime(n)` (false for a fraction) |
 | lists | `len`, `sum(…)`, `map(xs, f)`, `filter(xs, f)`, `all(xs, f)`, `any(xs, f)`, `reduce(xs, f, start)`, `range([a,] z)`, `sort`, `item(xs, i)` (negative counts from the end) |
 | text | `upper`, `lower`, `slice(t, a[, z])`, `text(v)` |
 | dates | `date(y, m, d)`, `weekday` (Monday is 1), `year_of`, `month_of`, `day_of`, `period(months, days)`, `at(moment, zone)` (the same instant elsewhere), `wall(moment, zone)` (the same wall-clock time, read in that zone), `zone("Area/City")` |
-| formats | `hex`, `bin`, `oct`, `base(x, b)`, `fraction`, `mixed`, `sci`, `timespan` |
+| times | `timespan(t)`: still a time, shown as `2 hours 25 min` |
+| formats | `hex`, `bin`, `oct`, `base(x, b)`, `fraction`, `mixed`, `sci` |
 | errors | `fail(text)`: the reading fails with `text` as its error |
 
 Constants: `pi`, `e`. From the clock: `now`, `today`, `tomorrow`, `yesterday`, and `local_zone`,
@@ -171,8 +185,10 @@ Hz V % rad deg °C °F`. Every IANA zone city is a name (`tokyo`, `new_york`, `U
 
 ## What gets a row
 
-No row for a query that does nothing: a lone number, name, date or `5 m`, an error, a
-function, or a zone (`new york` alone). The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
+No row for a query that does nothing: a lone number, name, date, `5 m` or `2 hours 30 min`, an
+error, a function, or a zone (`new york` alone). The `dates` plugin makes exceptions of `now`,
+`today`, `tomorrow`, `yesterday` and `time`, as Raycast does. `libs/calc/silent_tests.blood` lists
+what must stay silent. The answer shows in the first unit you typed for its dimension (`19 m + 47 cm` shows
 `m`), else in a unit named by the phrase that answered, its words first, then its body
 (`{x:Number} l / 100 km to mpg` shows mpg), else in base units (`1/m^2`); `to` picks another. A
 Function body's units don't count: end a Function that makes a quantity with `to <unit>`. Answers that used a set with `asOf` note it under the row.
@@ -210,3 +226,22 @@ module.exports = plugin.defineLauncher((ctx) => {
 ```
 
 `2 cups of flour in g` → `239.900472 g`.
+
+## Colours
+
+Colours are read before the calculator, by `libs/calc/color_ask.blood` (what is asked),
+`libs/calc/color.blood` (spaces and formats) and `pkg/color` (CSS names, transfer functions). No
+plugin takes part. The answer has a swatch; ↵ copies it, and ⌘K has **Copy Color As…** with every
+format.
+
+| | |
+|---|---|
+| values | `#f63`, `#ff6363`, with alpha too; `rgb() rgba() hsl() hsla() hwb() lab() lch() oklab() oklch()`; `color(display-p3 1 0 0)` and CSS's other spaces |
+| convert | `#12F999 as hsl` (`as`, `in` or `to`): `hex`, `hex with alpha`, `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `hsv`, `hsb`, `cmyk`, `nscolor`, `uicolor` |
+| change | `tomato at 50%`; `lighten`, `darken`, `saturate`, `desaturate` (`by 10%`: points of HSL, 10 unless said); `invert`; `complementary`; `mix 30% red and blue` |
+| contrast | `contrast #fff on #12F999`: WCAG's ratio, then AAA (7), AA (4.5), AA Large (3) or Fail |
+| one value | `hue`, `saturation`, `lightness`, `red`, `green`, `blue`, `alpha`, `opacity` or `luminance` `of` a colour, also inside a sum: `hue of #12F999 + 180` |
+
+Changes nest in brackets: `lighten (complementary #12F999) by 10%`. A CSS name alone (`red`) is an
+ordinary search. A hex value alone answers in `rgb()`, anything else in hex. An answer near a CSS
+colour says that name under it. A colour sRGB can't show is clipped when written in an sRGB format.

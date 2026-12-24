@@ -1,0 +1,120 @@
+/// A plugin's tools from a chat's call to the answer, with the plugin played here.
+namespace bloodtype
+
+priv struct Bench { s: State, cmds: ui.Cmds<Msg> }
+
+priv fn a_tool(id: str, asks: bool) -> bloodtype.plugins.ToolInfo { bloodtype.plugins.ToolInfo { id: id.clone(), title: "T ${id}", description: "Does ${id}.", input: .Null, instructions: .None, asks } }
+
+/// A chat that answers `question`, beside a plugin with two tools, of which `drop` asks.
+priv fn bench(question: str) -> Bench needs { std.sys.Fs, std.sys.Clock } {
+    let s = State.load(bloodtype.store.Store { dir: "/data", mode: .ReadOnly }, "resources", "/config", 1_000_000, 1)
+    s.ai.engine.live.run = .Answering
+    s.ai.engine.live.chat.ask(question, [], 1)
+    s.plugins.running.push(Plugin { manifest: bloodtype.plugins.Manifest { id: "notes", name: "Notes", version: "1", contract: "0.4" }, builtin: false, adds: bloodtype.plugins.Contributions { tools: [a_tool("list", false), a_tool("drop", true)] } })
+    Bench { s: move s, cmds: ui.Cmds.new<Msg>() }
+}
+
+/// Calls tool `name` as a chat does; the answer, or the number of its promise.
+priv fn Bench.call(mut b: Bench, name: str, args: str) -> str {
+    let reply = answer(mut b.s, .Tool { name: name.clone(), args: std.json.Value.parse(args) ?? .Null }, mut b.cmds)
+    match std.mem.replace(mut b.s.host.promises.made, .None) { .Some(n) => "later ${n}", .None => reply_words(reply) }
+}
+
+priv fn reply_words(r: bloodtype.control.Reply) -> str { match r { .Answer { text } => text.clone(), .Error { message, .. } => "no: ${message}", _ => "?" } }
+
+priv fn Bench.kept(b: Bench, later: str) -> str {
+    for k in b.s.host.promises.kept { if later == "later ${k.0}" { return reply_words(k.1) } }
+    ""
+}
+
+/// What the plugin was asked to do last, with the number of the call.
+priv fn Bench.asked(b: Bench) -> (str, u64) {
+    if b.s.plugins.asks.is_empty() { return ("", 0) }
+    if b.s.plugins.asks[b.s.plugins.asks.len() - 1] is .Invoke { target, id, .. } { if target is .Tool { id: tool, hook } { return ("${tool} ${hook.name()}", id) } }
+    ("", 0)
+}
+
+/// The plugin answers that call.
+priv fn Bench.tells(mut b: Bench, json: str) {
+    let (_, id) = b.asked()
+    let .Some(.Tool(run)) = b.s.plugins.calls.remove(id) else { assert(false); return }
+    tool_answered(mut b.s, run, .Ok(std.json.Value.parse(json) ?? .Null), mut b.cmds)
+}
+
+test "a plugin's tools are for a chat that named it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let b = bench("What's in my notes?")
+        assert(b.call("extension_tools", "{\"extension\":\"notes\"}").starts_with("no: The user hasn't named @notes"))
+        assert(b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"list\"}").starts_with("no: ") && b.asked().0.is_empty())
+        let b = bench("@Notes, what's in them?")
+        assert(b.call("extension_tools", "{\"extension\":\"@notes\"}").contains("## drop\nDoes drop."))
+        assert(b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"none\"}").starts_with("no: "))
+        let first = b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"list\",\"input\":{\"a\":1}}")
+        assert(b.asked().0 == "list run" && b.kept(first).is_empty())
+        // It takes long: the same call later gets the same run's answer.
+        tool_slow(mut b.s, b.s.tools.all[0].waiting ?? 0)
+        assert(b.kept(first).starts_with("It is still running"))
+        let asks = b.s.plugins.asks.len()
+        let again = b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"list\",\"input\":{\"a\":1}}")
+        assert(b.s.plugins.asks.len() == asks)
+        b.tells("[\"one\"]")
+        assert(b.kept(again) == "[\"one\"]" && b.s.tools.all.is_empty())
+    }
+}
+
+test "a tool that asks runs only after a person's yes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        for yes in [true, false] {
+            let b = bench("@notes drop it")
+            let call = b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"drop\"}")
+            assert(b.asked().0 == "drop confirm" && b.s.host.gate.alerts.is_empty())
+            b.tells("{\"message\":\"Drop it?\",\"info\":[{\"name\":\"Note\",\"value\":\"Tea\"}],\"destructive\":true}")
+            assert(b.s.host.gate.alerts[0].title == "Drop it?" && (b.s.host.gate.alerts[0].message ?? "").contains("Note: Tea"))
+            host_msg(mut b.s, .Armed, mut b.cmds)
+            let _ = answer(mut b.s, .Panel(.Submit), mut b.cmds)
+            assert(b.asked().0 == "drop confirm" && b.s.host.gate.alerts.len() == 1)
+            press(mut b.s, if yes { .Enter } else { .Escape }, mut b.cmds)
+            assert(b.asked().0 == (if yes { "drop run" } else { "drop confirm" }))
+            if yes { b.tells("null"); assert(b.kept(call) == "Done.") } else { assert(b.kept(call).contains("The user said no")) }
+        }
+    }
+}
+
+test "a run ends with its chat's answer, and its question goes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let b = bench("@notes drop it")
+        let call = b.call("extension_run", "{\"extension\":\"notes\",\"tool\":\"drop\"}")
+        b.tells("{}")
+        assert(b.s.host.gate.alerts[0].title == "Let Quick AI run “T drop”?")
+        b.s.ai.engine.live.run = .Idle
+        tools_follow(mut b.s, mut b.cmds)
+        assert(b.s.host.gate.alerts.is_empty() && b.s.tools.all.is_empty() && b.kept(call) == "no: It was stopped")
+    }
+}
+
+priv fn a_step(n: u64) -> ToolStep {
+    match n { 0 => .Weighed { said: .Ok(.Bool(true)) }, 1 => .Weighed { said: .Err("x") }, 2 => .Answered(false), 3 => .Ran { said: .Ok(.Null) }, _ => .Answered(true) }
+}
+
+test "no order of steps runs a tool past its question" {
+    for a in 0..5 { for b in 0..5 { for c in 0..5 {
+        let p: ToolPhase = .Weighing
+        let asked = false
+        for n in [a, b, c] {
+            let next = p.step(a_step(n))
+            if next is .Run { assert(asked && n == 4) }
+            if next is .Ask(_) { asked = true }
+        }
+    } } }
+}
+
+test "a plugin with tools is offered after an @" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let b = bench("")
+        for c in [("@no", "@notes"), ("@notes drop it", "Ask Notes “drop it”"), ("@x", ""), ("no", "")] {
+            b.s.query.set(c.0)
+            let rows = with_extensions(b.s, .None) ?? []
+            assert(c.1 == (if rows.is_empty() { "" } else { rows[0].title.clone() }))
+        }
+    }
+}

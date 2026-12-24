@@ -37,7 +37,7 @@ priv enum Step {
 }
 
 @derive(Copy, Eq, Show)
-priv enum Move { Ask, Stop, New, Switch, Work { i: u64 }, End { i: u64 }, Hear, Drop }
+priv enum Move { Ask, Queue, Stop, New, Switch, Work { i: u64 }, End { i: u64 }, Hear, Drop }
 
 /// Everything that tells two states apart, as text.
 priv fn Whole.key(s: Whole) -> str {
@@ -63,7 +63,7 @@ priv fn live_key(l: Live) -> str {
     let stream = match l.stream { .Whole => "w", .Gapped => "g", .Checking { how } => "c${how}" }
     let ends = ""
     for t in l.chat.turns { ends.push("${t.reply.end}") }
-    "${l.chat.id}.${l.chat.session}.${l.ask}.${run}.${stream}.${l.stray}.${ends}"
+    "${l.chat.id}.${l.chat.session}.${l.ask}.${run}.${stream}.${l.stray}.${l.later.len()}.${ends}"
 }
 
 impl std.Eq for Whole { fn eq(a: Self, b: Self) -> bool { a.key() == b.key() } }
@@ -133,6 +133,8 @@ priv struct Races {
     chats: bool = false
     /// The event stream breaks once, and what it hadn't handed over is lost.
     drops: bool = false
+    /// A question asked while the one before is answered.
+    queue: bool = false
 }
 
 impl verify.Model<Whole, Move> for Races {
@@ -144,6 +146,7 @@ impl verify.Model<Whole, Move> for Races {
 
     fn actions(m: Self, s: Whole, mut out: Vec<Move>) {
         if s.asked < QUESTIONS && !s.ai.live.busy() { out.push(.Ask) }
+        if m.queue && s.asked < QUESTIONS && s.ai.live.busy() { out.push(.Queue) }
         if s.ai.live.busy() { out.push(.Stop) }
         if m.chats && s.asked < QUESTIONS && s.ai.background.len() < 2 && s.ai.live.busy() { out.push(.New) }
         if !s.ai.background.is_empty() { out.push(.Switch) }
@@ -156,7 +159,7 @@ impl verify.Model<Whole, Move> for Races {
     fn step(_m: Self, s: Whole, a: Move) -> Option<Whole> {
         let n = s.clone()
         match a {
-            .Ask => { n.asked += 1; tell(mut n, .Ask { text: "q", now_ms: 0 }) }
+            .Ask | .Queue => { n.asked += 1; tell(mut n, .Ask { text: "q", now_ms: 0 }) }
             .Stop => tell(mut n, .Stop { chat: .None })
             .New => tell(mut n, .New { now_ms: 0 })
             .Switch => tell(mut n, .Focus { chat: .None })
@@ -179,6 +182,7 @@ impl verify.Model<Whole, Move> for Races {
         lives.push(s.ai.live.clone())
         for l in lives {
             if l.busy() != l.chat.open() { broken.push(verify.FailureId.invariant("chat", .Custom("a chat is busy just while its last answer is open"))) }
+            if !l.busy() && !l.later.is_empty() && l.last_end() is .Done { broken.push(verify.FailureId.invariant("chat", .Custom("nothing waits behind a good answer"))) }
             if l.run is .Queued { .. } { broken.push(verify.FailureId.invariant("chat", .Custom("nothing waits for a service that is there"))) }
         }
         for l in s.ai.background {
@@ -197,6 +201,8 @@ impl verify.Model<Whole, Move> for Races {
 test "a chat and its session agree, however late anything comes in" { explore(Races { drops: true }) }
 
 test "chats behind the one showing agree with their sessions" { explore(Races { chats: true }) }
+
+test "a question asked meanwhile goes out once, whatever happens to the one before" { explore(Races { queue: true, drops: true }) }
 
 priv fn explore(races: Races) {
     let proof = verify.spec<Races, Whole, Move>(races).try_explore(.{ name: "races" }).verdict

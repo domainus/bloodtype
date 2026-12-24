@@ -22,7 +22,7 @@ priv const ERROR: u8 = 0
 priv const REPLY: u8 = 1
 const KEY_PRESS: u8 = 2
 const KEY_RELEASE: u8 = 3
-priv const GENERIC: u8 = 35
+const GENERIC: u8 = 35
 
 /// Connects to `$DISPLAY`. Local servers only: a socket in `/tmp/.X11-unix`.
 fn X11.connect(session: bloodtype.platform.Session) -> X11 needs { std.os.Libc, std.sys.Net, std.sys.Fs } fails { Refused } {

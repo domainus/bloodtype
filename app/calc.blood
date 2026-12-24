@@ -8,6 +8,9 @@ fn calc_answer(s: State, query: str) -> Option<bloodtype.calc.Answer> {
     calc.answer(calc_now(s), query)
 }
 
+/// `query` with its two units the other way round, if that has an answer.
+fn calc_swapped(s: State, query: str) -> Option<str> { if s.host.reader is .Ready(calc) { calc.swapped(calc_now(s), query) } else { .None } }
+
 priv fn calc_now(s: State) -> bloodtype.calc.Instant { bloodtype.calc.Instant.of(s.now_ms.to_i64() * 1_000_000) }
 
 /// `bloodtype calc`. The caller, who has a clock, fills in how long it took.
@@ -27,22 +30,26 @@ fn calc_report(s: State, query: str, explain: bool) -> bloodtype.control.Reply {
 }
 
 priv const BADGE: f32 = 26.0
+/// The disc of a colour answer.
+priv const SWATCH: f32 = 22.0
 
 /// The answer as Raycast draws it: the question on the left and the answer on the right, large, an
 /// arrow between, and a caption under each that has one.
-fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: str, copy: str, note: Option<str>) {
+fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: str, copy: str, note: Option<str>, swatch: Option<u32>) {
     let (st, p) = (look.style, look.palette)
     let picked = n == s.phase.row() && s.phase.widget() is .None
     let (token, k): (kit.Token, f32) = if picked { (.Selection, 1.0) } else { (.Control, 0.5) }
     let ground = p.over(p.ground(), token, k)
     // Under the answer, what ↵ copies when it differs from what shows.
     let copied: Option<str> = if copy == text { .None } else { .Some(copy.clone()) }
-    let captions = !(note is .None) || !(copied is .None)
+    // A colour's name goes with the colour.
+    let (asked, said) = if swatch is .Some(_) { (Option<str>.None, note.clone()) } else { (note.clone(), move copied) }
+    let captions = !(asked is .None) || !(said is .None)
     let half = (st.panel_w() - 2.0 * st.list_inset - BADGE) / 2.0
     let fill = ui.Style { radius: st.card_radius, corners: st.corners.shape(), bg: .Some(p.on_panel(token, k)), look: look.mark(.Card) }
     v.row("answer", ui.Box { w: .Fill, h: .Fixed(st.card_height), style: v.style(fill) }) { mut v =>
         v.on_click(.ClickRow(n))
-        half_card(mut look, mut v, "question", question_runs(s.query.value.trim(), look), note, captions, half, ground)
+        half_card(mut look, mut v, "question", question_runs(s.query.value.trim(), look), asked, captions, half, ground, .None)
         v.col("middle", ui.Box { w: .Fixed(BADGE), h: .Fill, pad: ui.Insets.xy(0.0, 14.0), gap: 6.0, align: .Center }) { mut v =>
             let line = ui.Style { bg: .Some(p.over(ground, .Separator)) }
             v.rect("above", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
@@ -52,16 +59,22 @@ fn answer_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, text: 
             }
             v.rect("below", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(line) })
         }
-        half_card(mut look, mut v, "result", [kit.Run { text: text.clone(), type_: st.types.hero, ink: p.of(.Text) }], copied, captions, half, ground)
+        half_card(mut look, mut v, "result", [kit.Run { text: text.clone(), type_: st.types.hero, ink: p.of(.Text) }], said, captions, half, ground, swatch)
     }
 }
 
-priv fn half_card(mut look: kit.Look, mut v: ui.View<Msg>, key: str, runs: Vec<kit.Run>, caption: Option<str>, captions: bool, width: f32, ground: ui.Color) {
+priv fn half_card(mut look: kit.Look, mut v: ui.View<Msg>, key: str, runs: Vec<kit.Run>, caption: Option<str>, captions: bool, width: f32, ground: ui.Color, swatch: Option<u32>) {
     let hero = look.style.types.hero
     let room = width - 32.0
     v.col(key, ui.Box { w: .Fixed(width), h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
         v.row("big", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
             let left = room
+            if swatch is .Some(rgba) {
+                let chip = ui.Style { radius: SWATCH / 2.0, bg: .Some(ui.Color.from_rgb(rgba >> 8, (rgba & 255).to_f32() / 255.0)), border_w: 1.0, border: .Some(look.palette.over(ground, .Border)) }
+                v.rect("swatch", ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: v.style(chip) })
+                v.spacer("beside", .Fixed(10.0), .Fixed(1.0))
+                left -= SWATCH + 10.0
+            }
             for i in 0..runs.len() {
                 if left <= 0.0 { break }
                 let words = look.texts.widths.cut(mut v, runs[i].text, hero, left)

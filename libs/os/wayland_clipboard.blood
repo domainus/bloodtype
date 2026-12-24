@@ -20,11 +20,11 @@ struct WlClip {
     selected: u32 = 0
 }
 
-priv const DISPLAY: u32 = 1
+const DISPLAY: u32 = 1
 priv const REGISTRY: u32 = 2
 priv const SEAT: u32 = 4
-priv const MANAGER: u32 = 5
-priv const DEVICE: u32 = 6
+const MANAGER: u32 = 5
+const DEVICE: u32 = 6
 
 /// How long the compositor, or the app that copied, gets to say something.
 priv const WORD_MS: u64 = 2_000
@@ -36,7 +36,9 @@ pub shareable extern service FdSys {
     fn calloc(n: u64, size: u64) -> Ref = "calloc"
     fn free(p: Ref) = "free"
     fn put(to: Ref, from: [u8]) -> Ref = "memcpy"
+    fn get(@ptr mut to: [u8], from: Ref, n: u64) -> Ref = "memcpy"
     fn send(fd: i32, message: Ref, flags: i32) -> i64 = "sendmsg"
+    fn receive(fd: i32, message: Ref, flags: i32) -> i64 = "recvmsg"
 }
 
 pub fn wl_socket(display: str, runtime: str) -> str { if display.starts_with("/") { display.clone() } else { "${runtime}/${display}" } }
@@ -66,7 +68,7 @@ pub fn wl_text_at(args: [u8], at: u64) -> str {
     std.text.from_utf8_lossy(args[at + 4..at + 3 + size])
 }
 
-priv fn wl_numbers(numbers: [u32]) -> Vec<u8> {
+fn wl_numbers(numbers: [u32]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     for n in numbers { out.push_u32_le(n) }
     out.view_of().to_vec()
@@ -112,7 +114,7 @@ priv fn WlClip.bind(w: WlClip, number: u32, name: str, version: u32, id: u32) ->
     w.send(REGISTRY, 0, args)
 }
 
-priv fn WlClip.send(w: WlClip, object: u32, code: u16, args: [u8]) -> bool needs { std.sys.Net } { write_socket(w.fd, wl_request(object, code, args)) }
+fn WlClip.send(w: WlClip, object: u32, code: u16, args: [u8]) -> bool needs { std.sys.Net } { write_socket(w.fd, wl_request(object, code, args)) }
 
 /// The next event: whose it is, which, and its arguments. `.None` when the compositor hung up, found
 /// fault, or says nothing for `ms`.

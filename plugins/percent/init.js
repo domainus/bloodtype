@@ -16,6 +16,8 @@ module.exports = plugin.defineLauncher((ctx) => {
             // A discount and a markup: `20% off 80` is 64, `5% on 80` is 84.
             { pattern: "{n:Number} % off {x:Any}", body: "x * (1 - n / 100)" },
             { pattern: "{n:Number} % on {x:Any}", body: "x * (1 + n / 100)" },
+            { pattern: "{n:Number} % decrease from {x:Any}", body: "x * (1 - n / 100)" },
+            { pattern: "{n:Number} % increase from {x:Any}", body: "x * (1 + n / 100)" },
             // One value as a share of another: `750 m as % of 3 km` and `750 m is what % of 3 km` are 25%.
             { pattern: "{a:Quantity} as % of {b:Quantity}", body: "a / b to %" },
             { pattern: "{a:Quantity} is what % of {b:Quantity}", body: "a / b to %" },

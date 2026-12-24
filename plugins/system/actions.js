@@ -4,8 +4,8 @@
 // end the session, and emptying the Trash deletes for good, so those four ask.
 
 /**
- * `icon` names a Lucide icon (https://lucide.dev/icons).
- * @typedef {{ id: string, title: string, icon: string, keywords: string[], confirm?: { title: string, body: string, button: string } }} SystemCommand
+ * `icon` names a Lucide icon (https://lucide.dev/icons); `mac`: only macOS has it.
+ * @typedef {{ mac?: boolean, id: string, title: string, icon: string, keywords: string[], confirm?: { title: string, body: string, button: string } }} SystemCommand
  */
 
 const SESSION = "Apps with unsaved changes may ask you to save first.";
@@ -63,6 +63,9 @@ const COMMANDS = [
     { id: "previous-track", title: "Previous Track", icon: "skip-back", keywords: ["music", "media", "back", "song"] },
     { id: "toggle-bluetooth", title: "Toggle Bluetooth", icon: "bluetooth", keywords: ["wireless", "headphones"] },
     { id: "hide-others", title: "Hide All Apps Except Frontmost", icon: "eye-off", keywords: ["hide others", "focus", "minimize"] },
+    { id: "unhide-all", title: "Unhide All Hidden Apps", icon: "eye", keywords: ["show all", "restore", "unminimize"] },
+    { id: "dismiss-notifications", title: "Dismiss Notifications", icon: "bell-off", keywords: ["clear", "banners", "alerts", "notification center"], mac: true },
+    { id: "toggle-stage-manager", title: "Toggle Stage Manager", icon: "layers", keywords: ["windows", "strip", "arrange"], mac: true },
 ];
 
 module.exports = { COMMANDS };

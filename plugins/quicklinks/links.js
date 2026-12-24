@@ -5,26 +5,16 @@
 // file or folder, anything with a scheme is a URL (`https:`, `mailto:`, `slack:`), and a bare
 // host ("github.com/anomalyco") is a website and gets `https://`.
 
-/** Placeholders the typed text fills: `{query}`, and Raycast's `{argument name="To" default="en" options="en, fr"}`. */
-const PLACEHOLDER = /\{(query|argument)((?:\s+[a-z]+="[^"]*")*)\s*\}/g;
+const place = require("../shared/placeholders");
 
 /** @typedef {{ name: string, fallback: string | undefined, options: string[] }} Argument */
 
-/** @param {string} written @returns {Argument} */
-function argument(written) {
-    const at = (/** @type {string} */ key) => (new RegExp(`\\s${key}="([^"]*)"`).exec(written) || [])[1];
-    return { name: at("name") || "Query", fallback: at("default"), options: (at("options") || "").split(",").map((o) => o.trim()).filter(Boolean) };
-}
+/** A placeholder's argument without a name of its own. @param {string} name */
+const named = (name) => (name === place.DEFAULT_ARGUMENT ? "Query" : name);
 
 /** What the link asks for, in order, each name once. @param {string} link @returns {Argument[]} */
 function asks(link) {
-    /** @type {Argument[]} */
-    const all = [];
-    for (const m of link.matchAll(PLACEHOLDER)) {
-        const a = argument(m[2]);
-        if (!all.some((x) => x.name === a.name)) all.push(a);
-    }
-    return all;
+    return place.asks(link).map((a) => ({ ...a, name: named(a.name) }));
 }
 
 /** Whether the link takes typed text. @param {string} link */
@@ -73,21 +63,37 @@ function resolve(link) {
     return undefined;
 }
 
+/** @param {string} link @param {string | Record<string, string>} given @param {Record<string, string>} values */
+function expanded(link, given, values) {
+    /** @type {Record<string, string>} */
+    const args = {};
+    place.asks(link).forEach((a, i) => {
+        args[a.name] = (typeof given === "string" ? (i === 0 ? given : "") : given[named(a.name)]) || a.fallback || "";
+    });
+    const encode = isPath(link.trim()) ? undefined : encodeURIComponent;
+    return place.expand({ id: "", name: "", keyword: "", text: link }, [], { now: new Date(), values, encode }, args);
+}
+
+/** What the link takes from outside: the clipboard, the selection, a sum. @param {string} link */
+function needs(link) {
+    return expanded(link, "", {}).needs;
+}
+
 /**
- * The link with its placeholders filled: percent-encoded into a URL, as typed into a path. Text
- * alone is the first argument's; one without a value takes its default.
+ * The link with its placeholders filled: percent-encoded into a URL (but `| raw`), as they are into a
+ * path. Text alone is the first argument's; one without a value takes its default.
  * @param {string} link
  * @param {string | Record<string, string>} given
+ * @param {Record<string, string>} [values] what `needs` named
  */
-function fill(link, given) {
-    const encode = !isPath(link.trim());
-    const first = asks(link)[0];
-    const values = typeof given === "string" ? (first ? { [first.name]: given } : {}) : given;
-    return link.replace(PLACEHOLDER, (_all, _kind, written) => {
-        const a = argument(written);
-        const text = values[a.name] || a.fallback || "";
-        return encode ? encodeURIComponent(text) : text;
-    });
+function fill(link, given, values = {}) {
+    return expanded(link, given, values).text;
+}
+
+/** Whether it can open something. One that starts with a raw placeholder is known only then.
+ * @param {string} link */
+function opens(link) {
+    return !!resolve(place.blanked(link, "x")) || /^\{[^}]*\|\s*raw\s*\}/.test(link.trim());
 }
 
 /** Whether `text` for the first argument is all the link needs. @param {string} link @param {string} text */
@@ -97,7 +103,7 @@ function ready(link, text) {
 
 /** The row's glyph. @param {string} link */
 function icon(link) {
-    const r = resolve(link.replace(PLACEHOLDER, "x"));
+    const r = resolve(place.blanked(link, "x"));
     if (!r) return "🔗";
     if (r.kind === "path") return /\/$|^~$|\/[^./]+$/.test(r.target) ? "📁" : "📄";
     if (takesQuery(link)) return "🔎";
@@ -106,10 +112,10 @@ function icon(link) {
 
 /** The website's host ("github.com"), so typing it finds the link. @param {string} link */
 function host(link) {
-    const r = resolve(link.replace(PLACEHOLDER, "x"));
+    const r = resolve(place.blanked(link, "x"));
     if (!r || r.kind !== "url") return undefined;
     const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(r.target);
     return m ? m[1].replace(/^www\./, "") : undefined;
 }
 
-module.exports = { asks, ready, fromRaycast, takesQuery, resolve, fill, icon, host };
+module.exports = { has: place.has, asks, needs, opens, ready, fromRaycast, takesQuery, resolve, fill, icon, host };

@@ -4,6 +4,7 @@ Package {
     name: "bloodtype.calc"
     caps: [.Fs, .Env, .Clock]
     deps: [
+        Dep { name: "color" }
         Dep { name: "rational" }
         Dep { name: "time", caps: [.Fs] }
     ]

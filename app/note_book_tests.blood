@@ -1,0 +1,51 @@
+namespace bloodtype
+
+test "a pin and the last opening follow a note's name" {
+    let b = NoteBook {}
+    assert(b.pin("Plan", true) && !b.pin("Plan", true) && b.pin("Groceries", true))
+    b.touch("Plan", 5)
+    b.touch("Diary", 6)
+    b.touch("Plan", 7)
+    assert(b.opened == [NoteOpened { name: "Plan", ms: 7 }, NoteOpened { name: "Diary", ms: 6 }])
+    b.rename("Plan", "The plan")
+    assert(b.pinned == ["The plan", "Groceries"] && b.opened[0].name == "The plan")
+    b.forget("The plan")
+    assert(b.pinned == ["Groceries"] && b.opened.len() == 1)
+    assert(b.pin("Groceries", false) && b.pinned.is_empty())
+}
+
+test "pinned notes come first, then the one opened or changed last" {
+    let b = NoteBook { pinned: ["old", "gone"], opened: [NoteOpened { name: "read", ms: 9 }] }
+    let notes: Vec<(str, i64)> = [("new", 8_000_000), ("read", 2_000_000), ("old", 1_000_000)]
+    assert([n.0.clone() for n in b.sorted(notes)] == ["old", "read", "new"])
+}
+
+test "back and ahead go through the notes shown, as a browser's pages" {
+    let t = NoteTrail {}
+    assert(t.beside(true) is .None && t.beside(false) is .None)
+    for n in ["a", "b", "c"] { t.show(n) }
+    assert(t.beside(true) == .Some("b"))
+    t.show("b")
+    assert(t.at == 1 && t.beside(false) == .Some("c") && t.beside(true) == .Some("a"))
+    t.show("d")
+    assert(t.names == ["a", "b", "d"] && t.beside(false) is .None)
+    t.rename("b", "bee")
+    assert(t.beside(true) == .Some("bee"))
+    t.forget("d")
+    assert(t.names == ["a", "bee"] && t.at == 1)
+    t.forget("a")
+    assert(t.names == ["bee"] && t.at == 0)
+    t.forget("bee")
+    assert(t.names.is_empty() && t.at == 0)
+}
+
+test "words are counted without Markdown's signs" {
+    assert(note_count("") == NoteCount { words: 0, chars: 0 })
+    assert(note_count("# Hello, big world\n\n- one - two") == NoteCount { words: 5, chars: 31 })
+    assert(note_count("naïve 日本") == NoteCount { words: 2, chars: 8 })
+}
+
+test "a daily note is named by its date and titled with it" {
+    let day = std.time.utc(std.time.parse_rfc3339("2026-03-04T09:05:00Z")?)
+    assert(daily_note(day) == ("2026-03-04", "# Wednesday, March 4, 2026\n\n"))
+}

@@ -1,0 +1,31 @@
+namespace bloodtype.os
+
+test "a contact reads back as it was written, with Contacts' own labels" {
+    if !(std.os.target() is .MacOs) { return }
+    // In memory: no address book is opened, so nothing is asked.
+    provide { Cf, ContactSys } {
+        let pool = Cf.pool_push()
+        defer Cf.pool_pop(pool)
+        let made = new_contact(ContactDraft {
+            first: "Ada ", last: "Lovelace", company: "Analytical Engines", job: "Programmer"
+            phones: [Labelled { label: "mobile", value: "+44 20 7946 0000" }, Labelled { label: "Boat", value: "555-0100" }]
+            emails: [Labelled { label: "work", value: "ada@example.com" }]
+            urls: [Labelled { label: "", value: "https://example.com" }]
+            addresses: [PostalAddress { label: "home", street: "12 St James's Square", city: "London", postcode: "SW1Y 4JH", country: "United Kingdom" }]
+        })
+        let c = read_contact(made)
+        assert c.name == "Ada Lovelace" && c.company == "Analytical Engines" && c.job == "Programmer" && !c.id.is_empty()
+        assert [p.value.clone() for p in c.phones] == ["+44 20 7946 0000", "555-0100"]
+        assert c.phones[1].label == "Boat" && !c.phones[0].label.contains("<") && c.emails[0].value == "ada@example.com" && c.urls[0].value == "https://example.com"
+        assert c.addresses[0].value.starts_with("12 St James's Square") && c.addresses[0].value.contains("SW1Y 4JH")
+        Cf.release(made)
+        let company = new_contact(ContactDraft { company: "Acme", emails: [Labelled { label: "main", value: "hi@example.com" }] })
+        assert read_contact(company).name == "Acme"
+        Cf.release(company)
+    }
+}
+
+test "a contact needs a name or a company" {
+    assert ContactDraft { first: " ", job: "Programmer" }.problem().is_some()
+    assert ContactDraft { company: "Acme" }.problem().is_none()
+}

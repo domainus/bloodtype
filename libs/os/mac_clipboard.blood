@@ -5,6 +5,7 @@ namespace bloodtype.os
 pub shareable extern service ClipSys {
     @objc_class("NSPasteboard") fn board_class() -> Ref
     @objc("generalPasteboard") fn general(class: Ref) -> Ref
+    @objc("pasteboardWithUniqueName") fn private(class: Ref) -> Ref
     @objc("changeCount") fn change_count(board: Ref) -> i64
     @objc("types") fn types(board: Ref) -> Option<Ref>
     @objc("clearContents") fn clear(board: Ref) -> i64
@@ -24,6 +25,9 @@ pub shareable extern service ClipSys {
     @objc_class("NSData") fn data_class() -> Ref
     @objc("dataWithContentsOfFile:") fn read_file(class: Ref, path: Ref) -> Option<Ref>
     @objc("writeToFile:atomically:") fn write_file(data: Ref, path: Ref, atomically: u8) -> u8
+    fn data_size(data: Ref) -> i64 = "CFDataGetLength"
+    fn data_bytes(data: Ref) -> Option<Ref> = "CFDataGetBytePtr"
+    fn new_data(alloc: Option<Ref>, bytes: [u8], n: i64) -> Option<Ref> = "CFDataCreate"
     @objc_class("NSBitmapImageRep") fn bitmap_class() -> Ref
     @objc("imageRepWithData:") fn bitmap(class: Ref, data: Ref) -> Option<Ref>
     @objc_class("NSDictionary") fn dictionary_class() -> Ref
@@ -33,6 +37,8 @@ pub shareable extern service ClipSys {
 
 /// The forms, by the names `NSPasteboardTypeString` and its kind stand for.
 priv const TEXT: str = "public.utf8-plain-text"
+priv const HTML: str = "public.html"
+priv const RTF: str = "public.rtf"
 priv const FILE: str = "public.file-url"
 priv const PNG: str = "public.png"
 priv const TIFF: str = "public.tiff"
@@ -57,7 +63,12 @@ fn mac_clip_read() -> Clip needs { Cf, ClipSys, AppSys } {
     if !(std.os.target() is .MacOs) { return Clip {} }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let b = board()
+    read_board(board())
+}
+
+/// Any pasteboard: a test has one of its own.
+priv fn read_board(b: Ref) -> Clip needs { Cf, ClipSys, AppSys } {
+    if !(std.os.target() is .MacOs) { return Clip {} }
     let kinds: Vec<str> = []
     if ClipSys.types(b) is .Some(list) { for i in 0..Cf.count(list) { kinds.push(text_of(.Some(Cf.at(list, i))) ?? "") } }
     let has = "\n${std.text.join(kinds, "\n")}\n"
@@ -68,7 +79,8 @@ fn mac_clip_read() -> Clip needs { Cf, ClipSys, AppSys } {
         let files = copied_files(b)
         if !files.is_empty() { return Clip { origin, files } }
     }
-    if text_of(ClipSys.string(b, ns(TEXT))) is .Some(text) { return Clip { origin, text: .Some(text.clone()) } }
+    let rich = has.contains("\n${HTML}\n") || has.contains("\n${RTF}\n")
+    if text_of(ClipSys.string(b, ns(TEXT))) is .Some(text) { return Clip { origin, text: .Some(text.clone()), rich } }
     if has.contains("\n${PNG}\n") || has.contains("\n${TIFF}\n") { return Clip { origin, image: .Some(ClipSys.change_count(b).to_u64()) } }
     Clip { origin }
 }
@@ -91,10 +103,57 @@ fn mac_clip_write(text: str, transient: bool) needs { Cf, ClipSys } fails { Refu
     if !(std.os.target() is .MacOs) { return }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
-    let b = board()
+    put_text(board(), text, transient)?
+}
+
+priv fn put_text(b: Ref, text: str, transient: bool) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
     let _ = ClipSys.clear(b)
     if ClipSys.set_string(b, ns(text), ns(TEXT)) == 0 { fail Refused { why: "The clipboard didn't take the text" } }
     if transient { let _ = ClipSys.set_string(b, ns(""), ns(TRANSIENT)) }
+}
+
+/// A form's bytes, or none where it is missing, empty or longer than is ever kept.
+priv fn form_bytes(b: Ref, kind: str) -> Vec<u8> needs { Cf, ClipSys } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let .Some(data) = ClipSys.data(b, ns(kind)) else { return [] }
+    let size = ClipSys.data_size(data)
+    if size <= 0 || size.to_u64() > RICH_MAX { return [] }
+    let .Some(from) = ClipSys.data_bytes(data) else { return [] }
+    copy_out(from, size.to_u64())
+}
+
+fn mac_clip_read_rich() -> Rich needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return Rich {} }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    read_rich_of(board())?
+}
+
+priv fn read_rich_of(b: Ref) -> Rich needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return Rich {} }
+    if ClipSys.types(b) is .Some(list) {
+        for i in 0..Cf.count(list) { if text_of(.Some(Cf.at(list, i))) == .Some(CONCEALED) { fail Refused { why: "What is on the clipboard is a secret" } } }
+    }
+    Rich { html: form_bytes(b, HTML), rtf: form_bytes(b, RTF) }
+}
+
+fn mac_clip_write_rich(text: str, rich: Rich, transient: bool) needs { Cf, ClipSys } fails { Refused } {
+    if !(std.os.target() is .MacOs) { return }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let b = board()
+    put_text(b, text, transient)?
+    put_form(b, HTML, rich.html)
+    put_form(b, RTF, rich.rtf)
+}
+
+/// Adds a form to what was just written. Without it the text still pastes.
+priv fn put_form(b: Ref, kind: str, bytes: [u8]) needs { Cf, ClipSys } {
+    if !(std.os.target() is .MacOs) || bytes.is_empty() { return }
+    let .Some(data) = ClipSys.new_data(.None, bytes, bytes.len().to_i64()) else { return }
+    let _ = ClipSys.set_data(b, data, ns(kind))
+    Cf.release(data)
 }
 
 fn mac_clip_write_files(paths: [str]) needs { Cf, ClipSys } fails { Refused } {

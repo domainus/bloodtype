@@ -103,4 +103,8 @@ test "a copy tells what it is, and where its picture was saved" {
     let e = Fire.Clipboard(Copied { files: ["/a", "/b"] }).event("")
     let .Some(f) = e.get_view("files") else { assert(false); return }
     assert(texts(f) == ["/a", "/b"])
+    let e = Fire.Clipboard(Copied { text: .Some("t"), rich: .Some(bloodtype.os.KeptRich { name: "7", html: true, rtf: true, bytes: 9 }) }).event("/s/clipboard")
+    let .Some(r) = e.get_view("rich") else { assert(false); return }
+    let .Some(f) = r.get_view("files") else { assert(false); return }
+    assert(texts(f) == ["/s/clipboard/7.html", "/s/clipboard/7.rtf"])
 }

@@ -1,9 +1,9 @@
-// Snippet placeholders, ported from Tinycast's template engine
+// Placeholders in snippets and quicklinks, ported from Tinycast's template engine
 // (`Tinycast/Features/Snippets/Model/SnippetTemplateEngine.swift`, documented in
-// `docs/features/snippets.md` § Template tokens), so a snippet copied over from Tinycast or
+// `docs/features/snippets.md` § Template tokens), so one copied over from Tinycast or
 // Raycast keeps working:
 //
-//   {clipboard}  {clipboard offset=1}*   {selection} / {selectedText}   {uuid}
+//   {clipboard}  {clipboard offset=1}*   {calculator expression="12 * 7"}   {selection} / {selectedText}   {uuid}
 //   {date}  {time}  {datetime}  {day}, each with format="yyyy-MM-dd", locale="fr-FR", offset="+3h -1d"
 //   {argument} / {query}, {argument name="To" default="Hi" options="a, b, c"}
 //   {snippet:Name} / {snippet name="Name"}   {cursor}
@@ -13,16 +13,17 @@
 // A token that doesn't parse (an unknown name or modifier, a repeated or unknown parameter, an
 // unclosed quote) stays in the text exactly as written, as Tinycast leaves it.
 //
-// * Blood Type keeps no clipboard history outside the Clipboard History plugin, so only
-//   `offset=0` (the clipboard now) is read; a later offset stays as written.
+// * An earlier copy, up to five back, comes from Clipboard History; with it off, nothing does.
+//
+// Expanding is pure. What it reads from outside is named in `needs`, `gather` reads that, and
+// expanding again with the values fills it in.
 
 /** @typedef {"uppercase" | "lowercase" | "trim" | "percent-encode" | "json-stringify" | "raw"} Modifier */
 /** @typedef {{ unit: "m" | "h" | "d" | "M" | "y", value: number }} Offset */
 /** @typedef {{ name: string, options: string[], fallback: string | undefined }} ArgumentToken */
 /**
  * @typedef {{ kind: "literal", text: string }
- *   | { kind: "clipboard", modifiers: Modifier[] }
- *   | { kind: "selection", modifiers: Modifier[] }
+ *   | { kind: "read", key: string, source: string, modifiers: Modifier[] }
  *   | { kind: "uuid", modifiers: Modifier[] }
  *   | { kind: "date", what: "date" | "time" | "datetime" | "day", offsets: Offset[], format?: string, locale?: string, modifiers: Modifier[] }
  *   | { kind: "argument", token: ArgumentToken, source: string, modifiers: Modifier[] }
@@ -31,13 +32,18 @@
  */
 /** @typedef {{ id: string, name: string, keyword: string, text: string }} SnippetLike */
 /**
- * What expansion reads from outside: captured once, so a prompt for arguments can't make it drift.
- * @typedef {{ now: Date, clipboard: string, selection: string }} Context
+ * What expansion takes from outside. `values` holds what `needs` named (`clipboard:0`, `selection`,
+ * `calculator:1+1`). `encode` fits each value into its surroundings (a link's percent signs), unless it
+ * has `| raw`.
+ * @typedef {{ now: Date, values: Record<string, string>, encode?: (value: string) => string,
+ *   wrap?: (key: string, value: string) => string }} Context
+ * `wrap` puts each value read from outside in what it has to stand in, whatever its modifiers.
  */
 /**
  * @typedef {{ text: string, cursor: number | undefined, missing: { name: string, options: string[] }[],
- *   readsClipboard: boolean, readsSelection: boolean }} Expansion
- * `cursor` counts characters from the end of `text` (where `{cursor}` was), or is undefined.
+ *   needs: string[], at: number | undefined }} Expansion
+ * `cursor` counts characters from the end of `text` (where `{cursor}` was), or is undefined; `at` is
+ * the same place as an index.
  */
 
 const DEFAULT_ARGUMENT = "Argument";
@@ -199,14 +205,15 @@ function segment(body, source) {
     switch (t.command) {
         case "clipboard": {
             if (!hasOnly(p, ["offset"])) return undefined;
-            // Only the clipboard now: see the note at the top.
-            if (p.offset !== undefined && !/^0+$/.test(p.offset)) return undefined;
-            return { kind: "clipboard", modifiers };
+            if (p.offset !== undefined && !/^[0-5]$/.test(p.offset)) return undefined;
+            return { kind: "read", key: `clipboard:${p.offset || 0}`, source, modifiers };
         }
+        case "calculator":
+            return hasOnly(p, ["expression"]) && (p.expression || "").trim() ? { kind: "read", key: `calculator:${p.expression.trim()}`, source, modifiers } : undefined;
         // `selectedText` is an imported spelling, accepted on the way in.
         case "selection":
         case "selectedtext":
-            return Object.keys(p).length ? undefined : { kind: "selection", modifiers };
+            return Object.keys(p).length ? undefined : { kind: "read", key: "selection", source, modifiers };
         case "uuid":
             return Object.keys(p).length ? undefined : { kind: "uuid", modifiers };
         case "date":
@@ -522,8 +529,12 @@ function expandText(text, snippets, ctx, args, depth, visited) {
     let cursorAt;
     /** @type {{ name: string, options: string[] }[]} */
     const missing = [];
-    let readsClipboard = false;
-    let readsSelection = false;
+    /** @type {Set<string>} */
+    const needs = new Set();
+    const put = (/** @type {Modifier[]} */ modifiers, /** @type {string} */ value) => {
+        const shaped = apply(modifiers, value);
+        out += ctx.encode && !modifiers.includes("raw") && !modifiers.includes("percent-encode") ? ctx.encode(shaped) : shaped;
+    };
     /** @param {{ name: string, options: string[] }} a */
     const owe = (a) => {
         if (!missing.some((m) => m.name === a.name)) missing.push(a);
@@ -533,25 +544,24 @@ function expandText(text, snippets, ctx, args, depth, visited) {
             case "literal":
                 out += s.text;
                 break;
-            case "clipboard":
-                readsClipboard = true;
-                out += apply(s.modifiers, ctx.clipboard);
-                break;
-            case "selection":
-                readsSelection = true;
-                out += apply(s.modifiers, ctx.selection);
+            case "read":
+                needs.add(s.key);
+                // A sum the calculator can't do stays as written.
+                if (ctx.values[s.key] === undefined && s.key.startsWith("calculator:")) out += s.source;
+                else if (ctx.wrap) out += ctx.wrap(s.key, apply(s.modifiers, ctx.values[s.key] || ""));
+                else put(s.modifiers, ctx.values[s.key] || "");
                 break;
             case "uuid":
-                out += apply(s.modifiers, uuid());
+                put(s.modifiers, uuid());
                 break;
             case "date": {
                 const d = s.offsets.reduce(shift, ctx.now);
-                out += apply(s.modifiers, s.format ? formatPattern(s.format, d) : styled(s.what, d, s.locale));
+                put(s.modifiers, s.format ? formatPattern(s.format, d) : styled(s.what, d, s.locale));
                 break;
             }
             case "argument": {
                 const given = Object.prototype.hasOwnProperty.call(args, s.token.name) ? args[s.token.name] : s.token.fallback;
-                if (given !== undefined) out += apply(s.modifiers, given);
+                if (given !== undefined) put(s.modifiers, given);
                 else {
                     out += s.source;
                     owe({ name: s.token.name, options: s.token.options });
@@ -570,14 +580,13 @@ function expandText(text, snippets, ctx, args, depth, visited) {
                 const inner = expandText(target.text, snippets, ctx, args, depth + 1, new Set([...visited, target.id]));
                 if (cursorAt === undefined && inner.cursorAt !== undefined) cursorAt = out.length + inner.cursorAt;
                 out += inner.text;
-                readsClipboard = readsClipboard || inner.readsClipboard;
-                readsSelection = readsSelection || inner.readsSelection;
+                inner.needs.forEach((n) => needs.add(n));
                 inner.missing.forEach(owe);
                 break;
             }
         }
     }
-    return { text: out, cursorAt, missing, readsClipboard, readsSelection };
+    return { text: out, cursorAt, missing, needs };
 }
 
 /**
@@ -593,7 +602,42 @@ function expand(snippet, snippets, ctx, args) {
     const sorted = snippets.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const r = expandText(snippet.text, sorted, ctx, args || {}, 0, new Set([snippet.id]));
     const cursor = r.cursorAt === undefined ? undefined : caretLength(r.text.slice(r.cursorAt));
-    return { text: r.text, cursor, missing: r.missing, readsClipboard: r.readsClipboard, readsSelection: r.readsSelection };
+    return { text: r.text, cursor, missing: r.missing, needs: [...r.needs], at: r.cursorAt };
+}
+
+/** Reads what an expansion `needs`. What can't be read is empty.
+ * @param {string[]} needs @param {{ Clipboard: ClipboardService, Selection: SelectionService, BloodType: BloodTypeService }} from
+ * @returns {Promise<Record<string, string>>} */
+async function gather(needs, { Clipboard, Selection, BloodType }) {
+    /** @type {Record<string, string>} */
+    const values = {};
+    await Promise.all(needs.map(async (key) => {
+        const what = key.slice(key.indexOf(":") + 1);
+        try {
+            if (key === "selection") values[key] = await Selection.Get();
+            else if (key.startsWith("clipboard:")) values[key] = await (what === "0" ? Clipboard.ReadText() : Clipboard.ReadText({ offset: Number(what) }));
+            else {
+                const { copy, answer } = await BloodType.Run("calc", { query: what });
+                if (copy || answer) values[key] = copy || answer;
+            }
+        } catch (_e) {
+            // Left out of `values`.
+        }
+    }));
+    return values;
+}
+
+/** What `text` asks for, in order, each name once. @param {string} text @returns {ArgumentToken[]} */
+function asks(text) {
+    /** @type {ArgumentToken[]} */
+    const all = [];
+    for (const s of parse(text)) if (s.kind === "argument" && !all.some((a) => a.name === s.token.name)) all.push(s.token);
+    return all;
+}
+
+/** `text` with `x` for every placeholder. @param {string} text @param {string} x */
+function blanked(text, x) {
+    return parse(text).map((s) => (s.kind === "literal" ? s.text : x)).join("");
 }
 
 /** Whether the text has any placeholder (so it can't be expanded as plain text). @param {string} text */
@@ -609,4 +653,4 @@ function preview(s) {
     return `\`\`\`\n${body}\n\`\`\`\n\n${facts.join(" · ")}`;
 }
 
-module.exports = { has, expand, preview, formatPattern };
+module.exports = { DEFAULT_ARGUMENT, has, expand, gather, asks, blanked, preview, formatPattern };

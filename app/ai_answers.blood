@@ -16,6 +16,13 @@ pub fn ai_command(mut s: State, does: bloodtype.control.AiCommand, mut cmds: ui.
         .Save { turn, title, answer } => return match save_answer(mut s, ask, turn, title, answer) { .None => .Later, .Some(why) => .Now(why) }
         // Files that aren't there are refused, which takes a look at the disk.
         .Attach { files } => { s.jobs.push(.Ai(.Check { ask, files: files.clone() })); return .Later }
+        .ProjectAdd { project, files } => {
+            let .Some(p) = s.ai.engine.project_named(project) else { return .Now(bloodtype.control.Reply.error(.NotFound, "no project ${project}")) }
+            s.jobs.push(.Ai(.Check { ask, files: files.clone(), project: .Some(p.id) }))
+            return .Later
+        }
+        .ServersImport { file, confirm } => { s.jobs.push(.Ai(.Import { ask: .Some(ask), file: .Some(file.clone()), confirm })); return .Later }
+        .Window { chat, on_top } => return .Now(window_command(mut s, chat, on_top, mut cmds))
         _ => {}
     }
     // Shown first: a summon may start a new chat, which the one asked for then replaces.
@@ -33,6 +40,40 @@ pub fn ai_command(mut s: State, does: bloodtype.control.AiCommand, mut cmds: ui.
         .Later => .Later
         .App => .Now(bloodtype.control.Reply.error(.Failed, "Quick AI doesn't know that"))
     }
+}
+
+/// Shows what an import would add, or says what it added.
+pub fn servers_imported(mut s: State, ask: Option<u64>, file: str, confirm: bool, result: Result<bloodtype.ai.Import, str>) {
+    let plan = match result {
+        .Err(why) => { if ask is .Some(n) { keep_promise(mut s, n, bloodtype.control.Reply.error(.Failed, why)) } else { s.toast = .Some(why.clone()) }; return }
+        .Ok(plan) => plan.clone()
+    }
+    let n = plan.adds.len()
+    let servers = if n == 1 { "1 server" } else { "${n} servers" }
+    let done = if n == 0 { "nothing to add" } else if confirm { "added ${servers} to ${plan.file}; if they don't show up, restart OpenCode" } else { "would add ${servers} to ${plan.file}; run it again with --yes to do it" }
+    if ask is .Some(promise) {
+        let lines: Vec<str> = [done]
+        for one in plan.adds { lines.push("+ ${one.shown}") }
+        for why in plan.skips { lines.push("- ${why}") }
+        keep_promise(mut s, promise, .Answer { text: std.text.join(lines, "\n") })
+        return
+    }
+    if confirm { s.toast = .Some("Added ${servers}. If they don't show up, restart OpenCode.") } else { s.chat.float = .Dialog { ask: .Import { file: file.clone(), into: plan.file.clone(), adds: plan.adds.map { a => a.shown.clone() }, skips: plan.skips.clone() } } }
+}
+
+/// `bloodtype ai window`.
+priv fn window_command(mut s: State, chat: Option<str>, on_top: Option<bloodtype.control.Switch>, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    if chat is .Some(id) {
+        if !s.ai.engine.chats.any({ e => e.id == id }) { return bloodtype.control.Reply.error(.NotFound, "no chat ${id}") }
+        tell(mut s, .Open { chat: id.clone() }, mut cmds)
+    }
+    if on_top is .Some(to) {
+        if !std.os.macos() { return bloodtype.control.Reply.error(.Failed, "on Linux the desktop keeps a window on top: use its own window menu") }
+        let on = to is .On
+        if on != s.chat.place.on_top { chat_step(mut s, .OnTop, mut cmds) }
+    }
+    open_chat(mut s, mut cmds)
+    bloodtype.control.Reply.done("chat window open")
 }
 
 /// Copies answer `turn` (from 1), or the last.
@@ -80,6 +121,9 @@ pub fn run_ai(mut s: State, does: bloodtype.launcher.AiDoes, chat: Option<str>, 
         .SaveAnswering => { let _ = save_answer(mut s, 0, .None, .None, true) }
         .New => tell(mut s, .New { now_ms: s.now_ms }, mut cmds)
         .History => open_history(mut s, mut cmds)
+        .Window => open_chat(mut s, mut cmds)
+        .CopyChat => { s.copied = .Some(s.ai.engine.live.chat.markdown()); s.toast = .Some("Chat copied as Markdown") }
+        .Branch => { let n = s.ai.engine.live.chat.turns.len(); if n > 0 { tell(mut s, .Branch { turn: n - 1, now_ms: s.now_ms }, mut cmds) } }
         .Open => {
             // Asked for before it shows: a summon might start a new chat, and this one replaces it.
             open_ai(mut s, .None, mut cmds)
@@ -111,6 +155,10 @@ pub fn ai_actions(s: State) -> Vec<bloodtype.launcher.Action> {
         out.push(bloodtype.launcher.Action.ai("Save as Command", "cmd+s", .Save))
         out.push(bloodtype.launcher.Action.ai("Save as Command with AI Answer", "cmd+shift+s", .SaveAnswering))
     }
+    // What is typed goes along, so nothing is lost on the way.
+    out.push(bloodtype.launcher.Action.ai("Continue in Chat Window", "cmd+o", .Window))
+    if !busy && e.live.chat.last_answer().is_some() { out.push(bloodtype.launcher.Action.ai("Branch from Here", "", .Branch)) }
+    if !e.live.chat.turns.is_empty() { out.push(bloodtype.launcher.Action.ai("Copy Chat as Markdown", "", .CopyChat)) }
     out.push(bloodtype.launcher.Action.ai("New Chat", "cmd+n", .New))
     out.push(bloodtype.launcher.Action.ai("Chat History", "cmd+y", .History))
     out

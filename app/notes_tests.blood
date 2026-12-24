@@ -94,6 +94,16 @@ test "a write keeps what another program wrote, and renames without taking a nam
     }
 }
 
+test "a daily note is made once, and what is in it stays" {
+    provide { std.sys.MemFs } {
+        let .Opened { text, .. } = open_daily("/n", "2026-03-04", "# Today\n\n", .None) else { assert(false); return }
+        assert(text == .Some("# Today\n\n") && std.sys.Fs.read_text("/n/2026-03-04.md")? == "# Today\n\n")
+        std.sys.Fs.write_atomic("/n/2026-03-04.md", "# Today\n\nlunch")?
+        let .Opened { text: again, .. } = open_daily("/n", "2026-03-04", "# Today\n\n", .None) else { assert(false); return }
+        assert(again == .Some("# Today\n\nlunch"))
+    }
+}
+
 test "the window opens where it was, or where it can be reached" {
     let screens = [Monitor { key: "m", at: Spot { x: 0.0, y: 0.0 }, w: 1440.0, h: 900.0 }]
     let was = NotePlace { x: 100.0, y: 200.0, w: 300.0, h: 300.0 }

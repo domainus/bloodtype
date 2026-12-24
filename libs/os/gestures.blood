@@ -1,0 +1,277 @@
+/// Hotkeys made of modifiers alone, as Raycast has them: two quick taps of one (⌥⌥), a tap of one
+/// side's (right ⌘), both sides at once, and several at once (⌥⌘). A chord goes to the system; these
+/// are read here, from which modifiers are down.
+///
+/// `gesture_step` is the same on every platform and performs nothing: the platform says which
+/// modifiers are down and when, and that something else was pressed. A tap counts only when it was
+/// short and nothing else came in between, so a shortcut or a capital letter never fires one.
+namespace bloodtype.os
+
+/// In the order chords are saved.
+@derive(Copy, Eq, Hash, Show)
+pub enum Modifier { Alt, Cmd, Ctrl, Shift }
+
+/// Each modifier, its name in a saved hotkey, its keycap on a Mac and on a PC, and the name of its key.
+priv const MODIFIERS: [(Modifier, str, str, str); 4] = [(.Alt, "alt", "⌥", "Alt"), (.Cmd, "cmd", "⌘", "Super"), (.Ctrl, "ctrl", "⌃", "Ctrl"), (.Shift, "shift", "⇧", "Shift")]
+
+priv fn Modifier.at(m: Modifier) -> u64 { match m { .Alt => 0, .Cmd => 1, .Ctrl => 2, .Shift => 3 } }
+
+priv fn modifier_named(word: str) -> Option<Modifier> {
+    match word {
+        "alt" | "option" | "opt" | "⌥" => .Some(.Alt)
+        "cmd" | "command" | "super" | "meta" | "win" | "⌘" => .Some(.Cmd)
+        "ctrl" | "control" | "⌃" => .Some(.Ctrl)
+        "shift" | "⇧" => .Some(.Shift)
+        _ => .None
+    }
+}
+
+/// Which modifier keys are down: for each modifier in order, a bit for its left key, then its right.
+@derive(Copy, Eq, Hash, Show)
+pub struct ModKeys { pub bits: u8 = 0 }
+
+pub fn ModKeys.of(m: Modifier, right: bool) -> ModKeys { ModKeys { bits: 1u8 << (m.at() * 2 + (if right { 1 } else { 0 })).to_u8() } }
+pub fn ModKeys.with(a: ModKeys, b: ModKeys) -> ModKeys { ModKeys { bits: a.bits | b.bits } }
+fn ModKeys.without(a: ModKeys, b: ModKeys) -> ModKeys { ModKeys { bits: a.bits & ~b.bits } }
+priv fn ModKeys.holds(a: ModKeys, b: ModKeys) -> bool { a.bits & b.bits == b.bits }
+/// The left and right bits of `m` that are set, as 0 to 3.
+priv fn ModKeys.sides(a: ModKeys, m: Modifier) -> u8 { a.bits >> (m.at() * 2).to_u8() & 3 }
+
+/// A hotkey of modifiers alone.
+@derive(Copy, Eq, Hash, Show)
+pub enum Gesture {
+    /// Either side, twice.
+    Double { of: Modifier }
+    Tap { of: Modifier, right: bool }
+    Both { of: Modifier }
+    /// Two or more modifiers, whichever sides: a bit for each, in order.
+    Together { set: u8 }
+}
+
+/// What the keys of one press, let go again, amount to.
+priv fn gesture_of(keys: ModKeys) -> Gesture {
+    let set: u8 = 0
+    let only: Modifier = .Alt
+    for m in MODIFIERS { if keys.sides(m.0) != 0 { set |= 1u8 << m.0.at().to_u8(); only = m.0 } }
+    if set & (set - 1) != 0 { return .Together { set } }
+    match keys.sides(only) { 3 => .Both { of: only }, 2 => .Tap { of: only, right: true }, _ => .Tap { of: only, right: false } }
+}
+
+/// Reads `double-alt` (or `alt alt`, `⌥⌥`), `right-cmd`, `both-shift` and `alt+cmd`. `.None` for a chord
+/// with a key, and for a modifier alone without a side.
+pub fn Gesture.parse(text: str) -> Option<Gesture> {
+    let words = gesture_words(text)
+    if words.len() < 2 { return .None }
+    if words.len() == 2 {
+        let how = words[0]
+        // `left+alt` is ⌥ with the left arrow.
+        let side = (how == "left" || how == "right") && !text.contains("+")
+        if side || how == "double" || how == "both" {
+            let .Some(of) = modifier_named(words[1]) else { return .None }
+            return .Some(match how { "double" => .Double { of }, "both" => .Both { of }, _ => .Tap { of, right: how == "right" } })
+        }
+    }
+    let set: u8 = 0
+    let last: Modifier = .Alt
+    for w in words {
+        let .Some(m) = modifier_named(w) else { return .None }
+        set |= 1u8 << m.at().to_u8()
+        last = m
+    }
+    if set & (set - 1) != 0 { .Some(.Together { set }) } else if words.len() == 2 { .Some(.Double { of: last }) } else { .None }
+}
+
+/// The words of a hotkey: apart by `+`, `-` or a space, and each symbol one of its own.
+priv fn gesture_words(text: str) -> Vec<str> {
+    let spaced = text.lower().replace("+", " ").replace("-", " ")
+    for m in MODIFIERS { spaced = spaced.replace(m.2, " ${m.2} ") }
+    spaced.split(" ").filter { w => !w.is_empty() }
+}
+
+priv fn Modifier.name(m: Modifier) -> str { MODIFIERS[m.at()].1.clone() }
+
+/// As it is saved, so equal ones read the same.
+pub fn Gesture.text(g: Gesture) -> str {
+    match g {
+        .Double(of) => "double-${of.name()}"
+        .Tap { of, right } => "${if right { "right" } else { "left" }}-${of.name()}"
+        .Both(of) => "both-${of.name()}"
+        .Together(set) => std.text.join([m.1.clone() for m in MODIFIERS if set >> m.0.at().to_u8() & 1 == 1], "+")
+    }
+}
+
+/// One label per keycap: `⌥ ⌥`, `R⌘`, `L⌘ R⌘`, `⌥ ⌘`.
+pub fn Gesture.caps(g: Gesture, macos: bool) -> Vec<str> {
+    match g {
+        .Double(of) => [of.cap(macos), of.cap(macos)]
+        .Tap { of, right } => [side_cap(of, right, macos)]
+        .Both(of) => [side_cap(of, false, macos), side_cap(of, true, macos)]
+        .Together(set) => [m.0.cap(macos) for m in MODIFIERS if set >> m.0.at().to_u8() & 1 == 1]
+    }
+}
+
+priv fn Modifier.cap(m: Modifier, macos: bool) -> str { if macos { MODIFIERS[m.at()].2.clone() } else { MODIFIERS[m.at()].3.clone() } }
+priv fn side_cap(m: Modifier, right: bool, macos: bool) -> str { if macos { "${if right { "R" } else { "L" }}${m.cap(true)}" } else { "${if right { "Right" } else { "Left" }} ${m.cap(false)}" } }
+
+/// Whether the two can't both work: a tap fires while a double tap of the same key still waits for its
+/// second. (Raycast flags the same pair.)
+pub fn Gesture.clashes(a: Gesture, b: Gesture) -> bool {
+    match (a, b) {
+        (.Double(of), .Tap { of: other, .. }) => of == other
+        (.Tap { of: other, .. }, .Double(of)) => of == other
+        _ => false
+    }
+}
+
+/// Whether it needs `key` for itself, which the Hyper Key then keeps from it.
+pub fn Gesture.needs_key(g: Gesture, key: HyperKey) -> bool {
+    let of: Modifier = match key {
+        .CapsLock => return false
+        .LeftControl | .RightControl => .Ctrl
+        .LeftShift | .RightShift => .Shift
+        .LeftOption | .RightOption => .Alt
+        .LeftCommand | .RightCommand => .Cmd
+    }
+    let right = key is .RightControl | .RightShift | .RightOption | .RightCommand
+    match g { .Tap { of: mine, right: side } => mine == of && side == right, .Both(mine) => mine == of, _ => false }
+}
+
+// The recognizer.
+
+/// The longest a press may be held, and the longest wait between two taps, in milliseconds.
+pub const TAP_MS: u64 = 300
+
+@derive(Copy, Eq, Hash, Show)
+pub enum GestureInput {
+    /// The modifier keys that are down now. The same as before says nothing.
+    Held { keys: ModKeys }
+    /// A key, a mouse button or another modifier (fn, Caps Lock) was pressed.
+    Other
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum GesturePhase {
+    /// Nothing is down.
+    Rest
+    /// Modifiers are going down, `keys` so far and none let go yet. `tapped` is the modifier whose lone
+    /// tap ended just before, so this may be its second.
+    Pressing { keys: ModKeys, since: u64, tapped: Option<Modifier> }
+    /// They are being let go: `left` are still down.
+    Lifting { keys: ModKeys, left: ModKeys, since: u64, tapped: Option<Modifier> }
+    /// One tap of `of` ended at `at`, with nothing since.
+    Tapped { of: Modifier, at: u64 }
+    /// Something else was pressed meanwhile: nothing counts until every modifier is up.
+    Spoiled
+}
+
+/// Takes one event in, at `at` milliseconds on a clock that only goes forward. Answers the gesture that
+/// just ended. A lone tap is answered at once, so a double tap is answered as a tap first.
+pub fn gesture_step(mut phase: GesturePhase, input: GestureInput, at: u64) -> Option<Gesture> {
+    let .Held(now) = input else {
+        phase = match phase { .Pressing { .. } | .Lifting { .. } | .Spoiled => .Spoiled, _ => .Rest }
+        return .None
+    }
+    match phase {
+        .Rest => if now.bits != 0 { phase = .Pressing { keys: now, since: at, tapped: .None } }
+        .Tapped { of, at: ended } => if now.bits != 0 { phase = .Pressing { keys: now, since: at, tapped: if at - ended <= TAP_MS { .Some(of) } else { .None } } }
+        .Pressing { keys, since, tapped } => {
+            if now.holds(keys) { phase = .Pressing { keys: now, since, tapped }; return .None }
+            // One let go as another goes down is neither.
+            if !keys.holds(now) { phase = .Spoiled; return .None }
+            return lifted(mut phase, keys, now, since, tapped, at)
+        }
+        .Lifting { keys, left, since, tapped } => {
+            if !left.holds(now) { phase = .Spoiled; return .None }
+            return lifted(mut phase, keys, now, since, tapped, at)
+        }
+        .Spoiled => if now.bits == 0 { phase = .Rest }
+    }
+    .None
+}
+
+/// `left` of the pressed `keys` are still down.
+priv fn lifted(mut phase: GesturePhase, keys: ModKeys, left: ModKeys, since: u64, tapped: Option<Modifier>, at: u64) -> Option<Gesture> {
+    if left.bits != 0 { phase = .Lifting { keys, left, since, tapped }; return .None }
+    phase = .Rest
+    if at - since > TAP_MS { return .None }
+    let made = gesture_of(keys)
+    if made is .Tap { of, .. } {
+        if tapped == .Some(of) { return .Some(.Double { of }) }
+        phase = .Tapped { of, at }
+    }
+    .Some(made)
+}
+
+// Listening.
+
+/// A running listener.
+@derive(Copy, Eq)
+pub struct GesturePort { pipe: Pipe, context: Ref }
+
+/// What the waiting worker keeps between gestures. Nothing on macOS, whose tap has its own memory.
+pub struct GestureWatch { x: Option<X11> = .None, held: ModKeys = ModKeys {}, phase: GesturePhase = .Rest }
+
+pub fn GestureWatch.new() -> GestureWatch { GestureWatch {} }
+
+/// Whether this session can tell a hotkey of modifiers alone, and who does.
+@derive(Eq, Show)
+pub enum GestureHome {
+    /// `Gestures` listens for it.
+    Listener
+    /// The desktop's own shortcut service takes it, like a chord.
+    Desktop
+    Nowhere { why: str }
+}
+
+pub fn gesture_home(session: bloodtype.platform.Session, g: Gesture) -> GestureHome {
+    if std.os.macos() || session.display is .X11 { return .Listener }
+    if !is_kde(session) { return .Nowhere { why: "This desktop doesn't let apps use a modifier key alone as a hotkey" } }
+    if g is .Together(_) { return .Desktop }
+    .Nowhere { why: "Plasma on Wayland lets apps use several modifiers together, but not a double tap or one side's key" }
+}
+
+/// Several modifiers as KGlobalAccel spells them: a Qt key sequence needs a key, so the last of
+/// Meta, Ctrl, Alt, Shift is one and the others are held (`normalizeKey` in kglobalacceld). It answers
+/// in this spelling whatever it is asked in.
+fn Gesture.qt(g: Gesture) -> u32 {
+    let .Together(set) = g else { return 0 }
+    // ⌥, ⌘, ⌃, ⇧, as `set` has them.
+    let masks: [u32; 4] = [0x0800_0000, 0x1000_0000, 0x0400_0000, 0x0200_0000]
+    let keys: [u32; 4] = [0x0100_0023, 0x0100_0022, 0x0100_0021, 0x0100_0020]
+    let out: u32 = 0
+    for i in 0u64..4 { if set >> i.to_u8() & 1 == 1 { out |= masks[i] } }
+    for i in [3u64, 0, 2, 1] { if set >> i.to_u8() & 1 == 1 { return out ^ masks[i] | keys[i] } }
+    out
+}
+
+pub shareable service Gestures {
+    /// Whether it may listen. On macOS that is the Input Monitoring permission; it never asks for it.
+    fn allowed() -> bool
+    /// Starts listening, and only listens: no key press waits for it or is changed. Waits a moment: call
+    /// it on a worker.
+    fn start(session: bloodtype.platform.Session) -> GesturePort fails { Refused }
+    /// Waits for the next gesture, or `.None` once stopped: call it on a worker of its own, always with
+    /// the same `watch`.
+    fn next(session: bloodtype.platform.Session, port: GesturePort, mut watch: GestureWatch) -> Option<Gesture>
+    fn stop(port: GesturePort)
+}
+
+pub layer Gestures.Native: Gestures needs { Cf, TapSys, MainSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    fn allowed() -> bool { mac_grants().input_monitoring }
+    fn start(session: bloodtype.platform.Session) -> GesturePort fails { Refused } {
+        if std.os.macos() { return mac_gestures_start()? }
+        if session.display is .Wayland { fail Refused { why: "Wayland doesn't tell apps which keys are pressed" } }
+        // Only to say now whether it can; the worker makes its own.
+        let x = x11_listener(session)?
+        close_raw(x.fd)
+        GesturePort { pipe: pipe_open()?, context: NIL }
+    }
+    fn next(session: bloodtype.platform.Session, port: GesturePort, mut watch: GestureWatch) -> Option<Gesture> {
+        if !std.os.macos() { return x11_gestures_next(session, port.pipe, mut watch) }
+        let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .None }
+        Gesture.parse(std.text.from_utf8_lossy(m.body))
+    }
+    fn stop(port: GesturePort) {
+        if std.os.macos() { mac_gestures_stop(port) } else { pipe_finish(port.pipe) }
+    }
+}

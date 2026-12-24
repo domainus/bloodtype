@@ -112,6 +112,7 @@ pub fn native_windows(s: State, mut sh: ui.app.Shell<Win, Msg>) {
             capacity: 1024
         })
     }
+    declare_region(s, mut sh)
     if s.native.position.is_moving() || camera_flashes(s) || s.notes.grab is .Some(_) { sh.every("native", std.time.millis(8), .Native(.Tick)) }
 }
 
@@ -136,6 +137,12 @@ pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bl
         for i in 0..chords.len() { chords[i].title = hotkey_info(s, s.native.hotkeys.bound[i].action).title }
         bloodtype.os.Hotkeys.bind(port, chords)
     } }
+    if s.host.picking.now is .Some(pick) && !pick.placed {
+        // Its place is counted from the main display, which may have changed.
+        let _ = r.with_window(.Launcher) { mut w => s.native.position.monitors = look_around(mut w).monitors }
+        s.host.picking.now = .Some(RegionPick { placed: true, ..pick.clone() })
+        return true
+    }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
     let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w)) }

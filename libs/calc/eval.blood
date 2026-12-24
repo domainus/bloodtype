@@ -27,7 +27,7 @@ struct Frame {
 }
 
 @derive(Copy)
-struct Typed { span: Span, in_query: bool }
+struct Typed { span: Span, in_query: bool, node: u32 }
 
 struct Run {
     frames: Vec<Frame> = []
@@ -201,6 +201,11 @@ fn World.eval(w: World, mut run: Run, e: u32, scope: u32, depth: u32) -> Value f
             let at = Instant { secs: w.zones.instant(w.zones.home, Civil { date: w.today(), secs }), nanos: 0 }
             .Moment(Moment { at, zone: w.zones.home, precision: .Minute })
         }
+        .Stamp(n) => {
+            run.clocked = true
+            .Moment(w.stamped(t.stamps[n])?)
+        }
+        .Joined { from, len } => w.joined(mut run, t.kids.view_of()[from..from + len], scope, depth)?
         .List { from, len } => .List(w.all(mut run, t.kids.view_of()[from..from + len], scope, depth)?)
         .Neg(x) => match w.eval(mut run, x, scope, depth)? {
             .Quantity(q) => .Quantity(Quantity { num: q.num.neg(), dims: q.dims })
@@ -215,17 +220,22 @@ fn World.eval(w: World, mut run: Run, e: u32, scope: u32, depth: u32) -> Value f
             if op == .And || op == .Or { return .Bool(w.decide(mut run, op, a, b, scope, depth)?) }
             let x = w.eval(mut run, a, scope, depth)?
             let y = w.eval(mut run, b, scope, depth)?
+            if e & QUERY != 0 && t.nodes[b & (QUERY - 1)] is .Num(n) { y = bare_step(x, t.nums[n]) ?? y }
             w.operate(op, move x, move y)?
         }
         .Beside { a, b } => {
             if w.offset(run, b, scope) is .Some(n) { return w.absolute(mut run, a, n, scope, depth)? }
+            if t.nodes[a & (QUERY - 1)] is .Clock { hour, minute, second } {
+                let unit = w.eval(mut run, b, scope, depth)?
+                if as_amount(hour, minute, second, unit) is .Some(n) { return w.operate(.Multiply, n.clone(), move unit)? }
+            }
             let x = w.eval(mut run, a, scope, depth)?
             let y = w.eval(mut run, b, scope, depth)?
             w.operate(.Multiply, move x, move y)?
         }
-        .To { a, b, label } => w.convert(mut run, a, b, Typed { span: label, in_query: e & QUERY != 0 }, scope, depth)?
+        .To { a, b, label } => w.convert(mut run, a, b, Typed { span: label, in_query: e & QUERY != 0, node: b }, scope, depth)?
         .Call { callee, from, len } => {
-            let .Function(f) = w.eval(mut run, callee, scope, depth)? else { fail Wrong.Said("only a function can be called") }
+            let f = w.callee(mut run, callee, len, scope, depth)?
             let args = w.all(mut run, t.kids.view_of()[from..from + len], scope, depth)?
             w.apply(mut run, f, move args, depth)?
         }
@@ -295,10 +305,12 @@ fn World.phrase(w: World, mut run: Run, id: u32, holes: [u32], in_query: bool, s
         let .Hole { name, wants } = part else { continue }
         let v = w.eval(mut run, holes[k], scope, depth)?
         if !wants.takes(v.kind()) { fail Wrong.Misfit { hole: name, wants, got: v.kind() } }
-        inner = run.with(inner, name, move v, .Some(Typed { span: Span { from: holes[k + 1], to: holes[k + 2] }, in_query }))
+        inner = run.with(inner, name, move v, .Some(Typed { span: Span { from: holes[k + 1], to: holes[k + 2] }, in_query, node: holes[k] }))
         k += 3
     }
     let out = w.any(mut run, w.g.phrases[id].body.view_of(), inner, deeper(depth)?)?
+    let set = w.g.phrases[id].set
+    if w.g.sets[set].as_of is .Some(_) { run.date(set) }
     run.leave(mark, out)
     out
 }
@@ -311,14 +323,22 @@ fn World.convert(w: World, mut run: Run, a: u32, b: u32, typed: Typed, scope: u3
     if right is .Function(f) { return w.apply(mut run, f, [left], depth)? }
     let from = left.as_quantity("to")?
     let target = right.as_quantity("to")?
-    if from.dims != target.dims { fail Wrong.Mismatch { doing: .Convert, a: from.dims, b: target.dims } }
     if target.num.is_zero() { fail Wrong.Said("divide by zero") }
+    // A pace is a speed the other way up (`13:24 min/mile in mph`). Never one unit alone: `1/2 cup to ml`
+    // would read as `1 / (2 cup)` turned over.
+    if from.dims != target.dims {
+        if from.dims.powers().len() < 2 || !from.dims.mul(target.dims, 1)?.is_none() { fail Wrong.Mismatch { doing: .Convert, a: from.dims, b: target.dims } }
+        from = Quantity { num: Num.int(1).div(from.num)?, dims: target.dims }
+    }
     let label = typed
     let zero: Option<Num> = .None
     if w.tree(b).nodes[b & (QUERY - 1)] is .Name { sym, .. } {
         let at = run.look(scope, sym)
         if at > 0 {
-            if run.frames[at - 1].typed is .Some(t) { label = t }
+            if run.frames[at - 1].typed is .Some(t) {
+                label = t
+                if w.offset(run, t.node, 0) is .Some(n) { zero = .Some(w.zero_of(mut run, n, depth)?) }
+            }
         } else if w.offset(run, b, scope) is .Some(n) {
             zero = .Some(w.zero_of(mut run, n, depth)?)
         }

@@ -1,0 +1,65 @@
+/// Importing MCP servers never loses what OpenCode's configuration has, nor shows a secret.
+namespace bloodtype.ai
+
+priv const THEIRS: str = "{\"mcpServers\":{\"files\":{\"command\":\"npx\",\"args\":[\"-y\",\"files\"],\"env\":{\"TOKEN\":\"s3cret\"}},\"web\":{\"url\":\"https://example.com/mcp?key=s3cret\",\"headers\":{\"Authorization\":\"Bearer s3cret\"}},\"bad\":{\"note\":1}}}"
+
+test "what is shown names variables and headers, never their values" {
+    let plan = plan_import("/c.json", "", THEIRS)?
+    assert(plan.adds.len() == 2 && plan.skips.len() == 1)
+    assert(plan.adds[0].shown == "files: npx -y files (sets: TOKEN)")
+    assert(plan.adds[1].shown == "web: https://example.com/mcp (sends: Authorization)")
+    for one in plan.adds { assert(!one.shown.contains("s3cret")) }
+}
+
+test "comments, settings and servers there stay" {
+    let config = "// mine\n{\n  \"model\": \"a/b\", // the \"mcp\": {\n  \"mcp\": {\n    /* all */\n    \"servers\": {\n      \"web\": { \"type\": \"remote\", \"url\": \"https://mine\" },\n    },\n  },\n}\n"
+    let plan = plan_import("/c.jsonc", config, THEIRS)?
+    assert(plan.adds.len() == 1 && plan.adds[0].name == "files")
+    let out = with_servers(config, plan.adds)?
+    assert(out.contains("// mine") && out.contains("/* all */") && out.contains("// the \"mcp\": {"))
+    let v = std.json.Value.parse(blanked(out))?
+    assert(text_at(v, "mcp/servers/web/url") == .Some("https://mine"))
+    assert(text_at(v, "mcp/servers/files/environment/TOKEN") == .Some("s3cret"))
+    assert(text_at(v, "model") == .Some("a/b"))
+}
+
+test "what is missing is made" {
+    for config in ["", "{}", "{ \"mcp\": {} }", "{ \"mcp\": { \"timeout\": 5 }, \"theme\": \"x\" }", "{\"model\":\"a/b\"}"] {
+        let plan = plan_import("/c.json", config, THEIRS)?
+        let v = std.json.Value.parse(blanked(with_servers(config, plan.adds)?))?
+        assert(text_at(v, "mcp/servers/files/type") == .Some("local"))
+        assert(text_at(v, "mcp/servers/web/type") == .Some("remote"))
+        if config.contains("timeout") { assert(at(v, "mcp/timeout") != .Null && text_at(v, "theme") == .Some("x")) }
+    }
+}
+
+test "a configuration it can't add to is left alone" {
+    let adds = plan_import("/c.json", "", THEIRS)?.adds
+    for config in ["[]", "{ \"mcp\": 3 }", "{ \"mcp\": { \"servers\": [] } }"] {
+        let refused = try { let _ = with_servers(config, adds)?; false } catch { CantImport { .. } => true }
+        assert(refused)
+    }
+    let refused = try { let _ = plan_import("/c.json", "{ oops", THEIRS)?; false } catch { CantImport { .. } => true }
+    assert(refused)
+}
+
+test "a confirmed import follows a link and keeps the file's permissions; a preview writes nothing" {
+    provide { std.sys.Host } {
+        let dir = "${bloodtype.platform.set("TMPDIR") ?? "/tmp"}/bloodtype-import-test-${std.sys.Clock.now()}"
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        std.sys.Fs.make_dir_all("${dir}/opencode")?
+        std.sys.Fs.make_dir_all("${dir}/dotfiles")?
+        std.sys.Fs.write_atomic("${dir}/theirs.json", THEIRS)?
+        put_whole("${dir}/dotfiles/real.jsonc", "{ // mine\n}\n", 0o600)?
+        std.sys.Fs.symlink("${dir}/dotfiles/real.jsonc", "${dir}/opencode/opencode.jsonc")?
+        let lookout = Lookout { registrations: ["${dir}/state", "${dir}/opencode"] }
+        assert(lookout.import_servers("${dir}/theirs.json", false)?.adds.len() == 2)
+        assert(std.sys.Fs.read_text("${dir}/dotfiles/real.jsonc")? == "{ // mine\n}\n")
+        assert(lookout.import_servers("${dir}/theirs.json", true)?.adds.len() == 2)
+        let now = std.sys.Fs.read_text("${dir}/dotfiles/real.jsonc")?
+        assert(now.contains("// mine") && now.contains("\"files\""))
+        assert(std.sys.Fs.read_link("${dir}/opencode/opencode.jsonc")? == "${dir}/dotfiles/real.jsonc")
+        assert(std.sys.Fs.stat("${dir}/dotfiles/real.jsonc")?.mode % 512 == 0o600)
+        assert(lookout.import_servers("${dir}/theirs.json", true)?.adds.is_empty())
+    }
+}

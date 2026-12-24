@@ -17,7 +17,7 @@ Blood Type runs natively on Wayland. The target is [Bazzite](https://bazzite.gg)
 
 Blood Type takes a session for Wayland when `WAYLAND_DISPLAY` is set, and for X11 otherwise. It knows Plasma and GNOME by `XDG_CURRENT_DESKTOP`.
 
-Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, and Open Camera.
+Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Search Contacts, Toggle Stage Manager, Dismiss Notifications and Auto Quit.
 
 ## What it needs
 
@@ -43,6 +43,7 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Switch Windows, running apps | none on Plasma; `xdotool` on X11 | Other Wayland desktops don't let an app list windows, and the command says so. |
 | The app a copy came from | `kdotool` or `xdotool` | Clipboard History's Disabled Applications needs it. |
 | Text in pictures | `tesseract` | Without it, pictures are read once it is installed. |
+| QR codes in pictures | `zbarimg` (zbar) | Without it, Copy Text from QR Code says what to install. |
 | Play, pause, next, previous | `gdbus`, and a player that speaks MPRIS | |
 | Bluetooth | `bluetoothctl` | |
 | Browser history, Firefox bookmarks | `sqlite3` | Open tabs are for macOS only. |
@@ -50,12 +51,30 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Focus | `kdotool` or `xdotool` | It blocks apps, not websites. |
 | Raycast extensions | [`bun`](https://bun.sh) | Parts made in Swift or for macOS alone don't run. |
 
-Window layouts and Auto Quit are for macOS only.
 | Choosing files | `zenity` or `kdialog` | |
 | Saved secrets | `secret-tool` (libsecret), and a wallet that answers it | |
 | Notifications | `notify-send` | |
+| Moving windows, window layouts, Move to Next Desktop | none on Plasma | Plasma on Wayland only. Blood Type loads a small script into KWin for each move and takes it out again. Elsewhere the command says that it needs Plasma. |
+
+Auto Quit and the grid overlay are for macOS only.
 
 On X11, `xdotool` (typing, windows), `xclip` (clipboard) and `xset` (displays) take the place of the Wayland tools.
+
+**Formatted text.** Clipboard History keeps HTML and RTF beside the text. To paste both, Blood Type offers them itself, through
+the compositor's data-control protocol (Plasma, wlroots), from a small process of its own (`bloodtype --offer-clipboard`) that ends
+with the next copy, as `wl-copy`'s does. On GNOME and on X11 only the plain text is pasted: `wl-copy` and `xclip` offer one form at a time.
+
+## Hotkeys of modifiers alone
+
+`bloodtype hotkeys bind` takes `double-alt`, `right-ctrl`, `both-shift` and `alt+cmd` (Alt and Super together). What works depends on the desktop, because a Wayland app hears no keys that aren't its own:
+
+- **Plasma on Wayland:** several modifiers together, such as `alt+cmd`, through KGlobalAccel. KWin sets no time limit on the press. It has no double taps, and doesn't tell left from right. Bind these on the command line: the recorder in Settings can't hear them.
+- **X11:** all of them, through XInput2. The recorder takes them too.
+- **GNOME and other Wayland desktops:** none.
+
+Where one can't work, Settings and `bloodtype hotkeys` say why. Blood Type never asks for root or for the `input` group.
+
+In a hotkey, `cmd` is the Super key, as Settings shows it. It used to be registered as Ctrl, so a hotkey saved as `cmd+…` before now moves from Ctrl to Super; write `ctrl+…` for Ctrl.
 
 ## Hotkeys outside Plasma
 
@@ -101,6 +120,18 @@ systemctl --user daemon-reload && systemctl --user restart bloodtype
 ```
 
 Any program you run can then type for you. `ydotool` presses the key where V is on a US keyboard, so with a layout that has V elsewhere (Dvorak) it presses the wrong one.
+
+## Calendars
+
+Linux has no calendar store that every app shares, so My Schedule reads calendar files. In Settings → Extensions →
+My Schedule, name folders with `.ics` files (vdirsyncer's work), single files, or links (`https:` or `webcal:`), with
+commas between them. A change in a folder shows at once; a link is read again after 15 minutes. A private link is a
+password to that calendar, and it is saved in Blood Type's settings as plain text. Nothing is written to a calendar.
+
+Whether you accepted an invitation is known only where the calendar is named by your address, as Google's are.
+
+"Show events in the system tray" needs a tray with StatusNotifierItem: Plasma has one; GNOME needs an extension. The
+tray shows only an icon, with the event in its tooltip and its menu.
 
 ## Install
 
@@ -201,6 +232,7 @@ import '/path/to/bloodtype/packaging/linux/ujust/bloodtype.just'
 - **`/usr` is read-only** on Bazzite. Put programs in `~/.local/bin` or install them with Homebrew. Layering with `rpm-ostree install` works for what has to be on the host, such as `kdotool`, but it slows updates and Bazzite advises against it in general.
 - **Homebrew** lives in `/home/linuxbrew/.linuxbrew`. The service has `/home/linuxbrew/.linuxbrew/bin` at the end of its `PATH`, so helpers from `brew install wl-clipboard` are found and the system's own programs win. Started from a terminal or the menu, Blood Type has that session's `PATH` instead.
 - **Flatpak apps** appear in the launcher like any other, from the menu entries Flatpak exports.
+- **A browser from Flatpak** can't start Blood Type's host for [web pages](browser.md) until you let it run commands outside its sandbox. That page says how, and what it costs.
 - **Blood Type as a Flatpak** isn't offered. A sandbox hides the host's programs, and nearly every feature above is one. It would need the session bus for KGlobalAccel and KWin, and leave to run host commands (`org.freedesktop.Flatpak`), which amounts to no sandbox.
 - **In a Distrobox** Blood Type can draw its window and reach the session bus, but it finds only the box's programs and menu entries, and `systemctl` and `loginctl` may not reach the host. Build there; run on the host.
 
@@ -281,6 +313,11 @@ On the same PC in a KWin 6.8.4 of its own that draws to no screen, with real key
 - Floating notes: drag, resize, close and open.
 - The Raycast Store: search, a page, Install, and Hacker News with its numbered SVG icons and live stories, also with Bun 1.3 and with no keyring running.
 - A Focus session: the form, the start, the time left, the end. Without `kdotool` it says that it can't block apps.
+- Window commands on KWrite: halves, sixths, fourths, thirds, Center, Maximize, Restore, Move to Next and Previous Desktop, Minimize on This Display.
+- Hotkeys with real keys: Super+K, and Alt and Super together. Alt+Super+X doesn't run the one for Alt+Super.
+- Paste Sequentially by hotkey into KWrite, three copies, newest first.
+- A daily note: Ctrl+B, Ctrl+K, Ctrl+Shift+9, Ctrl+Enter, lists going on with Enter.
+- The AI chat window opens in front. Plasma's settings pages are found, and a folder with an `.ics` file shows in My Schedule.
 
 With Plasma's KWin 6.7.6 in a container (Fedora 43), with no person or real keyboard:
 
@@ -294,17 +331,27 @@ With GNOME Shell in a container (Fedora 43), which had no XWayland:
 
 Strike a line off once someone has seen it work, and say on which image, desktop and compositor version.
 
+- The AI chat window: typing in it, that it keeps its size, and right-click menus.
+- System Settings pages in root search: Plasma's `kcm_*` pages open; GNOME's panels are listed and open.
+- An app's row: Hide, Quit, Force Quit, Restart; an app's hotkey hides it when it is in front. Unhide All Hidden Apps on Plasma.
 - After logging in again, Blood Type runs. With the service, Launch at Login in Settings shows on, and turning it off makes `systemctl --user is-enabled bloodtype` say `disabled` while Blood Type keeps running.
 - With `--no-unit`, Launch at Login in Settings writes an autostart entry that starts the installed wrapper, and the switch reads it back.
 - The summon hotkey over a full-screen game.
+- X11: a double tap of Alt, Right Ctrl alone and both Shifts, recorded in Settings and pressed in another app.
+- Plasma: Next Display, Resize Window and a window layout, with a maximized window, a tiled one and an app with a minimum size.
 - Picking a row in clipboard history by hand.
 - A password copied from KeePassXC itself stays out of the history.
 - `bloodtype actions plugin:system.` lists the system actions. Run each: displays off, hidden files, Show Desktop, lock, sleep, trash.
 - Log out with Blood Type started by the service: it asks logind to terminate the caller's session (`loginctl terminate-session auto`).
 - Clipboard History with a real copied picture and files, and pasting them.
+- Clipboard History with formatted text from Firefox and LibreOffice, pasted into both on Plasma.
+- Copying formatted text while Klipper runs, then quitting Blood Type: the text should stay.
+- A styled note: the caret in a heading and in code. A Wayland window has no input method yet, so words can't be composed in one.
+- Dictation with Press Return on: Return comes from the same bridge as the paste (`wtype`, `kwin-input`, `ydotool` or `dotool`).
 - Dictation from a real microphone, and a Focus session that blocks an app with `kdotool`. On Wayland a note is an ordinary window: KWin's Keep Above Others keeps it on top.
 - A `bloodtype://` link from a web page. Blood Type must be running already.
 - GNOME on a real computer: clipboard history through XWayland, pasting with `ydotool`, and the rest says why it doesn't work.
 - Hyprland or another desktop with the portal's shortcuts.
 - An X11 session: hotkeys, pasting and window switching as before.
 - A Deck image: Desktop Mode works, and going to Game Mode and back leaves one running Blood Type.
+- Web pages: a Chromium browser and Firefox connected, as a package and from Flatpak; the question in front of the browser on Plasma; a menu-bar command of a Raycast extension in the tray.

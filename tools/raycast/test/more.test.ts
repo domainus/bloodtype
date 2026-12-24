@@ -53,13 +53,22 @@ test("WindowManagement reads and moves windows", async () => {
   expect(p.called("Windows.SetFullscreen")).toEqual([[{ pid: 8, index: 1, id: 80 }, true]]);
 });
 
+test("BrowserExtension lists tabs by number and reads one", async () => {
+  const answer = (m: string) => (m === "Browser.Tabs" ? [{ id: "7.31", url: "https://a.example/", title: "A", active: true, browser: "Firefox" }] : m === "Browser.Content" ? { title: "A", url: "https://a.example/", text: "Hello" } : null);
+  const { p, said } = await run(`import { BrowserExtension } from "@raycast/api";`, `
+    const [tab] = await BrowserExtension.getTabs(); say([tab.id, tab.url, tab.active]);
+    say(await BrowserExtension.getContent({ tabId: tab.id, cssSelector: "main", format: "text" })); say(await BrowserExtension.getContent());
+    await BrowserExtension.getContent({ tabId: 9 }).catch((e) => say(e.message));`, { answer });
+  expect(said).toEqual([[1, "https://a.example/", true], "Hello", "Hello", "That tab isn't in the last list: call getTabs first"]);
+  expect(p.called("Browser.Content")).toEqual([[{ tab: "7.31", selector: "main", format: "text" }], [{}]]);
+});
+
 test("AI.ask answers whole and as an event, and useAI holds it", async () => {
   const answer = (m: string, a: any[]) => (m === "BloodType.Run" && a[0] === "ai.ask" ? { text: "Hi " + a[1].prompt } : null);
   const { said } = await run(`import { AI, BrowserExtension, environment } from "@raycast/api";`, `
     const asked = AI.ask("Ann", { model: AI.Model["OpenAI_GPT-4o"], creativity: AI.Creativity.Low }); asked.on("data", (t) => say(["data", t])); say(await asked);
-    say([environment.canAccess(AI), environment.canAccess(BrowserExtension)]);
-    await BrowserExtension.getTabs().catch((e) => say(e.message));`, { answer });
-  expect(said).toEqual([["data", "Hi Ann"], "Hi Ann", [true, false], "Blood Type has no browser extension, so it can't read browser tabs"]);
+    say([environment.canAccess(AI), environment.canAccess(BrowserExtension)]);`, { answer });
+  expect(said).toEqual([["data", "Hi Ann"], "Hi Ann", [true, true]]);
   const p = await sample(`import { Detail } from "@raycast/api"; import { useAI } from "@raycast/utils"; export default () => { const { data, isLoading } = useAI("Bo", { stream: true }); return <Detail markdown={isLoading ? "…" : data} />; };`, { answer });
   expect((await p.render("main")).markdown).toBe("Hi Bo");
 });

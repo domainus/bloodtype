@@ -105,9 +105,10 @@ pub struct ItemInfo {
     @std.Json(omit_empty: true) pub path: Option<str> = .None
     @std.Json(omit_empty: true) pub alias: Option<str> = .None
     @std.Json(omit_empty: true) pub hotkey: Option<str> = .None
-    /// A note (`notes.list`): when it changed, and how it starts, at most 4,000 bytes.
+    /// A note (`notes.list`): when it changed, how it starts, at most 4,000 bytes, and whether it is pinned.
     @std.Json(omit_empty: true) pub changed_ms: Option<u64> = .None
     @std.Json(omit_empty: true) pub text: Option<str> = .None
+    @std.Json(omit_empty: true) pub pinned: Option<bool> = .None
 }
 
 @derive(Eq, std.Json)
@@ -361,6 +362,8 @@ pub struct AiReport {
     /// Chats answering in the background, or that ended there unseen (each with its `state`),
     /// in the order `ai switch` visits them.
     pub background: Vec<ChatInfo> = []
+    /// Questions waiting for the answer before them.
+    @std.Json(omit_empty: true) pub waiting: Vec<str> = []
 }
 
 @derive(Eq, std.Json)
@@ -372,6 +375,20 @@ pub struct ChatInfo {
     /// Where a chat still answering, or one that ended in the background unseen, is; none for
     /// the rest.
     @std.Json(omit_empty: true) pub state: Option<AiState> = .None
+    @std.Json(omit_empty: true) pub project: Option<str> = .None
+    /// The chat it is a branch of.
+    @std.Json(omit_empty: true) pub branch_of: Option<str> = .None
+}
+
+/// One of Quick AI's projects.
+@derive(Eq, std.Json)
+pub struct ProjectInfo {
+    pub id: str
+    pub name: str
+    pub chats: u64
+    pub files: Vec<str> = []
+    @std.Json(omit_empty: true) pub model: Option<str> = .None
+    @std.Json(omit_empty: true) pub instructions: str = ""
 }
 
 /// How a turn's answer ended.
@@ -479,7 +496,12 @@ pub enum Reply {
     /// OpenCode's MCP servers (`ai.servers`): the last list it gave, and why the newest ask
     /// failed, if it did.
     Servers { servers: Vec<ServerInfo>, @std.Json(omit_empty: true) error: Option<str> = .None }
-    /// A headless question's whole answer (`ai.ask`).
+    /// The browsers and what they are used for (`browser.status`).
+    Browsers { @std.Json(flatten: true) report: BrowsersReport }
+    /// Quick AI's projects, and what it remembers.
+    Projects { projects: Vec<ProjectInfo> }
+    Memory { on: bool, facts: Vec<str>, proposed: Vec<str> }
+    /// A headless question's whole answer (`ai.ask`), or another long text.
     Answer { text: str }
     /// The pictures `preview` drew, one per thing asked for.
     Preview { shots: Vec<Shot> }

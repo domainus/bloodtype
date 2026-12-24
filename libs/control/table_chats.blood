@@ -1,0 +1,129 @@
+/// The table's rows for chats: branches, projects, memory and the chat window. A model may ask to keep a
+/// fact, and the rest is the user's own to do.
+namespace bloodtype.control
+
+priv fn chat_rows() -> Vec<Def> {
+    [
+        Def {
+            name: "ai.window", usage: "ai window [CHAT] [--on-top|--not-on-top]", example: "ai window"
+            about: "show the chat window, on CHAT when it's given; --on-top keeps it over other windows (macOS)"
+            plugin: .Act
+        }
+        Def {
+            name: "ai.edit", usage: "ai edit N TEXT...", example: "ai edit 1 In one sentence"
+            about: "ask question N (from 1) as TEXT, in a branch: the chat it's in stays as it is"
+            args: "{\"turn\":1,\"text\":\"In one sentence\"}"
+        }
+        Def {
+            name: "ai.branch", usage: "ai branch [N]", example: "ai branch 1"
+            about: "go on from answer N (or the last) in a branch of the chat"
+        }
+        Def {
+            name: "ai.unqueue", usage: "ai unqueue N", example: "ai unqueue 1"
+            about: "take question N of those waiting for the answer to end out"
+            args: "{\"n\":1}"
+        }
+        Def {
+            name: "ai.rename", usage: "ai rename CHAT TITLE...", example: "ai rename c1 Garden plans"
+            about: "name a chat"
+            args: "{\"chat\":\"c1\",\"title\":\"Garden plans\"}"
+        }
+        Def {
+            name: "ai.pin", usage: "ai pin|unpin CHAT", example: "ai pin c1"
+            about: "keep a chat at the top of the list, or not"
+            args: "{\"chat\":\"c1\",\"on\":true}"
+        }
+        Def {
+            name: "ai.export", usage: "ai export [CHAT]", example: "ai export"
+            about: "a whole chat as Markdown (the current one without CHAT)"
+            plugin: .Act, reply: "answer"
+        }
+        Def {
+            name: "ai.projects", usage: "ai projects", example: "ai projects"
+            about: "the projects: groups of chats with instructions, files and a model of their own"
+            reply: "projects"
+        }
+        Def {
+            name: "ai.project.new", usage: "ai project new NAME...", example: "ai project new Garden"
+            about: "make a project"
+            args: "{\"name\":\"Garden\"}"
+        }
+        Def {
+            name: "ai.project.set", usage: "ai project set PROJECT name|instructions|model [VALUE...]", example: "ai project set Garden instructions Speak plainly"
+            about: "change a project, for the chats begun in it from then on; model takes provider/model, or default"
+            args: "{\"project\":\"Garden\",\"key\":\"instructions\",\"value\":\"Speak plainly\"}"
+        }
+        Def {
+            name: "ai.project.add", usage: "ai project add PROJECT FILE...", example: "ai project add Garden /tmp/plan.txt"
+            about: "copy FILEs into a project: the first question of its chats is sent with them"
+            args: "{\"project\":\"Garden\",\"files\":[\"/tmp/plan.txt\"]}"
+        }
+        Def {
+            name: "ai.project.remove", usage: "ai project remove PROJECT FILENAME", example: "ai project remove Garden plan.txt"
+            about: "take a file out of a project"
+            args: "{\"project\":\"Garden\",\"file\":\"plan.txt\"}"
+        }
+        Def {
+            name: "ai.project.delete", usage: "ai project delete PROJECT", example: "ai project delete Garden"
+            about: "delete a project, its instructions and its files; its chats stay"
+            args: "{\"project\":\"Garden\"}"
+        }
+        Def {
+            name: "ai.project.chat", usage: "ai project chat PROJECT", example: "ai project chat Garden"
+            about: "start a new, empty chat in a project"
+            args: "{\"project\":\"Garden\"}"
+        }
+        Def {
+            name: "ai.project.move", usage: "ai project move CHAT PROJECT|none", example: "ai project move c1 Garden"
+            about: "put a chat in a project, or in none"
+            args: "{\"chat\":\"c1\",\"project\":\"Garden\"}"
+        }
+        Def {
+            name: "ai.instructions", usage: "ai instructions [TEXT...|none]", example: "ai instructions Answer in British English"
+            about: "your own instructions for every chat: print them, set them to TEXT, or clear them"
+            reply: "answer done"
+        }
+        Def {
+            name: "ai.memory", usage: "ai memory [list]", example: "ai memory"
+            about: "whether memory is on, the facts kept (they go to the model you chose, with every question) and those proposed"
+            reply: "memory"
+        }
+        Def {
+            name: "ai.memory.switch", usage: "ai memory on|off", example: "ai memory on"
+            about: "use the facts kept in every chat, and let the model propose more; off by default, and the facts stay when it goes off"
+            args: "{\"on\":true}"
+        }
+        Def {
+            name: "ai.memory.add", usage: "ai memory add FACT...", example: "ai memory add Lives in Oslo"
+            about: "keep a fact"
+            args: "{\"fact\":\"Lives in Oslo\"}"
+        }
+        Def {
+            name: "ai.memory.edit", usage: "ai memory edit N FACT...", example: "ai memory edit 1 Lives in Bergen"
+            about: "change fact N"
+            args: "{\"n\":1,\"fact\":\"Lives in Bergen\"}"
+        }
+        Def {
+            name: "ai.memory.delete", usage: "ai memory delete N|all", example: "ai memory delete 1"
+            about: "forget fact N, or all of them"
+            args: "{\"n\":1}"
+        }
+        Def {
+            name: "ai.memory.propose", usage: "ai memory propose FACT...", example: "ai memory propose Lives in Oslo"
+            about: "ask the user to keep a fact, as the model does"
+            ai: .Act, args: "{\"fact\":\"Lives in Oslo\"}"
+            tool: "Propose one lasting fact about the user to remember in later chats. Blood Type shows it to them and they decide; nothing is saved before that. Refused while memory is off."
+            params: [Param { name: "fact", kind: .Text, required: true, about: "One short sentence, such as `Prefers metric units.`" }]
+        }
+        Def {
+            name: "ai.memory.decide", usage: "ai memory keep|drop N", example: "ai memory keep 1"
+            about: "answer proposal N"
+            args: "{\"n\":1,\"keep\":true}"
+        }
+        Def {
+            name: "ai.servers.import", usage: "ai servers import FILE [--yes]", example: "ai servers import /tmp/mcp.json"
+            about: "show what the MCP servers in FILE (the mcpServers JSON other apps use) would add to OpenCode's configuration; --yes writes it"
+            args: "{\"file\":\"/tmp/mcp.json\"}", reply: "answer done"
+        }
+    ]
+}

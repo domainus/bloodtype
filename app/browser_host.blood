@@ -1,0 +1,94 @@
+/// `bloodtype browser-host`: the process a browser starts for Blood Type's extension. It passes lines between
+/// the extension (native messaging: a length, then JSON, on the standard streams) and the app that runs
+/// (the control socket), and decides nothing. It ends with the browser.
+namespace bloodtype
+
+/// Longer than anything the extension sends.
+priv const LONGEST_LINE: u64 = 4_194_304
+/// How often it looks for an app that isn't running.
+priv const LOOK_AGAIN_MS: i64 = 3000
+
+pub fn browser_host(data: str) -> u8 needs { std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+    let held = std.bytes.Bytes.new()
+    // The extension introduces itself first.
+    let .Some(hello) = next_line(mut held) else { return 0 }
+    let name = match bloodtype.browser.read_said(hello) { .Some(said) => said.name.clone(), .None => "" }
+    let id = "${std.sys.Process.pid()}"
+    let over = std.sync.Atomic.new<bool>(false)
+    scope(max_concurrency = 1) {
+        let orders = fork { pass_orders(data, id, name, over) }
+        while next_line(mut held) is .Some(said) { let _ = bloodtype.control.send(data, .Browser(.Say { browser: id.clone(), said })) }
+        over.store(true, .Release)
+        // The app answers the waiting `browser.next` when it hears this.
+        let _ = bloodtype.control.send(data, .Browser(.Say { browser: id.clone(), said: std.json.Value.parse("{\"type\":\"bye\"}") ?? .Null }))
+        let _ = orders.join()
+    }
+    0
+}
+
+/// Waits for what the app has for the extension, and hands it over.
+fn pass_orders(data: str, id: str, name: str, over: std.sync.Atomic<bool>) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+    let got: u64 = 0
+    let told = false
+    while !over.load(.Acquire) {
+        let reply = bloodtype.control.send(data, .Browser(.Next { browser: id.clone(), name: name.clone(), got }))
+        if over.load(.Acquire) { return }
+        if reply is .Answer { text } {
+            told = false
+            let news = try { std.json.decode<bloodtype.control.BrowserLines>(text)? } catch { std.json.Bad { .. } => continue }
+            for line in news.lines { if !write_line(line.encode()) { return } }
+            got = news.last
+            continue
+        }
+        // A quiet wait ran out: wait again.
+        if reply is .Error { code: .Timeout, .. } { continue }
+        got = 0
+        if !told { told = true; if !write_line("{\"type\":\"state\",\"app\":false,\"on\":false}") { return } }
+        std.tasks.sleep(std.time.millis(LOOK_AGAIN_MS)) ?? return
+    }
+}
+
+/// The extension's next message, or `.None` once the browser closed the stream.
+priv fn next_line(mut held: std.bytes.Bytes) -> Option<std.json.Value> needs { std.sys.Stdio } {
+    loop {
+        if held.len() >= 4 {
+            let size = line_size(held)
+            if size > LONGEST_LINE { return .None }
+            if held.len() >= 4 + size {
+                let text = std.text.from_utf8_lossy(held.view_of()[4..4 + size])
+                held.consume(4 + size)
+                return .Some(std.json.Value.parse(text) ?? .Null)
+            }
+        }
+        let got = try { std.sys.Stdio.read_in(mut held)? } catch { std.sys.IoError { .. } => return .None }
+        if got == 0 { return .None }
+    }
+}
+
+/// The length in front, low byte first as on every computer Blood Type runs on.
+priv fn line_size(b: std.bytes.Bytes) -> u64 {
+    b.byte(0).to_u64() + b.byte(1).to_u64() * 256 + b.byte(2).to_u64() * 65536 + b.byte(3).to_u64() * 16777216
+}
+
+priv fn framed(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+    out
+}
+
+priv fn write_line(text: str) -> bool needs { std.os.Libc } {
+    let out = framed(text)
+    let at: u64 = 0
+    while at < out.len() {
+        let n = try { std.os.Libc.write(1, out.view_of()[at..out.len()])?.to_u64() } catch { std.os.Errno { .. } => return false }
+        if n == 0 { return false }
+        at += n
+    }
+    true
+}
+
+test "a line's length goes before it, in bytes" {
+    let b = framed("{\"a\":\"é\"}")
+    assert(b.len() == 14 && line_size(b) == 10)
+}

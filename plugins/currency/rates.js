@@ -25,7 +25,31 @@ const FIAT_ALIASES = {
     usd: ["$", "dollar", "dollars"],
     gbp: ["£"],
     jpy: ["¥", "yen"],
+    krw: ["won"],
+    idr: ["rupiah"],
+    inr: ["rupee", "rupees"],
+    pln: ["zl", "zł", "zloty", "złoty"],
+    cny: ["yuan", "rmb", "renminbi"],
+    chf: ["franc", "francs"],
+    mxn: ["peso", "pesos"],
+    brl: ["real", "reais"],
+    rub: ["ruble", "rubles"],
+    try: ["lira"],
+    thb: ["baht"],
+    zar: ["rand"],
+    vnd: ["dong"],
+    ils: ["shekel", "shekels"],
+    huf: ["forint"],
+    sek: ["krona", "kronor"],
+    nok: ["krone", "kroner"],
 };
+
+/** Minor units: a name, its other spellings, and the currency it is a hundredth of. @type {[string, string[], string][]} */
+const MINOR = [
+    ["cents", ["cent"], "usd"],
+    ["pence", ["penny"], "gbp"],
+    ["euro_cents", ["euro_cent"], "eur"],
+];
 
 /** The coins the crypto set names, with extra spellings. */
 const COINS = {
@@ -67,7 +91,9 @@ function fxSet(table) {
         if (FIAT_ALIASES[name]) n.aliases = FIAT_ALIASES[name];
         names.push(n);
     }
-    return { id: "fx", asOf: table.asOf, names };
+    for (const [name, aliases, of] of MINOR) if (of === "eur" || rateText(table.rates[of])) names.push({ name, aliases, kind: "Unit", value: `${of} / 100` });
+    const phrases = ["euro cents", "euro cent"].map((pattern) => ({ pattern, body: "euro_cents" }));
+    return { id: "fx", asOf: table.asOf, names, phrases };
 }
 
 /**

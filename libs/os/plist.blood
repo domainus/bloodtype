@@ -1,61 +1,96 @@
-/// Property lists: the strings at the top of an `Info.plist`, which is all an app's description
-/// needs. Both forms are read, since Xcode ships binary ones and many tools write XML.
+/// Property lists, XML or binary, as macOS keeps them in bundles. Read from bytes, on any platform.
 namespace bloodtype.os
 
-/// The top dictionary's string entries. Anything that isn't a property list has none.
-pub fn plist_strings(bytes: [u8]) -> Map<str, str> {
+/// How deep a list may nest, and how many things it may hold in all: a binary one can name the same
+/// part again and again.
+priv const DEEPEST_PLIST: u64 = 16
+priv const MOST_PARTS: u64 = 100_000
+
+/// The whole list: dictionaries, arrays, strings and booleans. Anything else in it, and a list that
+/// can't be read, is null.
+pub fn plist(bytes: [u8]) -> std.json.Value {
     let magic: [u8] = "bplist00"
-    if bytes.len() > 40 && bytes[0..8] == magic { binary_strings(bytes) } else { xml_strings(bytes) }
-}
-
-/// Which element's text the scan is inside.
-@derive(Copy, Eq)
-priv enum Inside { Nothing, Key, Value }
-
-priv fn xml_strings(bytes: [u8]) -> Map<str, str> {
-    let out: Map<str, str> = []
+    if bytes.len() > 40 && bytes[0..8] == magic { return binary_plist(bytes) }
     let s = xml.Scanner.new()
     s.push(bytes)
     s.finish()
-    let depth: u64 = 0
-    let inside: Inside = .Nothing
-    let (key, value) = ("", "")
-    while true {
+    loop {
+        let .Some((kind, name)) = next_tag(mut s) else { return .Null }
+        if kind is .StartTag && name != "plist" { return xml_part(mut s, name, 0) }
+    }
+}
+
+/// Its strings, by key.
+pub fn plist_strings(bytes: [u8]) -> Map<str, str> {
+    let out: Map<str, str> = []
+    if plist(bytes) is .Object { keys, values } { for i in 0..keys.len() { if values[i].as_str() is .Some(text) { out.insert(keys[i].clone(), text) } } }
+    out
+}
+
+/// The next tag and its name, past any text; `.None` at the end or where the XML breaks.
+priv fn next_tag(mut s: xml.Scanner) -> Option<(xml.TokenKind, str)> {
+    loop {
+        let step = try { s.next()? } catch { _ => return .None }
+        let .Token(token) = step else { return .None }
+        if token.kind is .StartTag | .EndTag | .EmptyTag { return .Some((token.kind, std.text.from_utf8_lossy(token.qualified(s.buffer())))) }
+    }
+}
+
+/// What the element `name`, just opened, holds. Reads past its end tag.
+priv fn xml_part(mut s: xml.Scanner, name: str, depth: u64) -> std.json.Value {
+    if name == "string" { return .Str(xml_text(mut s)) }
+    if name == "dict" && depth < DEEPEST_PLIST {
+        let o = std.json.object()
+        let key = ""
+        loop {
+            let .Some((kind, tag)) = next_tag(mut s) else { return .Null }
+            if kind is .EndTag { return std.json.ObjectBuilder.finish(move o) }
+            if tag == "key" { key = if kind is .StartTag { xml_text(mut s) } else { "" }; continue }
+            let value = if kind is .EmptyTag { empty_part(tag) } else { xml_part(mut s, tag, depth + 1) }
+            o.push(key, value)
+        }
+    }
+    if name == "array" && depth < DEEPEST_PLIST {
+        let items = std.buf.new<std.json.Value>()
+        loop {
+            let .Some((kind, tag)) = next_tag(mut s) else { return .Null }
+            if kind is .EndTag { return .List { items: move items } }
+            items.push(if kind is .EmptyTag { empty_part(tag) } else { xml_part(mut s, tag, depth + 1) })
+        }
+    }
+    // Something not read here: past it.
+    let open: u64 = 1
+    while open > 0 {
+        let .Some((kind, _)) = next_tag(mut s) else { return .Null }
+        if kind is .StartTag { open += 1 } else if kind is .EndTag { open -= 1 }
+    }
+    .Null
+}
+
+priv fn empty_part(tag: str) -> std.json.Value { match tag { "true" => .Bool(true), "false" => .Bool(false), "string" => .Str(""), _ => .Null } }
+
+/// The text up to the next end tag.
+priv fn xml_text(mut s: xml.Scanner) -> str {
+    let out = ""
+    loop {
         let step = try { s.next()? } catch { _ => return out }
         let .Token(token) = step else { return out }
         let buf = s.buffer()
-        // `plist` is one level, its `dict` the second: only what sits right inside that counts.
         match token.kind {
-            .StartTag => {
-                depth += 1
-                let name = std.text.from_utf8_lossy(token.qualified(buf))
-                inside = if depth != 3 { .Nothing } else if name == "key" { .Key } else if name == "string" { .Value } else { .Nothing }
-                if inside is .Key { key = "" }
-                value = ""
-            }
-            .EndTag => {
-                if inside is .Value && !key.is_empty() { out.insert(key.clone(), value.clone()); key = "" }
-                inside = .Nothing
-                if depth > 0 { depth -= 1 }
-            }
-            .Text | .Cdata => {
-                let raw = token.content(buf)
-                let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
-                match inside { .Key => key.push(text), .Value => value.push(text), .Nothing => {} }
-            }
+            .Text => out.push(xml.decode(token.content(buf)))
+            .Cdata => out.push(std.text.from_utf8_lossy(token.content(buf)))
+            .EndTag => return out
             _ => {}
         }
     }
-    out
 }
 
 /// A binary property list's tables: where each object starts, and how wide the numbers are.
 priv struct Tables { count: u64, table: u64, offset_width: u64, ref_width: u64 }
 
 /// Apple's `CFBinaryPList.c`: a header, objects, a table of offsets and a 32-byte trailer. Every
-/// read is checked, so a cut or hostile file gives fewer strings rather than a trap.
-priv fn binary_strings(bytes: [u8]) -> Map<str, str> {
-    let out: Map<str, str> = []
+/// read is checked, so a cut or hostile file gives fewer parts rather than a trap.
+priv fn binary_plist(bytes: [u8]) -> std.json.Value {
     let end = bytes.len() - 32
     let t = Tables {
         offset_width: bytes[end + 6].to_u64()
@@ -63,17 +98,42 @@ priv fn binary_strings(bytes: [u8]) -> Map<str, str> {
         count: number(bytes, end + 8, 8) ?? 0
         table: number(bytes, end + 24, 8) ?? 0
     }
-    let top = number(bytes, end + 16, 8) ?? 0
-    let .Some(at) = object(bytes, t, top) else { return out }
-    if bytes[at] >> 4 != 0xD { return out }
-    let .Some((n, from)) = length(bytes, at) else { return out }
-    if n > 4096 { return out }
-    for i in 0..n {
-        let .Some(k) = number(bytes, from + i * t.ref_width, t.ref_width) else { return out }
-        let .Some(v) = number(bytes, from + (n + i) * t.ref_width, t.ref_width) else { return out }
-        if string_at(bytes, t, k) is .Some(key) && string_at(bytes, t, v) is .Some(value) { out.insert(key.clone(), value.clone()) }
+    let left = MOST_PARTS
+    binary_part(bytes, t, number(bytes, end + 16, 8) ?? 0, 0, mut left)
+}
+
+priv fn binary_part(bytes: [u8], t: Tables, index: u64, depth: u64, mut left: u64) -> std.json.Value {
+    if left == 0 || depth > DEEPEST_PLIST { return .Null }
+    left -= 1
+    let .Some(at) = object(bytes, t, index) else { return .Null }
+    match bytes[at] >> 4 {
+        0 => match bytes[at] { 8 => .Bool(false), 9 => .Bool(true), _ => .Null }
+        5 | 6 => match string_at(bytes, t, index) { .Some(text) => .Str(text.clone()), .None => .Null }
+        0xA => {
+            let items = std.buf.new<std.json.Value>()
+            if length(bytes, at) is .Some((n, from)) {
+                for i in 0..n {
+                    if left == 0 { break }
+                    let .Some(v) = number(bytes, from + i * t.ref_width, t.ref_width) else { break }
+                    items.push(binary_part(bytes, t, v, depth + 1, mut left))
+                }
+            }
+            .List { items: move items }
+        }
+        0xD => {
+            let o = std.json.object()
+            if length(bytes, at) is .Some((n, from)) {
+                for i in 0..n {
+                    if left == 0 { break }
+                    let .Some(k) = number(bytes, from + i * t.ref_width, t.ref_width) else { break }
+                    let .Some(v) = number(bytes, from + (n + i) * t.ref_width, t.ref_width) else { break }
+                    if string_at(bytes, t, k) is .Some(key) { o.push(key, binary_part(bytes, t, v, depth + 1, mut left)) }
+                }
+            }
+            std.json.ObjectBuilder.finish(move o)
+        }
+        _ => .Null
     }
-    out
 }
 
 /// A big-endian number `width` bytes wide.

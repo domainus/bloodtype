@@ -1,0 +1,8 @@
+/// `bloodtype.browser`: reading and controlling browser pages, without the look of it. Who may do what
+/// in which tab (`leases.blood`), the lines the browser's extension speaks (`speech.blood`), and
+/// where each browser wants to be told about its host (`hosts.blood`).
+Package {
+    name: "bloodtype.browser"
+    caps: []
+    test_deps: [Dep { name: "verify" }]
+}

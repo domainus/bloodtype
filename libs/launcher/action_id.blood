@@ -14,6 +14,8 @@ pub enum ActionId {
     App { id: str }
     /// A built-in command (`settings.open`).
     Command { id: str }
+    /// A page of the system's settings, by the id the OS opens it by.
+    Setting { id: str }
     /// A plugin command.
     PluginCommand { plugin: str, command: str }
     /// A plugin's root item.
@@ -22,6 +24,8 @@ pub enum ActionId {
     Fallback { plugin: str, fallback: str }
     /// A file or folder, opened in its default app.
     File { path: str }
+    /// A web page, by its whole `http` or `https` address.
+    Web { url: str }
     /// "Ask Linear": Quick AI with only that MCP server's tools.
     Ask { server: str }
 }
@@ -32,10 +36,12 @@ pub fn ActionId.text(a: ActionId) -> str {
         .Summon => "launcher.summon"
         .App(id) => "app:${id}"
         .Command(id) => "cmd:${id}"
+        .Setting(id) => "setting:${id}"
         .PluginCommand { plugin, command } => "plugin:${plugin}.${command}"
         .PluginItem { plugin, group, item } => "item:${plugin}/${group}/${item}"
         .Fallback { plugin, fallback } => "fallback:${plugin}.${fallback}"
         .File(path) => "file:${path}"
+        .Web(url) => "url:${url}"
         .Ask(server) => "ask:${server}"
     }
 }
@@ -49,6 +55,8 @@ pub fn ActionId.parse(text: str) -> Option<ActionId> {
     match cut.before {
         "app" => .Some(.App(rest))
         "cmd" => .Some(.Command(rest))
+        "setting" => .Some(.Setting(rest))
+        "url" => if rest.starts_with("https://") || rest.starts_with("http://") { .Some(.Web(rest)) } else { .None }
         "ask" => .Some(.Ask(rest))
         "file" => if rest.starts_with("/") { .Some(.File(rest)) } else { .None }
         "plugin" => {

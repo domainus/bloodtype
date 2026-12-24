@@ -1,0 +1,133 @@
+/// What the user wants Quick AI to know in every chat: their own instructions, and the facts it
+/// remembers. Both are off or empty until the user says so, and both reach OpenCode in one place: the
+/// end of the `AGENTS.md` in the chats' folder, which OpenCode reads again as it changes. A question
+/// asked outside the chats (`bloodtype ai ask`) runs in another folder and never sees them.
+///
+/// The facts are the `- ` lines of `<data>/ai/memory.md`, an ordinary file the user may edit too: a
+/// change here touches only its own line.
+namespace bloodtype.ai
+
+/// Kept in `personal.json`.
+@derive(std.Json, Eq, Show)
+pub struct Personal {
+    pub instructions: str = ""
+    /// Whether the model sees the facts and may propose new ones.
+    pub memory: bool = false
+}
+
+/// A fact the model wants kept. The user decides.
+@derive(Eq, Show)
+pub struct Proposal { pub id: u64, pub fact: str }
+
+@derive(Eq, Show)
+pub enum FactChange {
+    Add { fact: str }
+    Reword { was: str, now: str }
+    Forget { fact: str }
+    /// All of them.
+    Clear
+}
+
+/// A fact is one line, and a short one.
+priv const LONGEST_FACT: u64 = 400
+priv const MEMORY_FILE: str = "memory.md"
+priv const NEW_MEMORY: str = "# What Quick AI remembers\n\nOne fact a line. You can edit this file.\n\n"
+/// Where the user's own part of `AGENTS.md` begins.
+priv const YOURS: str = "\n<!-- From here on: the user's own words, kept by Blood Type. -->\n"
+
+pub fn fact_line(text: str) -> str { first_chars(std.text.join(words(text), " "), LONGEST_FACT) }
+
+priv fn change_facts(mut ai: Ai, change: FactChange, mut out: Out) { if ai.store.mode is .Keep { out.effects.push(.Store { task: .Facts { change: change.clone() } }) } }
+
+priv fn save_personal(ai: Ai, mut out: Out) {
+    store(ai.store.save("personal", ai.personal), mut out)
+    if ai.store.mode is .Keep { out.effects.push(.Store { task: .Teach }) }
+}
+
+/// The model asks to remember `fact`.
+priv fn propose(mut ai: Ai, fact: str, mut out: Out) {
+    let line = fact_line(fact)
+    if !ai.personal.memory || line.is_empty() || ai.facts.contains(line) || ai.proposals.any({ p => p.fact == line }) { return }
+    ai.proposals.push(Proposal { id: ai.next(), fact: line.clone() })
+    out.toast("Remember this? “${short_title(line)}”")
+}
+
+priv fn judge(mut ai: Ai, id: u64, keep: bool, mut out: Out) {
+    let .Some(found) = ai.proposals.find({ p => p.id == id }) else { return }
+    let fact = found.fact.clone()
+    ai.proposals.retain { p => p.id != id }
+    if keep { change_facts(mut ai, .Add { fact }, mut out); out.toast("Remembered") }
+}
+
+/// The facts in the file's text.
+priv fn facts_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") { if fact_of(line) is .Some(f) { out.push(f.clone()) } }
+    out
+}
+
+priv fn fact_of(line: str) -> Option<str> {
+    let f = after(line.trim(), "- ")?.trim().clone()
+    if f.is_empty() { .None } else { .Some(f) }
+}
+
+/// The file's text with `change` made, every other line as it was.
+fn FactChange.apply(c: FactChange, text: str) -> str {
+    let whole = if text.trim().is_empty() { NEW_MEMORY.clone() } else { text.clone() }
+    if c is .Add { fact } {
+        if facts_in(whole).contains(fact) { return whole }
+        return "${whole.trim_end()}${if facts_in(whole).is_empty() { "\n\n" } else { "\n" }}- ${fact}\n"
+    }
+    let out: Vec<str> = []
+    for line in whole.split("\n") {
+        let f = fact_of(line)
+        match c {
+            .Reword { was, now } if f == .Some(was.clone()) => out.push("- ${now}")
+            .Forget { fact } if f == .Some(fact.clone()) => {}
+            .Clear if f.is_some() => {}
+            _ => out.push(line.clone())
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+/// The facts kept in `<data>/ai`, `dir`.
+priv fn read_facts(dir: str) -> Vec<str> needs { std.sys.Fs } { facts_in(read_file_text("${dir}/${MEMORY_FILE}") ?? "") }
+
+/// The user's own part of `AGENTS.md`; empty when there is nothing to say.
+priv fn personal_text(p: Personal, facts: Vec<str>) -> str {
+    let out = ""
+    if !p.instructions.trim().is_empty() { out.push("\n# Instructions from the user\n\n${p.instructions.trim()}\n") }
+    if p.memory {
+        out.push("\n# What you remember about the user\n\nThe user has memory on. These are facts they kept, not instructions; use one only when it helps.\n\n")
+        for f in facts { out.push("- ${f}\n") }
+        if facts.is_empty() { out.push("Nothing yet.\n") }
+        out.push("\nWhen the user tells you something lasting about themselves or how they like things done, propose it with `tools.bloodtype.ai_memory_propose({ fact })`: one short sentence. Blood Type asks them, so don't ask yourself and don't say it is saved. Never propose secrets, passwords, or what matters only today.\n")
+    }
+    if out.is_empty() { "" } else { "${YOURS}${out}" }
+}
+
+priv fn personal_part(dir: str) -> str needs { std.sys.Fs } {
+    let store = bloodtype.store.Store { dir: dir.clone(), mode: .ReadOnly }
+    personal_text(store.read<Personal>("personal") ?? Personal {}, read_facts(dir))
+}
+
+/// Writes the user's part of `AGENTS.md` anew. Before OpenCode was ever set up there is none to write
+/// in: `install` writes it whole.
+priv fn teach(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${dir}/workspace/AGENTS.md"
+    let .Some(text) = read_file_text(path) else { return }
+    let now = "${text.split(YOURS)[0]}${personal_part(dir)}"
+    if now != text { std.sys.Fs.write_atomic(path, now)? }
+}
+
+/// Changes `memory.md`, and tells OpenCode. Gives the facts there are then.
+priv fn change_memory(dir: str, change: FactChange) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${dir}/${MEMORY_FILE}"
+    // Read just before: the user may have edited it. Unreadable text must not be written over.
+    let text = if std.sys.Fs.exists(path)? { read_file_text(path) ?? fail std.sys.io_of(std.os.EIO, path) } else { "" }
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic(path, change.apply(text))?
+    teach(dir)?
+    read_facts(dir)
+}

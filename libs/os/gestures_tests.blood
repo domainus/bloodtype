@@ -1,0 +1,150 @@
+namespace bloodtype.os
+
+priv fn g(text: str) -> Gesture { Gesture.parse(text) ?? .Double { of: .Shift } }
+priv fn caps(text: str, macos: bool) -> str { std.text.join(g(text).caps(macos), " ") }
+priv fn raw(kind: u8, code: u8) -> Vec<u8> {
+    let p: Vec<u8> = [35]
+    for _ in 1..32 { p.push(0) }
+    p[8] = kind
+    p[16] = code
+    p
+}
+priv fn desk(desktop: str, display: bloodtype.platform.Display) -> bloodtype.platform.Session { bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [desktop.clone()], display, pictures: "", shell: "", path: [] } }
+
+test "a hotkey of modifiers reads back as it is saved, however it is spelled" {
+    let same: [(str, str); 12] = [
+        ("double-alt", "double-alt"), ("alt alt", "double-alt"), ("⌥⌥", "double-alt"), ("cmd+cmd", "double-cmd"), ("double option", "double-alt")
+        ("right-cmd", "right-cmd"), ("Right Command", "right-cmd"), ("left shift", "left-shift"), ("both-ctrl", "both-ctrl")
+        ("cmd+alt", "alt+cmd"), ("⌘⌥", "alt+cmd"), ("shift+ctrl+alt+super", "alt+cmd+ctrl+shift")
+    ]
+    for s in same {
+        let .Some(g) = Gesture.parse(s.0) else { assert(false); return }
+        assert(g.text() == s.1 && Gesture.parse(g.text()) == .Some(g))
+    }
+    // `left+alt` is a chord: ⌥ and the left arrow.
+    for chord in ["alt", "", "alt+space", "cmd+left", "left+alt", "alt+alt+alt", "right", "double-k", "f5"] { assert(Gesture.parse(chord) is .None) }
+}
+
+test "keycaps name the side" {
+    assert(caps("right-cmd", true) == "R⌘" && caps("both-cmd", true) == "L⌘ R⌘" && caps("double-alt", true) == "⌥ ⌥" && caps("alt+cmd", true) == "⌥ ⌘")
+    assert(caps("right-ctrl", false) == "Right Ctrl" && caps("alt+cmd", false) == "Alt Super")
+}
+
+test "a tap can't stand beside a double tap of its key" {
+    assert(g("right-alt").clashes(g("double-alt")) && g("double-alt").clashes(g("left-alt")))
+    assert(!g("right-alt").clashes(g("double-cmd")) && !g("both-alt").clashes(g("double-alt")) && !g("right-alt").clashes(g("left-alt")))
+    assert(g("right-cmd").needs_key(.RightCommand) && g("both-cmd").needs_key(.RightCommand))
+    assert(!g("left-cmd").needs_key(.RightCommand) && !g("double-cmd").needs_key(.RightCommand) && !g("right-cmd").needs_key(.CapsLock))
+}
+
+/// What the user really did: every key's moves with their times, which the answer is checked against.
+@derive(Copy, Eq, Hash, Show)
+priv struct Deed { what: DeedKind, at: u64 }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum DeedKind { Flip { key: ModKeys }, Key }
+
+@derive(Eq, Hash, Show)
+priv struct Hands { phase: GesturePhase, down: ModKeys, now: u64, log: Vec<Deed>, made: Option<Gesture> }
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Move { what: DeedKind, after: u64 }
+
+priv struct Typist {}
+
+priv const L_ALT: ModKeys = ModKeys { bits: 1 }
+priv const R_ALT: ModKeys = ModKeys { bits: 2 }
+priv const L_CMD: ModKeys = ModKeys { bits: 4 }
+
+/// The last whole press in `log[..end]`: from the last moment nothing was down to `end`, where nothing is
+/// again. Which keys it had, when it began and how many deeds it took; `.None` if anything spoils it.
+priv fn last_press(log: [Deed], end: u64) -> Option<(ModKeys, u64, u64)> {
+    let down = ModKeys {}
+    let from: u64 = 0
+    for i in 0..end {
+        if down.bits == 0 { from = i }
+        if log[i].what is .Flip(key) { down = ModKeys { bits: down.bits ^ key.bits } }
+    }
+    if down.bits != 0 || end == 0 { return .None }
+    let all = ModKeys {}
+    let lifting = false
+    for i in from..end {
+        let .Flip(key) = log[i].what else { return .None }
+        let up = down.bits & key.bits != 0
+        // Nothing goes down once one came up.
+        if !up && lifting { return .None }
+        if up { lifting = true }
+        down = ModKeys { bits: down.bits ^ key.bits }
+        all = all.with(key)
+    }
+    if log[end - 1].at - log[from].at > TAP_MS { .None } else { .Some((all, log[from].at, from)) }
+}
+
+/// What the log calls for, worked out from the whole of it.
+priv fn called_for(log: [Deed]) -> Option<Gesture> {
+    let .Some((keys, began, from)) = last_press(log, log.len()) else { return .None }
+    match keys.bits {
+        3 => .Some(.Both { of: .Alt })
+        1 | 2 | 4 => {
+            let of: Modifier = if keys.bits == 4 { .Cmd } else { .Alt }
+            if from > 0 { if last_press(log, from) is .Some((first, _, start)) {
+                let twin = if keys.bits == 4 { first.bits == 4 } else { first.bits == 1 || first.bits == 2 }
+                // The second of a pair begins no pair of its own.
+                if twin && began - log[from - 1].at <= TAP_MS && !(called_for(log[0..from]) is .Some(.Double(_))) { let _ = start; return .Some(.Double { of }) }
+            } }
+            .Some(.Tap { of, right: keys.bits == 2 })
+        }
+        _ => .Some(.Together { set: 3 })
+    }
+}
+
+impl verify.Model<Hands, Move> for Typist {
+    fn init(_m: Self, mut out: Vec<Hands>) { out.push(Hands { phase: .Rest, down: ModKeys {}, now: 1000, log: [], made: .None }) }
+    fn actions(_m: Self, s: Hands, mut out: Vec<Move>) {
+        if s.log.len() == 6 { return }
+        for after in [40u64, 400] {
+            for key in [L_ALT, R_ALT, L_CMD] { out.push(Move { what: .Flip { key }, after }) }
+            out.push(Move { what: .Key, after })
+        }
+    }
+    fn step(_m: Self, s: Hands, a: Move) -> Option<Hands> {
+        let h = s.clone()
+        h.now += a.after
+        h.log.push(Deed { what: a.what, at: h.now })
+        let input: GestureInput = match a.what {
+            .Flip(key) => { h.down = ModKeys { bits: h.down.bits ^ key.bits }; .Held { keys: h.down } }
+            .Key => .Other
+        }
+        h.made = gesture_step(mut h.phase, input, h.now)
+        // The tap keeps the phase as numbers.
+        if unpack_phase(pack_phase(h.phase)) != h.phase { return .None }
+        .Some(h)
+    }
+    fn check(_m: Self, s: Hands, mut broken: Vec<verify.FailureId>) {
+        if s.made != called_for(s.log) { broken.push(verify.FailureId.invariant("gesture", .Custom("a gesture is told exactly when the whole of what was pressed is one"))) }
+        if s.down.bits == 0 && !(s.phase is .Rest | .Tapped) { broken.push(verify.FailureId.invariant("gesture", .Custom("with nothing down, nothing is half done"))) }
+    }
+}
+
+test "every way to press three modifiers and a key gives what it should" {
+    let _ = verify.spec<Typist, Hands, Move>(Typist {}).explore(name: "gesture")
+}
+
+test "macOS's flags and X's raw events say which side" {
+    assert(mod_keys(0x10_0010) == ModKeys.of(.Cmd, true) && mod_keys(0x8_0060) == ModKeys.of(.Alt, false).with(ModKeys.of(.Alt, true)))
+    assert(mod_keys(0x2_0000) == ModKeys.of(.Shift, false) && mod_keys(0x1_0000) == ModKeys {})
+    let held = ModKeys {}
+    assert(x11_gesture_input(mut held, raw(13, 134)) == .Some(.Held { keys: ModKeys.of(.Cmd, true) }))
+    assert(x11_gesture_input(mut held, raw(13, 38)) == .Some(.Other) && x11_gesture_input(mut held, raw(14, 38)) is .None)
+    assert(x11_gesture_input(mut held, raw(15, 1)) == .Some(.Other) && x11_gesture_input(mut held, raw(15, 5)) is .None)
+    assert(x11_gesture_input(mut held, raw(14, 134)) == .Some(.Held { keys: ModKeys {} }))
+}
+
+test "Plasma takes several modifiers, and the rest say why not" {
+    let several = Gesture.Together { set: 3 }
+    // Meta+Alt, Ctrl+Meta, Ctrl+Alt, as KGlobalAccel 6.8 answered them.
+    assert(several.qt() == 285212707 && Gesture.Together { set: 6 }.qt() == 285212705 && Gesture.Together { set: 5 }.qt() == 83886115)
+    if std.os.macos() { return }
+    assert(gesture_home(desk("KDE", .Wayland), several) is .Desktop && gesture_home(desk("KDE", .X11), several) is .Listener)
+    assert(gesture_home(desk("KDE", .Wayland), .Double { of: .Alt }) is .Nowhere(_) && gesture_home(desk("GNOME", .Wayland), several) is .Nowhere(_))
+}

@@ -52,10 +52,10 @@ pub fn DeepLink.parse(url: str) -> Result<DeepLink, str> {
     .Ok(.Run { id, text, arguments })
 }
 
-/// Whether a link may ask to run it: not a file by its path, and not what changes Blood Type itself.
+/// Whether a link may ask to run it: not a file by its path or a web page, and not what changes Blood Type itself.
 pub fn linkable(id: ActionId) -> bool {
     match id {
-        .Summon | .File(_) => false
+        .Summon | .File(_) | .Web(_) => false
         .Command(name) => !["shell.", "settings.", "diag.", "window."].any({ own => name.starts_with(own) })
         _ => true
     }

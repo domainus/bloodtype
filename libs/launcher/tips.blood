@@ -8,7 +8,7 @@ pub const REST_MS: u64 = 500
 
 /// Which window a tooltip shows in.
 @derive(Copy, Eq, Show)
-pub enum TipHome { Launcher, Settings, Note }
+pub enum TipHome { Launcher, Settings, Note, Chat }
 
 /// Something with a tooltip: its words, and where it is in its window.
 @derive(Eq, Show)

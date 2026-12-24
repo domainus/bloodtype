@@ -1,0 +1,145 @@
+/// Branches: an earlier question asked in other words, or a chat taken another way from one of its
+/// answers. The chat it came from stays as it was, and the new one is a chat of its own with a copy of
+/// the turns they share. Its OpenCode session is a fork of the other's, made when its first question
+/// goes out, so the model remembers just those turns.
+namespace bloodtype.ai
+
+/// Where a chat parted from another: it shares the turns before `turn` (from 0) with `chat`.
+@derive(std.Json, Eq, Show)
+pub struct Parting {
+    pub chat: str
+    pub turn: u64
+    /// The first chat of the whole family, which may be gone.
+    pub root: str
+}
+
+/// What a fork needs: the session, and the questions it keeps.
+@derive(Eq)
+pub struct Fork {
+    pub session: str
+    pub kept: Vec<Kept>
+}
+
+/// A question as its session may know it: by id, or in a chat saved before ids were kept, by its words.
+@derive(Eq)
+pub struct Kept { pub message: str, pub text: str }
+
+/// The other ways a turn went, the one showing at `at`: "2 of 3" and what ‹ and › go to.
+@derive(Eq, Show)
+pub struct Versions { pub chats: Vec<str>, pub at: u64 }
+
+/// A chat of `from`'s first `turn` turns.
+priv fn part(from: Chat, turn: u64, id: str, now_ms: u64) -> Chat {
+    let c = from.clone()
+    c.id = id.clone()
+    c.updated_ms = now_ms
+    c.turns.truncate(turn)
+    c.parted = .Some(Parting { chat: from.id.clone(), turn, root: from.root() })
+    c.session = .None
+    // A branch of a branch that has asked nothing yet forks what that one would have.
+    c.fork = if turn == 0 { .None } else if from.session.is_some() { from.session.clone() } else { from.fork.clone() }
+    if c.fork.is_none() { c.model = .None }
+    // Another first question names it anew.
+    if turn == 0 { c.title = "" }
+    c
+}
+
+/// The first chat of `c`'s family.
+pub fn Chat.root(c: Chat) -> str { if c.parted is .Some(p) { p.root.clone() } else { c.id.clone() } }
+
+/// Asks question `turn` (from 0) of the chat showing again as `text`, in a branch.
+priv fn edit_question(mut ai: Ai, turn: u64, text: str, now_ms: u64, mut out: Out) {
+    if turn >= ai.live.chat.turns.len() { out.toast("There is no such question"); return }
+    let files = ai.live.chat.turns[turn].files.clone()
+    if text.trim().is_empty() && files.is_empty() { return }
+    let chat = part(ai.live.chat, turn, chat_id(ai, now_ms), now_ms)
+    let _ = show(mut ai, Live { chat }, mut out)
+    let _ = ask(mut ai, text, move files, now_ms, mut out)
+}
+
+/// Shows a branch that goes on from answer `turn` (from 0) of the chat showing.
+priv fn branch(mut ai: Ai, turn: u64, now_ms: u64, mut out: Out) {
+    let turns = ai.live.chat.turns.clone()
+    if turn >= turns.len() { out.toast("There is no such answer"); return }
+    if turns[turn].reply.end is .Open { out.toast(BUSY); return }
+    let chat = part(ai.live.chat, turn + 1, chat_id(ai, now_ms), now_ms)
+    let _ = show(mut ai, Live { chat }, mut out)
+    ai.last_ms = now_ms
+    ai.live.save(mut out)
+    out.toast("Branched: the chat you left is unchanged")
+}
+
+/// The chats that hold another version of turn `turn` of chat `id`, oldest first; none when there is
+/// only the one.
+pub fn Ai.versions(ai: Ai, id: str, turn: u64) -> Option<Versions> {
+    // Most chats never part, and this is asked for every turn drawn.
+    if !(ai.chats.any { e => e.parted.is_some() }) { return .None }
+    let owner = holder(ai.chats, id, turn, true)
+    let shown = holder(ai.chats, id, turn, false)
+    let chats: Vec<str> = []
+    for e in ai.chats {
+        if e.turns <= turn { continue }
+        if e.id == owner || (e.parted is .Some(p) && p.turn == turn && holder(ai.chats, e.id, turn, true) == owner) { chats.push(e.id.clone()) }
+    }
+    chats.sort_by { (a: str, b: str) -> Ordering => if a == owner { .Less } else if b == owner { .Greater } else { std.text.cmp(a, b) } }
+    if chats.len() < 2 { return .None }
+    for i in 0..chats.len() { if chats[i] == shown { return .Some(Versions { chats, at: i }) } }
+    .None
+}
+
+/// Whose turn `turn` of chat `id` is: the chat it was asked in. With `first`, the one that turn's other
+/// versions parted from.
+priv fn holder(chats: Vec<Entry>, id: str, turn: u64, first: bool) -> str {
+    let now = id.clone()
+    for _ in 0..chats.len() {
+        let next: Option<str> = .None
+        for e in chats { if e.id == now && e.parted is .Some(p) && (turn < p.turn || first && turn == p.turn) { next = .Some(p.chat.clone()) } }
+        let .Some(up) = next else { break }
+        now = up
+    }
+    now
+}
+
+/// The message a fork that keeps `kept` stops before: the question after the last of them. A session
+/// may hold more questions than its chat shows (one asked again), so they are found in order. `.None`
+/// keeps the whole session.
+priv fn fork_before(asked: Vec<Kept>, kept: Vec<Kept>) -> Option<str> {
+    let next: u64 = 0
+    for n in 0..kept.len() {
+        let k = kept[n].clone()
+        let found: Option<u64> = .None
+        for i in next..asked.len() { if found is .None && !k.message.is_empty() && asked[i].message == k.message { found = .Some(i) } }
+        if found is .None {
+            let i = next
+            while i < asked.len() && !same_text(asked[i], k) { i += 1 }
+            // Asked again: the last answer is the one kept.
+            while i + 1 < asked.len() && same_text(asked[i + 1], k) && !(n + 1 < kept.len() && same_text(kept[n + 1], k)) { i += 1 }
+            if i < asked.len() { found = .Some(i) }
+        }
+        if found is .Some(i) { next = i + 1 }
+    }
+    if next < asked.len() { .Some(asked[next].message.clone()) } else { .None }
+}
+
+priv fn same_text(a: Kept, b: Kept) -> bool { a.text.trim() == b.text.trim() }
+
+/// Forks `fork.session` and gives the new session's id. OpenCode names it, so a broken connection isn't
+/// tried again: that could make a second one.
+fn Server.fork_session(s: Server, fork: Fork) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { WireError } {
+    let at_path = "/api/session/${encoded(fork.session)}"
+    let asked: Vec<Kept> = []
+    let page = "order=asc&limit=200"
+    loop {
+        let found = s.json(.Get, "${at_path}/message?${page}", .None, ASK_MS)?
+        for m in list_at(found, "data") {
+            if text_at(m, "type") is .Some(kind) && kind == "user" { asked.push(Kept { message: text_at(m, "id") ?? "", text: text_at(m, "text") ?? "" }) }
+        }
+        let .Some(cursor) = text_at(found, "cursor/next") else { break }
+        if list_at(found, "data").is_empty() { break }
+        page = "limit=200&cursor=${encoded(cursor)}"
+    }
+    let body: Vec<(str, std.json.Value)> = []
+    if fork_before(asked, fork.kept) is .Some(message) { body.push(("before", .Str(message))) }
+    let made = s.json(.Post, "${at_path}/fork", .Some(json_object(move body)), ASK_MS)?
+    text_at(made, "data/id") ?? fail WireError.Shape { why: "a fork with no id" }
+}

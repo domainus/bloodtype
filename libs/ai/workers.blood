@@ -68,12 +68,21 @@ priv fn Server.send(s: Server, out: Outgoing, places: Places, post: |Event| -> (
             .None => {
                 let id = s.new_session(out, places.workspace())?
                 post(.SessionCreated { chat: out.chat.clone(), ask: out.ask, session: id.clone() })
-                session = .Some(id)
+                session = .Some(id.clone())
+                // A fork comes on the model of the chat it's from.
+                if out.fork.is_some() && out.model is .Some(m) {
+                    try { s.switch_model(id, m)? } catch { e => fail Undone { why: "OpenCode couldn't switch to ${m.text()}: ${e.message()}" } }
+                }
             }
         }
         let files: Vec<std.json.Value> = []
-        for a in out.question.files { files.push(try { attachment_wire(a)? } catch { CantAttach { why } => fail Undone { why: why.clone() } }) }
-        try { s.prompt(session ?? "", out.question.text, move files)? } catch { e => fail Undone { why: "OpenCode didn't take the question: ${e.message()}" } }
+        // The project's files come first, with the first question of its session.
+        let given: Vec<Attachment> = if session == out.session { [] } else if out.context is .Some(c) { c.files.clone() } else { [] }
+        given.append_move(out.question.files.clone())
+        for a in given { files.push(try { attachment_wire(a)? } catch { CantAttach { why } => fail Undone { why: why.clone() } }) }
+        let message = try { new_id("msg_", false)? } catch { e => fail Undone { why: e.message() } }
+        post(.Numbered { chat: out.chat.clone(), ask: out.ask, message: message.clone() })
+        try { s.prompt_as(session ?? "", message, out.question.text, move files)? } catch { e => fail Undone { why: "OpenCode didn't take the question: ${e.message()}" } }
         .Ok(())
     } catch { Undone { why } => .Err(why.clone()) }
     post(.Sent { chat: out.chat.clone(), ask: out.ask, session, result })
@@ -85,6 +94,7 @@ priv struct Undone { why: str }
 priv fn Server.new_session(s: Server, out: Outgoing, folder: str) -> str
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Undone } {
     make_folder(folder)?
+    if out.fork is .Some(fork) { return try { s.fork_session(fork)? } catch { e => fail Undone { why: "OpenCode couldn't branch the chat: ${e.message()}" } } }
     let rules: Option<std.json.Value> = .None
     if !out.scope.is_empty() {
         // Asked for again, so a server added since the list was read is left out too.
@@ -95,6 +105,7 @@ priv fn Server.new_session(s: Server, out: Outgoing, folder: str) -> str
     try {
         let id = new_id("ses_", true)?
         s.create_session(folder, id, out.title, out.model, rules)?
+        if out.context is .Some(c) { s.tell(id, c.text(), "Project: ${c.name}")? }
         id
     } catch { e => fail unstarted(e) }
 }
@@ -130,21 +141,35 @@ priv fn attachments(dir: str) -> str { "${dir}/attachments" }
 pub fn Disk.run(task: Disk, store: bloodtype.store.Store) -> Option<Event> needs { std.sys.Fs } {
     match task {
         .Write { change } => try { change.run()? } catch { std.sys.IoError { kind, .. } => return .Some(.Trouble { why: "Couldn't save the chat: ${kind}" }) }
-        .Forget { chat } => {
-            if store.read_blob(chat_blob(chat)) is .Some(bytes) && Chat.read(bytes) is .Some(c) {
-                for t in c.turns { for a in t.files { remove_kept(store, a) } }
+        .Forget { chat, kin } => {
+            let gone = files_of(store, chat)
+            if !gone.is_empty() {
+                let shared: Vec<str> = []
+                for other in kin { for a in files_of(store, other) { shared.push(a.path.clone()) } }
+                for a in gone { if !shared.contains(a.path) { remove_kept(store, a) } }
             }
             if store.mode is .Keep { std.sys.Fs.remove("${store.dir}/${chat_blob(chat)}") ?? () }
         }
         .Discard { file } => remove_kept(store, file)
+        .Facts { change } => if store.mode is .Keep {
+            return .Some(try { Event.FactsCame { facts: change_memory(store.dir, change)? } } catch { std.sys.IoError { kind, .. } => .Trouble { why: "Couldn't change what is remembered: ${kind}" } })
+        }
+        .Teach => if store.mode is .Keep { try { teach(store.dir)? } catch { std.sys.IoError { kind, .. } => return .Some(.Trouble { why: "Couldn't tell OpenCode your instructions: ${kind}" }) } }
         .Open { chat } => return .Some(.Opened { chat: chat.clone(), found: read_chat(store, chat) })
-        .Read { ask, chat } => return .Some(.Read { ask, chat: chat.clone(), found: read_chat(store, chat) })
+        .Read { ask, chat, markdown } => return .Some(.Read { ask, chat: chat.clone(), found: read_chat(store, chat), markdown })
     }
     .None
 }
 
 priv fn read_chat(store: bloodtype.store.Store, chat: str) -> Option<Chat> needs { std.sys.Fs } {
     if store.read_blob(chat_blob(chat)) is .Some(bytes) { Chat.read(bytes) } else { .None }
+}
+
+/// The files asked with a saved chat.
+priv fn files_of(store: bloodtype.store.Store, chat: str) -> Vec<Attachment> needs { std.sys.Fs } {
+    let out: Vec<Attachment> = []
+    if read_chat(store, chat) is .Some(c) { for t in c.turns { out.append_move(t.files.clone()) } }
+    out
 }
 
 priv fn remove_kept(store: bloodtype.store.Store, a: Attachment) needs { std.sys.Fs } {

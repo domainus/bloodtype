@@ -37,6 +37,10 @@ pub enum Then {
     Call { request: str }
     /// Yes runs what a `bloodtype://` link named; no closes the panel if the link opened it.
     Link { id: bloodtype.launcher.ActionId, launch: Launch, hidden: bool }
+    /// A web page (`browser.blood`): question `question` of its own, or 0 for turning them on.
+    Browser { question: u64 }
+    /// A plugin's tool that a chat called (`plugin_tools.blood`).
+    Tool { run: u64 }
     /// Nobody: it only tells the user something.
     Nothing
 }
@@ -174,6 +178,8 @@ pub fn set_consent(mut s: State, plugin: str, permission: str, allow: Option<boo
 /// Drops the questions of `plugin`, or of all: whoever asked is gone.
 fn drop_questions(mut s: State, plugin: Option<str>, mut cmds: ui.Cmds<Msg>) {
     s.host.gate.wishes.retain { w => plugin is .Some(p) && w.plugin != p }
+    pages_left(mut s, plugin, mut cmds)
+    tools_left(mut s, plugin, mut cmds)
     s.host.gate.alerts.retain { a => !(a.then is .Tell(_)) || (plugin is .Some(p) && a.plugin != p) }
     answered(mut s, mut cmds)
 }
@@ -213,6 +219,8 @@ fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
         return
     }
     if s.host.gate.alerts.is_empty() || said is .Always && s.host.gate.alerts[0].always is .None || yes && !s.host.gate.alerts[0].armed { return }
+    // `bloodtype submit` presses Enter too, and only a person lets a page or a tool be used.
+    if yes && s.host.hand is .Program && s.host.gate.alerts[0].then is .Browser(_) | .Tool(_) { return }
     let was = try { s.host.gate.alerts.remove(0)? } catch { std.NotFound { .. } => return }
     answered(mut s, mut cmds)
     match was.then {
@@ -221,6 +229,8 @@ fn answer_question(mut s: State, said: Said, mut cmds: ui.Cmds<Msg>) {
         .Remove => removal_event(mut s, .Answer(yes), mut cmds)
         .Call(request) => tell(mut s, .DecideCall { request, decision: match said { .Yes => .Once, .Always => .Always, .No => .Reject } }, mut cmds)
         .Link { id, launch, hidden } => link_answered(mut s, id, launch, hidden, yes, mut cmds)
+        .Browser(question) => page_answered(mut s, question, yes, mut cmds)
+        .Tool(run) => tool_question_answered(mut s, run, yes, mut cmds)
         .Nothing => {}
     }
 }

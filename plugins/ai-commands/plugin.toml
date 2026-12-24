@@ -4,4 +4,4 @@ name = "AI Commands"
 version = "0.1.0"
 contract = "0.4"
 description = "Ready-made and your own prompts for the selected text: improve, shorten, change tone, explain, summarize, find bugs. Answered by Quick AI, with no tools."
-permissions = ["bloodtype", "selection", "clipboard.read", "clipboard.write"]
+permissions = ["bloodtype", "selection", "clipboard.read", "clipboard.write", "browser"]

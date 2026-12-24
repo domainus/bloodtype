@@ -6,7 +6,7 @@
 
 const plugin = require("@bloodtype/plugin");
 const { COMMANDS } = require("./actions");
-const { quittable, named, percent } = require("./apps");
+const { quittable, listed, named, percent } = require("./apps");
 
 const SAVE = "Apps with unsaved changes may ask you to save first.";
 
@@ -23,6 +23,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         title: "Confirm before restart, shut down, log out, Empty Trash and quitting all apps",
         type: "checkbox",
         default: true,
+    });
+
+    ctx.AddPreference({
+        id: "keep",
+        title: "Leave these apps open",
+        type: "text",
+        description: "Quit All Apps skips them. Names as the launcher lists them, with commas between: Music, Messages.",
+        default: "",
     });
 
     /** @param {{ title: string, body: string, button: string }} ask */
@@ -45,7 +53,9 @@ module.exports = plugin.defineLauncher((ctx) => {
         );
     }
 
+    const mac = ctx.GetService("Environment").Get().platform === "macos";
     for (const c of COMMANDS) {
+        if (c.mac && !mac) continue;
         ctx.AddCommand({
             id: c.id.replace(":", "-"),
             title: c.title,
@@ -79,7 +89,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     /** Asks, then quits every app but Finder, Blood Type and `except`. Apps with unsaved changes ask on their own.
      * @param {RunningApp} [except] */
     async function quitAll(except) {
-        const apps = quittable(await Apps.Running(), except && except.pid);
+        const apps = quittable(await Apps.Running(), except && except.pid, listed(Preferences.Get("keep")));
         if (!apps.length) {
             Toast.Show("No apps to quit");
             return undefined;

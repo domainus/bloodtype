@@ -28,6 +28,8 @@ pub enum Purpose {
     /// What card `key` shows, and an action of it.
     Widget { key: str }
     WidgetAct { key: str }
+    /// Run `run` of a tool a chat called.
+    Tool { run: u64 }
 }
 
 /// A line of the journal `bloodtype plugins log` reads.
@@ -72,7 +74,7 @@ pub fn Plugins.get(p: Plugins, id: str) -> Option<view Plugin> {
 
 pub fn Plugins.name(p: Plugins, id: str) -> str { if p.get(id) is .Some(found) { found.manifest.name.clone() } else { id.clone() } }
 
-priv fn Plugins.view_info(p: Plugins, id: str, view_id: str) -> Option<bloodtype.plugins.ViewInfo> {
+fn Plugins.view_info(p: Plugins, id: str, view_id: str) -> Option<bloodtype.plugins.ViewInfo> {
     if p.get(id) is .Some(found) { for v in found.adds.views { if v.id == view_id { return .Some(v.clone()) } } }
     .None
 }
@@ -269,6 +271,7 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
         .Expand { chars, .. } => expanded(mut s, plugin, chars, result)
         .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
         .Widget(key) => card_answered(mut s, plugin, key, result)
+        .Tool(run) => tool_answered(mut s, run, result, mut cmds)
         .WidgetAct(key) => {
             match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
             card_acted(mut s, key)

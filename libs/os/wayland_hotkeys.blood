@@ -16,7 +16,7 @@ pub struct WaylandKey {
     /// when KWin drops Shift.
     pub qt: u32
     pub qt_alt: u32
-    /// The chord as the portal takes it.
+    /// The chord as the portal takes it; empty for a hotkey of modifiers alone (`gestures.blood`).
     pub trigger: str
 }
 
@@ -30,6 +30,7 @@ fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut wat
             // The X11 worker's.
             if m.kind != WAYLAND_BIND { continue }
             watch.wanted = try { std.json.decode<Vec<WaylandKey>>(std.text.from_utf8_lossy(m.body))? } catch { _ => [] }
+            keep_gestures(session, mut watch)
             if wayland_bind(session, kde, mut watch) is .Some(refused) { return .Bound(refused) }
             continue
         }
@@ -60,6 +61,16 @@ fn wayland_hotkeys_next(session: bloodtype.platform.Session, pipe: Pipe, mut wat
     }
     close_raw(pipe.read)
     .Closed
+}
+
+/// Refuses the hotkeys of modifiers alone that this desktop has no way to give.
+fn keep_gestures(session: bloodtype.platform.Session, mut watch: HotkeyWatch) {
+    let wanted: Vec<WaylandKey> = []
+    for k in watch.wanted {
+        if Gesture.parse(k.chord) is .Some(g) { if gesture_home(session, g) is .Nowhere(why) { watch.refused.push(HotkeyRefusal { id: k.id, why }); continue } }
+        wanted.push(k.clone())
+    }
+    watch.wanted = move wanted
 }
 
 /// Asks for every wanted key, connecting first when need be. Answers the refused ones, or `.None`

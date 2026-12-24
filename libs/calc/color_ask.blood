@@ -1,0 +1,337 @@
+/// Colours in root search: a value alone (`#ff6363`, `oklch(0.7 0.2 30)`), a conversion
+/// (`#12F999 as hsl`), a change (`lighten tomato by 10%`), a contrast, and a single value in a sum
+/// (`hue of #12F999 + 180`). Tried before the calculator, which has no use for any of them.
+namespace bloodtype.calc
+
+/// A read position in the query, lowered.
+priv struct Pen { text: str, at: u64 = 0 }
+
+priv fn Pen.peek(p: Pen) -> u8 { if p.at < p.text.len() { p.text.byte(p.at) } else { 0 } }
+
+priv fn Pen.skip(mut p: Pen) { while p.peek() == ' ' || p.peek() == '\t' { p.at += 1 } }
+
+priv fn Pen.takes(mut p: Pen, c: u8) -> bool {
+    p.skip()
+    if p.peek() != c { return false }
+    p.at += 1
+    true
+}
+
+priv fn Pen.done(mut p: Pen) -> bool {
+    p.skip()
+    p.at >= p.text.len()
+}
+
+/// The next word (letters, digits and inner hyphens, from a letter), left unread if there is none.
+priv fn Pen.word(mut p: Pen) -> str {
+    p.skip()
+    let from = p.at
+    if letter(p.peek()) { while letter(p.peek()) || digit(p.peek()) || p.peek() == '-' { p.at += 1 } }
+    p.text[from..p.at].clone()
+}
+
+priv fn letter(c: u8) -> bool { c >= 'a' && c <= 'z' }
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Reads `word` if it is next.
+priv fn Pen.says(mut p: Pen, word: str) -> bool {
+    let from = p.at
+    if p.word() == word { return true }
+    p.at = from
+    false
+}
+
+priv fn Pen.number(mut p: Pen) -> Option<f64> {
+    p.skip()
+    let from = p.at
+    if p.peek() == '-' || p.peek() == '+' { p.at += 1 }
+    let first = p.at
+    while digit(p.peek()) { p.at += 1 }
+    if p.peek() == '.' && p.at + 1 < p.text.len() && digit(p.text.byte(p.at + 1)) {
+        p.at += 1
+        while digit(p.peek()) { p.at += 1 }
+    }
+    if p.at == first { p.at = from; return .None }
+    let n = (try std.num.parse_f64("0${p.text[first..p.at]}")).ok() ?? return .None
+    .Some(if p.text.byte(from) == '-' { -n } else { n })
+}
+
+/// `10%` or `10`, in points.
+priv fn Pen.points(mut p: Pen) -> Option<f64> {
+    let .Some(n) = p.number() else { return .None }
+    let _ = p.takes('%')
+    if n < 0.0 || n > 100.0 { .None } else { .Some(n) }
+}
+
+// --- values ---
+
+/// A CSS channel: a percentage of `whole`, or a plain number times `each`.
+priv fn Pen.channel(mut p: Pen, whole: f64, each: f64 = 1.0) -> Option<f64> {
+    if p.says("none") { return .Some(0.0) }
+    let .Some(n) = p.number() else { return .None }
+    if p.peek() == '%' {
+        p.at += 1
+        return .Some(n / 100.0 * whole)
+    }
+    .Some(n * each)
+}
+
+priv fn Pen.angle(mut p: Pen) -> Option<f64> {
+    if p.says("none") { return .Some(0.0) }
+    let .Some(n) = p.number() else { return .None }
+    if p.peek() == 0xC2 && p.text[p.at..].starts_with("°") {
+        p.at += 2
+        return .Some(n)
+    }
+    let from = p.at
+    if p.peek() < 'a' { return .Some(n) }
+    match p.word() {
+        "deg" => .Some(n)
+        "rad" => .Some(n * 180.0 / std.f64.PI)
+        "grad" => .Some(n * 0.9)
+        "turn" => .Some(n * 360.0)
+        _ => { p.at = from; .None }
+    }
+}
+
+/// The opacity after `/`, or after a fourth comma, then the closing bracket.
+priv fn Pen.alpha_and_close(mut p: Pen) -> Option<f64> {
+    let a: f64 = 1.0
+    if p.takes('/') || p.takes(',') {
+        let .Some(n) = p.channel(1.0) else { return .None }
+        a = unit(n)
+    }
+    if p.takes(')') { .Some(a) } else { .None }
+}
+
+/// The channels of `name(`, already read.
+priv fn Pen.function(mut p: Pen, name: str) -> Option<Color> {
+    let space = if name == "color" { p.word() } else { "" }
+    let x = (match name {
+        "rgb" | "rgba" => p.channel(1.0, 1.0 / 255.0)
+        "hsl" | "hsla" | "hwb" => p.angle()
+        "lab" | "lch" => p.channel(100.0)
+        _ => p.channel(1.0)
+    }) ?? return .None
+    let _ = p.takes(',')
+    let y = (match name {
+        "rgb" | "rgba" => p.channel(1.0, 1.0 / 255.0)
+        "hsl" | "hsla" | "hwb" => p.channel(1.0, 0.01)
+        "lab" => p.channel(125.0)
+        "lch" => p.channel(150.0)
+        "oklab" | "oklch" => p.channel(0.4)
+        _ => p.channel(1.0)
+    }) ?? return .None
+    let _ = p.takes(',')
+    let z = (match name {
+        "rgb" | "rgba" => p.channel(1.0, 1.0 / 255.0)
+        "hsl" | "hsla" | "hwb" => p.channel(1.0, 0.01)
+        "lab" => p.channel(125.0)
+        "lch" | "oklch" => p.angle()
+        "oklab" => p.channel(0.4)
+        _ => p.channel(1.0)
+    }) ?? return .None
+    let a = p.alpha_and_close() ?? return .None
+    match name {
+        "rgb" | "rgba" => .Some(Color { r: unit(x), g: unit(y), b: unit(z), a })
+        "hsl" | "hsla" => .Some(Color.from_hsl(x, y, z, a))
+        "hwb" => .Some(Color.from_hwb(x, y, z, a))
+        "lab" => .Some(Color.from_lab([x, y, z], a))
+        "lch" => .Some(Color.from_lab(from_polar([x, y, z]), a))
+        "oklab" => .Some(Color.from_oklab([x, y, z], a))
+        "oklch" => .Some(Color.from_oklab(from_polar([x, y, z]), a))
+        _ => Color.from_space(space, [x, y, z], a)
+    }
+}
+
+priv fn is_function(name: str) -> bool { name is "rgb" | "rgba" | "hsl" | "hsla" | "hwb" | "lab" | "lch" | "oklab" | "oklch" | "color" }
+
+/// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+priv fn Pen.hex(mut p: Pen) -> Option<Color> {
+    let from = p.at
+    p.at += 1
+    while letter(p.peek()) || digit(p.peek()) { p.at += 1 }
+    if color.parse_hex(std.bytes.of_str(p.text[from..p.at]).view_of()) is .Some(c) { .Some(Color.from_packed(c)) } else { .None }
+}
+
+// --- expressions ---
+
+/// What a query comes to while it is read. `named` is a bare CSS name, which gets no answer alone.
+priv struct Read { color: Color, named: bool = false, made: bool = false }
+
+/// A colour, a change to one, or either in brackets.
+priv fn Pen.operand(mut p: Pen) -> Option<Read> {
+    p.skip()
+    if p.peek() == '#' { return if p.hex() is .Some(c) { .Some(Read { color: c }) } else { .None } }
+    if p.takes('(') {
+        let r = p.expression() ?? return .None
+        return if p.takes(')') { .Some(r) } else { .None }
+    }
+    let word = p.word()
+    if word.is_empty() { return .None }
+    if p.peek() == '(' && is_function(word) {
+        p.at += 1
+        return if p.function(word) is .Some(c) { .Some(Read { color: c }) } else { .None }
+    }
+    let made: Option<Color> = match word {
+        "lighten" | "darken" | "saturate" | "desaturate" => p.adjusted(word)
+        "invert" => { let c = p.whole() ?? return .None; .Some(Color { r: 1.0 - unit(c.r), g: 1.0 - unit(c.g), b: 1.0 - unit(c.b), a: c.a }) }
+        "complementary" => { let c = p.whole() ?? return .None; let (h, s, l) = c.hsl(); .Some(Color.from_hsl(h + 180.0, s, l, c.a)) }
+        "mix" => p.mix()
+        _ => return if named_color(word) is .Some(c) { .Some(Read { color: c, named: true }) } else { .None }
+    }
+    if made is .Some(c) { .Some(Read { color: c, made: true }) } else { .None }
+}
+
+/// An operand with the opacity after it, if there is one.
+priv fn Pen.expression(mut p: Pen) -> Option<Read> {
+    let r = p.operand() ?? return .None
+    while p.says("at") {
+        let n = p.points() ?? return .None
+        r = Read { color: Color { r: r.color.r, g: r.color.g, b: r.color.b, a: n / 100.0 }, made: true }
+    }
+    .Some(r)
+}
+
+priv fn Pen.whole(mut p: Pen) -> Option<Color> { if p.expression() is .Some(r) { .Some(r.color) } else { .None } }
+
+/// Ten points of HSL, or as many as `by` says.
+priv fn Pen.adjusted(mut p: Pen, how: str) -> Option<Color> {
+    let c = p.whole() ?? return .None
+    let by: f64 = 0.1
+    if p.says("by") { by = (p.points() ?? return .None) / 100.0 }
+    let (h, s, l) = c.hsl()
+    .Some(match how {
+        "lighten" => Color.from_hsl(h, s, l + by, c.a)
+        "darken" => Color.from_hsl(h, s, l - by, c.a)
+        "saturate" => Color.from_hsl(h, s + by, l, c.a)
+        _ => Color.from_hsl(h, s - by, l, c.a)
+    })
+}
+
+/// `mix red and blue`, `mix 30% red and blue`.
+priv fn Pen.mix(mut p: Pen) -> Option<Color> {
+    let share = p.points() ?? 50.0
+    let x = p.whole() ?? return .None
+    if !p.says("and") { return .None }
+    let y = p.operand() ?? return .None
+    .Some(mixed_colors(x, y.color, share / 100.0))
+}
+
+/// `as`, `in` or `to` and a format's name, to the end.
+priv fn Pen.format(mut p: Pen) -> Option<ColorFormat> {
+    if !(p.word() is "as" | "in" | "to") { return .None }
+    let f: ColorFormat = match p.word() {
+        "hex" => if p.says("with") { if p.says("alpha") { .HexAlpha } else { return .None } } else { .Hex }
+        "rgb" => .Rgb
+        "rgba" => .Rgba
+        "hsl" => .Hsl
+        "hsla" => .Hsla
+        "hwb" => .Hwb
+        "lab" => .Lab
+        "lch" => .Lch
+        "oklab" => .Oklab
+        "oklch" => .Oklch
+        "hsv" => .Hsv
+        "hsb" => .Hsb
+        "cmyk" => .Cmyk
+        "nscolor" => .NsColor
+        "uicolor" => .UiColor
+        _ => return .None
+    }
+    if p.done() { .Some(f) } else { .None }
+}
+
+/// The colour answer to `query`: a colour value, one changed or converted, or a contrast.
+fn color_answer(query: str) -> Option<Answer> {
+    let p = Pen { text: query.trim().lower() }
+    if p.says("contrast") {
+        let x = p.whole() ?? return .None
+        if !p.says("on") { return .None }
+        let y = p.whole() ?? return .None
+        if !p.done() { return .None }
+        let ratio = contrast(x, y)
+        let grade = if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+        let text = "${short(ratio, 2)}:1 ${grade}"
+        return .Some(Answer { text: text.clone(), copy: text, as_of: [] })
+    }
+    let bare = p.peek() == '#'
+    let r = p.expression() ?? return .None
+    let text = if p.done() {
+        if r.named { return .None }
+        // A hex value alone says something new only in another format.
+        r.color.write(if bare && !r.made { .Rgb } else { .Hex })
+    } else {
+        r.color.write(p.format() ?? return .None)
+    }
+    .Some(Answer { text: text.clone(), copy: text, as_of: [], color: .Some(r.color) })
+}
+
+// --- single values ---
+
+/// What a value read from a colour is counted in.
+@derive(Copy, Eq)
+enum Reads { Degrees, Percent, Plain }
+
+priv fn value_of(name: str, c: Color) -> Option<(f64, Reads)> {
+    let (h, s, l) = c.hsl()
+    match name {
+        "hue" => .Some((h, .Degrees))
+        "saturation" => .Some((s * 100.0, .Percent))
+        "lightness" => .Some((l * 100.0, .Percent))
+        "red" => .Some((byte_of(c.r).to_f64(), .Plain))
+        "green" => .Some((byte_of(c.g).to_f64(), .Plain))
+        "blue" => .Some((byte_of(c.b).to_f64(), .Plain))
+        "alpha" => .Some((c.a, .Plain))
+        "opacity" => .Some((c.a * 100.0, .Percent))
+        "luminance" => .Some((c.luminance(), .Plain))
+        _ => .None
+    }
+}
+
+/// `query` with each `hue of #12F999` in it as the number it is, for the calculator, and what those
+/// count. None when there is no such value to read.
+struct ColorSum { query: str, reads: Reads }
+
+fn color_sum(query: str) -> Option<ColorSum> {
+    if !query.lower().contains(" of ") { return .None }
+    let p = Pen { text: query.trim().lower() }
+    let out = ""
+    let reads: Option<Reads> = .None
+    while !p.done() {
+        let from = p.at
+        let name = p.word()
+        if !name.is_empty() && p.says("of") {
+            if p.expression() is .Some(r) && value_of(name, r.color) is .Some((v, kind)) {
+                out.push(" ${short(v, 6)} ")
+                if reads is .Some(k) && k != kind { reads = .Some(.Plain) } else { reads = .Some(kind) }
+                continue
+            }
+            return .None
+        }
+        p.at = from
+        if name.is_empty() { p.at += std.text.decode_char(p.text, p.at).len } else { p.at += name.len() }
+        out.push(p.text[from..p.at])
+        if p.peek() == ' ' { out.push(" ") }
+    }
+    let .Some(kind) = reads else { return .None }
+    .Some(ColorSum { query: out.trim().clone(), reads: kind })
+}
+
+/// A plain number the calculator made of a colour's values, in what they count: `335.06°`.
+fn ColorSum.worded(s: ColorSum, a: Answer) -> Answer {
+    let .Ok(n) = (try std.num.parse_f64(a.copy)) else { return a.clone() }
+    s.answer(n)
+}
+
+/// The answer when the value is all there is: a lone number is nothing to the calculator.
+fn ColorSum.lone(s: ColorSum) -> Option<Answer> {
+    let .Ok(n) = (try std.num.parse_f64(s.query)) else { return .None }
+    .Some(s.answer(n))
+}
+
+priv fn ColorSum.answer(s: ColorSum, n: f64) -> Answer {
+    let text = match s.reads { .Degrees => "${short(n, 2)}°", .Percent => "${short(n, 2)}%", .Plain => short(n, 4) }
+    Answer { text: text.clone(), copy: text, as_of: [] }
+}

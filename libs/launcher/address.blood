@@ -1,0 +1,62 @@
+/// Reading what is typed as a web address, after Raycast's URL detection: "github.com" opens the site,
+/// and "node.js" or "notes.txt" stays a search.
+namespace bloodtype.launcher
+
+/// Endings that make `name.ending` an address by itself. The common ones, not every one there is: an
+/// ending that is also a file's is in `ALSO_FILES`.
+priv const ENDINGS: str = " com org net edu gov mil int info biz io dev ai co me tv fm gg xyz site online store shop blog tech cloud page wiki news link chat space email social art design studio mobi eu uk us ca au nz ie de fr es it pt nl be lu ch at dk se no fi cz sk hu ro bg gr tr ru ua ee lv lt si hr jp cn kr tw hk sg my th vn ph pk il ae sa za ng ke eg ma br mx ar cl pe uy ve to ws "
+/// Endings files have too: those need more of an address around them ("bun.sh/docs", "www.docs.rs").
+priv const ALSO_FILES: str = " app sh rs md py pl so ps cc zip mov ml cs id is as in "
+
+/// The address `typed` is, whole, or `.None`. Without a scheme it is `https`, or `http` for a computer
+/// here or by number, which seldom has a certificate.
+pub fn web_address(typed: str) -> Option<str> {
+    let text = typed.trim()
+    if text.is_empty() || text.len() > 2048 || text.split_whitespace().len() != 1 { return .None }
+    let low = text.lower()
+    for scheme in ["https://", "http://"] {
+        if !low.starts_with(scheme) { continue }
+        let rest = text[scheme.len()..text.len()].clone()
+        let host = cut_at(rest, "/?#")
+        return if host.is_empty() || host.starts_with(".") || host.starts_with(":") { .None } else { .Some("${scheme}${rest}") }
+    }
+    let place = cut_at(low, "/?#")
+    let (host, port) = match place.find(":") ?? place.len() { at => (place[0..at].clone(), place[at..place.len()].clone()) }
+    if !port.is_empty() && !is_port(port[1..port.len()]) { return .None }
+    let more = place.len() < text.len() || !port.is_empty()
+    if host == "localhost" || is_ip(host) { return .Some("http://${text}") }
+    let labels = host.split(".")
+    if labels.len() < 2 || !labels.all({ l => is_label(l) }) { return .None }
+    let ending = labels[labels.len() - 1].clone()
+    if ending == "local" || ending == "localhost" { return .Some("http://${text}") }
+    let sure = if ALSO_FILES.contains(" ${ending} ") { more || labels[0] == "www" } else { ENDINGS.contains(" ${ending} ") }
+    if sure { .Some("https://${text}") } else { .None }
+}
+
+/// `text` up to the first of the characters `marks`.
+priv fn cut_at(text: str, marks: str) -> str {
+    for i in 0..text.len() { for k in 0..marks.len() { if text.byte(i) == marks.byte(k) { return text[0..i].clone() } } }
+    text.clone()
+}
+
+priv fn digits(text: str) -> bool {
+    for i in 0..text.len() { if !std.text.is_ascii_digit(text.byte(i)) { return false } }
+    !text.is_empty()
+}
+
+priv fn is_port(text: str) -> bool { digits(text) && text.len() <= 5 && (std.num.parse_u64(text) ?? 0) <= 65535 }
+
+priv fn is_ip(host: str) -> bool {
+    let parts = host.split(".")
+    parts.len() == 4 && parts.all { p => digits(p) && p.len() <= 3 && (std.num.parse_u64(p) ?? 999) <= 255 }
+}
+
+/// Letters (of any language), digits and dashes, with no dash at either end.
+priv fn is_label(label: str) -> bool {
+    if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return false }
+    for i in 0..label.len() {
+        let c = label.byte(i)
+        if !(c >= 'a' && c <= 'z' || std.text.is_ascii_digit(c) || c == '-' || c >= 0x80) { return false }
+    }
+    true
+}

@@ -15,12 +15,18 @@ pub struct TextArea {
     /// The pointer is held down, selecting.
     pub held: bool = false
     pub focused: bool = false
+    /// What an input method is still composing, over the selection (a note's page draws it itself).
+    pub composing: Option<Composing> = .None
     /// Counts every change, so an edit made on rows since redrawn is dropped.
     priv rev: u64 = 0
     priv undo: Vec<Version> = []
     priv redo: Vec<Version> = []
     priv streak: Streak = .Apart
 }
+
+/// Text an input method hasn't settled yet, and the caret in it.
+@derive(Eq, Show)
+pub struct Composing { pub text: str, pub caret: u64 }
 
 /// The text as it was.
 priv struct Version { text: str, selection: ui.FieldSelection }
@@ -41,8 +47,9 @@ pub enum AreaEdit {
     Focus { on: bool }
     /// Deletes this range.
     Delete { from: u64, to: u64 }
-    /// ↵ starts a line.
+    /// ↵ starts a line, and ⇧↵: a composer that sends with ↵ keeps the second.
     Break
+    SoftBreak
     Copy
     Cut
     /// ⌘V: the native field would make one line of what the clipboard holds.
@@ -50,6 +57,12 @@ pub enum AreaEdit {
     Pasted { text: str }
     Undo
     Redo
+    Composing { text: str, caret: u64 }
+    Format { how: Format }
+    /// The task box in the line at `at` was clicked.
+    Tick { at: u64 }
+    /// A link was clicked.
+    Follow { url: str }
 }
 
 @derive(Copy)
@@ -63,7 +76,7 @@ pub struct AreaPlace {
 
 /// What an edit asks for: the text changed, some of it is to be copied, or the clipboard is to come
 /// back as `Pasted`.
-pub struct AreaDone { pub changed: bool = false, pub copied: Option<str> = .None, pub pastes: bool = false }
+pub struct AreaDone { pub changed: bool = false, pub copied: Option<str> = .None, pub pastes: bool = false, pub follows: Option<str> = .None }
 
 pub fn TextArea.of(text: str) -> TextArea {
     let whole = text.replace("\r\n", "\n")
@@ -75,6 +88,7 @@ fn TextArea.selected(a: TextArea) -> str { a.text[a.selection.start()..a.selecti
 
 pub fn TextArea.apply(mut a: TextArea, edit: AreaEdit) -> AreaDone {
     a.rev += 1
+    a.composing = .None
     match edit {
         .Field { from, shown, change } => return a.typed(from, shown, change)
         .Place(at) => {
@@ -87,7 +101,7 @@ pub fn TextArea.apply(mut a: TextArea, edit: AreaEdit) -> AreaDone {
         .LetGo => a.held = false
         .Focus(on) => { a.focused = on; a.streak = .Apart }
         .Delete { from, to } => return a.replace(from, to, "", .Deleting)
-        .Break => return a.replace(a.selection.start(), a.selection.end(), "\n", .Apart)
+        .Break | .SoftBreak => return a.replace(a.selection.start(), a.selection.end(), "\n", .Apart)
         .Copy => if !a.selection.empty() { return AreaDone { copied: .Some(a.selected()) } }
         .Cut => if !a.selection.empty() {
             let copied = a.selected()
@@ -99,6 +113,10 @@ pub fn TextArea.apply(mut a: TextArea, edit: AreaEdit) -> AreaDone {
         .Pasted(text) => return a.replace(a.selection.start(), a.selection.end(), text.replace("\r\n", "\n").replace("\r", "\n"), .Apart)
         .Undo => return a.travel(true)
         .Redo => return a.travel(false)
+        .Composing { text, caret } => if !text.is_empty() { a.composing = .Some(Composing { text: text.clone(), caret: std.num.min(caret, text.len()) }) }
+        .Format(how) => return a.splice(how.on(a.text, a.selection))
+        .Tick(at) => return a.splice(tick(a.text, a.selection, a.snapped(at)))
+        .Follow(url) => return AreaDone { follows: .Some(url.clone()) }
     }
     AreaDone {}
 }
@@ -144,6 +162,22 @@ priv fn TextArea.replace(mut a: TextArea, from: u64, to: u64, with: str, streak:
     AreaDone { changed: true }
 }
 
+/// One replacement as one step to undo.
+priv fn TextArea.splice(mut a: TextArea, change: Option<Splice>) -> AreaDone {
+    let .Some(s) = change else { return AreaDone {} }
+    let changes = a.text[s.from..s.to] != s.with
+    if changes {
+        a.remember()
+        a.redo = []
+        a.text = "${a.text[0..s.from]}${s.with}${a.text[s.to..a.text.len()]}"
+    }
+    a.streak = .Apart
+    a.selection = ui.FieldSelection { anchor: a.snapped(s.anchor), caret: a.snapped(s.caret) }
+    a.tail = false
+    a.goal = .None
+    AreaDone { changed: changes }
+}
+
 priv fn TextArea.remember(mut a: TextArea) {
     if a.undo.len() >= MOST_UNDO { let _ = a.undo.try_remove(0) }
     a.undo.push(Version { text: a.text.clone(), selection: a.selection })
@@ -166,10 +200,10 @@ priv fn TextArea.travel(mut a: TextArea, back: bool) -> AreaDone {
 pub const LINE_H: f32 = 20.0
 /// The least an area shows, as Raycast's: it grows with its rows.
 const AREA_H: f32 = 80.0
-priv const AREA_PAD_X: f32 = 12.0
-priv const AREA_PAD_Y: f32 = 7.0
+const AREA_PAD_X: f32 = 12.0
+const AREA_PAD_Y: f32 = 7.0
 /// How `ui` marks what is selected in a field.
-priv fn selected_ink() -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
+fn selected_ink() -> ui.Color { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
 
 /// Which row of an area has the caret, as its key under the area's: that is where the keyboard goes.
 pub fn area_caret(area: ui.Id) -> ui.Id { area.child("caret-place").child("caret") }
@@ -180,6 +214,7 @@ pub struct AreaSeen {
     pub tall: f32 = 0.0
     /// The top of the caret's row.
     pub caret: f32 = 0.0
+    pub caret_h: f32 = LINE_H
     pub view: f32 = 0.0
     /// The window it is in.
     pub window: ui.Size = ui.Size { w: 0.0, h: 0.0 }
@@ -190,16 +225,16 @@ pub fn form_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, 
     let box = boxed(look, look.style.types.body, .Text)
     box.pad = ui.Insets.xy(0.0, 0.0)
     if a.focused { box.border = box.pressed_border }
-    area_rows_drawn(mut look, mut v, key, hint, a, wide, box, AREA_H, .None, send)
+    area_rows_drawn(mut look, mut v, key, hint, a, wide, box, .None, send)
 }
 
-/// An area that fills a window, with no box of its own. It scrolls: `port` is how far and how much of
-/// it shows, and only the rows in there are drawn.
-pub fn note_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, port: (f32, f32), send: |move AreaEdit| -> Msg) {
-    area_rows_drawn(mut look, mut v, key, hint, a, wide, ui.Style {}, port.1, .Some(port), send)
+/// Plain text with no box of its own, that scrolls in the caller's: `port` is how far, and how much
+/// shows. Only those rows are drawn, and `look.area` says what they came to.
+pub fn plain_area<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, port: (f32, f32), send: |move AreaEdit| -> Msg) {
+    area_rows_drawn(mut look, mut v, key, hint, a, wide, ui.Style {}, .Some(port), send)
 }
 
-priv fn area_rows_drawn<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, box: ui.Style, least: f32, port: Option<(f32, f32)>, send: |move AreaEdit| -> Msg) {
+priv fn area_rows_drawn<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint: str, a: TextArea, wide: f32, box: ui.Style, port: Option<(f32, f32)>, send: |move AreaEdit| -> Msg) {
     let type_ = look.style.types.body
     let empty = a.text.is_empty()
     let rows = area_rows(a.text, wide - 2.0 * AREA_PAD_X, { text => look.texts.widths.of(mut v, text, type_) })
@@ -217,13 +252,13 @@ priv fn area_rows_drawn<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint
         bg: .Some(ui.Color.clear())
         blocks_input: false
     }
-    let tall = std.num.max(least, std.num.max(rows.all.len(), hints.all.len()).to_f32() * LINE_H + 2.0 * AREA_PAD_Y)
-    let marked = a.focused && !a.selection.empty()
+    let tall = std.num.max(if port is .Some(p) { p.1 } else { AREA_H }, std.num.max(rows.all.len(), hints.all.len()).to_f32() * LINE_H + 2.0 * AREA_PAD_Y)
     let (first, end): (u64, u64) = match port {
-        .Some(p) => (std.num.max((p.0 - AREA_PAD_Y) / LINE_H, 0.0).to_u64(), std.num.min((std.num.max(p.0 + p.1, 0.0) / LINE_H).to_u64() + 1, rows.all.len()))
+        .Some(p) => (std.num.min((std.num.max(p.0 - AREA_PAD_Y, 0.0) / LINE_H).to_u64(), rows.all.len()), std.num.min((std.num.max(p.0 + p.1, 0.0) / LINE_H).to_u64() + 1, rows.all.len()))
         .None => (0, rows.all.len())
     }
-    if port is .Some(p) { look.area = AreaSeen { tall, caret: AREA_PAD_Y + at.to_f32() * LINE_H, view: p.1 } }
+    if port is .Some(p) { look.area = AreaSeen { tall: std.num.max(rows.all.len(), hints.all.len()).to_f32() * LINE_H + 2.0 * AREA_PAD_Y, caret: AREA_PAD_Y + at.to_f32() * LINE_H, view: p.1, window: look.area.window } }
+    let marked = a.focused && !a.selection.empty()
     v.stack(key, ui.Box { style: v.style(box), w: .Fill, h: .Fixed(tall) }) { mut v =>
         v.col("rows", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(AREA_PAD_X, AREA_PAD_Y) }) { mut v =>
             for row in hints.all { v.text_box("hint-${row.from}", hint[row.from..row.to], .Fill, .Fixed(LINE_H), v.style(plain)) }
@@ -279,7 +314,7 @@ priv fn area_rows_drawn<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, hint
 fn area_key(a: TextArea, rows: AreaRows, key: ui.KeyIn, mods: ui.Mods) -> Option<AreaEdit> {
     let caret = a.selection.caret
     let at = rows.row_of(caret, a.tail)
-    if key is .Enter { return if mods.cmd || mods.ctrl || mods.opt { .None } else { .Some(.Break) } }
+    if key is .Enter { return if mods.cmd || mods.ctrl || mods.opt { .None } else if mods.shift { .Some(.SoftBreak) } else { .Some(.Break) } }
     if key is .Up | .Down {
         if mods.ctrl || (mods.cmd && !std.os.macos()) { return .None }
         let x = a.goal ?? rows.all[at].x_of(caret)

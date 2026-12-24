@@ -38,7 +38,7 @@ export function load(id: string, given: Partial<Host> & { platform?: string; hom
         GetService: (name: string) => services[name] ?? new Proxy({}, { get: (_t, m) => note(`${name}.${String(m)}`) }),
         AddView: (v: any) => { h.views[v.id] = v; }, AddCommand: (c: any) => { h.commands[c.id] = c; }, AddItems: (i: any) => { h.items[i.id] = i; },
         AddBackgroundTask: (t: any) => { h.tasks[t.id] = t; }, AddPreference: (p: any) => { defaults[p.id] = p.default; },
-        AddFallback() {}, AddTextTrigger() {}, RemoveTextTrigger() {}, AddCalc() {},
+        AddFallback() {}, AddTextTrigger() {}, RemoveTextTrigger() {}, AddCalc() {}, AddWidget() {},
     };
     require(`${root}/init.js`)(ctx);
     return h;

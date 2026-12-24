@@ -40,6 +40,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         phrases: [
             // The total with the tip: `15% tip on 80 usd` is 92.00 usd.
             { pattern: "{p:Number} % tip on {x:Any}", body: "x * (1 + p / 100)" },
+            // The tax a price already includes: `20% vat in 120` is 20.
+            ...["vat", "gst", "tax"].map((w) => ({ pattern: `{p:Number} % ${w} in {x:Any}`, body: "x * p / (100 + p)" })),
             // One share of a bill: `90 usd split 3` (or `split 3 ways`) is 30.00 usd.
             { pattern: "{x:Any} split {n:Number}", body: "x / n" },
             { pattern: "{x:Any} split {n:Number} ways", body: "x / n" },

@@ -38,10 +38,10 @@ fn settle_settings(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.L
     again
 }
 
-/// While Settings' window is open Blood Type is a regular app: a Dock icon, a menu bar and a place in ⌘⇥,
+/// While Settings' or the chat window is open Blood Type is a regular app: a Dock icon, a menu bar and a place in ⌘⇥,
 /// as in Raycast. Otherwise it is none of those. macOS only.
 fn tend_dock(s: State, mut r: ui.app.Runner<Win, Msg>, mut shown: Option<bool>) needs { ui.WindowHost } {
-    let wanted = s.settings.display is .Window
+    let wanted = s.settings.display is .Window || s.chat.show.is_up()
     if shown == .Some(wanted) || !r.is_open(.Launcher) { return }
     shown = .Some(wanted)
     let _ = r.with_window(.Launcher) { mut w => let _ = w.set_dock_icon_visible(wanted) }

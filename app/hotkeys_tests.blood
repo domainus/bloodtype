@@ -39,3 +39,12 @@ test "Linux takes Ctrl+Shift+Space so KRunner keeps Alt+Space" {
     assert(default_chord(false) == "ctrl+shift+space")
     assert(bloodtype.launcher.Chord.parse(default_chord(false)) is .Some(_))
 }
+
+test "hotkeys of modifiers alone are saved one way, and two that can't work together aren't both taken" {
+    let o = Overrides { chords: [] }
+    assert(o.bind("cmd:a", .Some("⌥⌥")) is .Ok(_))
+    assert(o.owner("alt alt", "") == .Some("cmd:a"))
+    assert(o.bind("cmd:b", .Some("double-alt")) is .Err(_) && o.bind("cmd:b", .Some("right-alt")) is .Err(_))
+    assert(o.bind("cmd:b", .Some("right-cmd")) is .Ok(_) && o.bind("cmd:c", .Some("alt+cmd")) is .Ok(_))
+    assert(normal("Right Command") == "right-cmd" && normal("⌥⌥") == "double-alt")
+}

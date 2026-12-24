@@ -5,7 +5,7 @@ namespace bloodtype
 
 /// The windows Blood Type opens.
 @derive(Copy, Eq)
-pub enum Win { Launcher, Guides, Settings, Hud, Banner, Note }
+pub enum Win { Launcher, Guides, Settings, Hud, Banner, Region, Note, Chat }
 
 pub enum Msg {
     Typed { change: ui.FieldChange }
@@ -48,6 +48,8 @@ pub enum Msg {
     Widget { does: WidgetMsg }
     /// The floating note (`notes.blood`).
     Note { does: NoteMsg }
+    /// The chat window (`chat_window.blood`).
+    Chat { does: ChatMsg }
     /// Digits on the rows, and tooltips.
     Aid { does: AidMsg }
     /// What finished off the UI thread.
@@ -65,6 +67,8 @@ pub enum Sweep { Still, Running }
 /// Work for the worker.
 pub enum Job {
     Scan
+    /// Look for the system's settings pages.
+    Pages
     Picture { key: kit.PictureKey }
     Save { change: bloodtype.store.Change }
     Launch { path: str }
@@ -91,6 +95,7 @@ pub enum Job {
 /// What the worker finished.
 pub enum Landed {
     Apps { slice: bloodtype.catalog.Slice, found: Vec<bloodtype.os.App> }
+    Pages { slice: bloodtype.catalog.Slice }
     /// `.None` when there is no picture to be had.
     Picture { key: kit.PictureKey, picture: Option<bloodtype.os.Picture> }
     Failed { why: str }
@@ -145,8 +150,12 @@ pub struct State {
     /// The widgets over root search, in the user's order.
     pub cards: Vec<Card> = []
     pub notes: Notes = Notes {}
+    pub chat: ChatWindow = ChatWindow {}
     pub host: Host
     pub ai: QuickAi
+    pub browser: Browsing
+    /// The tools of plugins that chats called (`plugin_tools.blood`).
+    pub tools: ToolRuns = ToolRuns {}
     pub aids: Aids = Aids {}
     /// Text on its way to the clipboard.
     pub copied: Option<str> = .None
@@ -154,6 +163,8 @@ pub struct State {
     pub pasting: Option<u64> = .None
     /// For the worker, in order.
     pub jobs: Vec<Job> = []
+    /// Whether an app's hotkey hides it when it is in front.
+    pub hotkey_hides: bool = true
     /// Wall-clock time, read once per turn.
     pub now_ms: u64
     pub started_ms: u64
@@ -187,11 +198,12 @@ pub fn State.load(move store: bloodtype.store.Store, resources: str, config: str
     let prefs = store.read<std.json.Value>("preferences") ?? .Null
     let disabled = store.read<Vec<str>>("disabled-plugins") ?? []
     let ai = QuickAi.load(store.scope("ai"), now_ms)
-    let s = State { cards: load_cards(store), notes: Notes.load(store), ai: move ai, settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
+    let s = State { browser: Browsing.load(store), hotkey_hides: hotkey_hides(store), cards: load_cards(store), notes: Notes.load(store), chat: ChatWindow.load(store), ai: move ai, settings: move settings, native: move native, theme: move theme, host: move host, store: move store, resources: resources.clone(), config: config.clone(), catalog: move catalog, plugins: Plugins { calls: [], prefs, disabled }, list: Lines.empty(), menu: Lines.empty(), now_ms, started_ms: now_ms, pid }
     restyle(mut s)
     refresh(mut s)
     publish_servers(mut s)
     load_plugins(mut s)
+    s.jobs.push(.Pages)
     s
 }
 
@@ -202,7 +214,9 @@ priv fn commands() -> Vec<bloodtype.catalog.Item> {
         command("settings.open", "Open Settings", "settings", ["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
         command("shell.reload-plugins", "Reload Plugins", "refresh-cw", ["javascript", "refresh", "extensions"])
         command("ai.quick", "Quick AI", "sparkles", ["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"])
+        command("ai.chat", "AI Chat Window", "messages-square", ["ask", "chats", "opencode", "window", "projects", "conversation"])
         command("ai.window", "Ask About This Window", "app-window", ["screen", "context", "ask", "page", "this", "summarize", "awareness"])
+        command("ai.page", "Ask About This Page", "globe", ["browser", "web", "site", "tab", "article", "summarize", "context"])
         command("ai.history", "AI Chat History", "message-square-text", ["ask", "chats", "opencode", "previous"])
         command("shell.rescan-apps", "Rescan Applications", "layout-grid", ["refresh", "index", "apps"])
         command("shell.quit", "Quit Blood Type", "power", ["exit"])

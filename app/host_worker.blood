@@ -8,9 +8,9 @@ pub enum HostJob {
     Files { query: str, folders: Vec<str>, skip: Vec<str> }
     /// Show the system's panel for field `at` of the form at `depth`.
     Choose { pick: bloodtype.os.Pick, depth: u64, at: u64 }
-    /// Put `text` where the `chars` just typed are, the caret `back` from its end; or only take
+    /// Put `text` (also as `html`, unless that is empty) where the `chars` just typed are, the caret `back` from its end; or only take
     /// them away, and then go where `value` says.
-    Expand { chars: u64, text: str, back: u64 }
+    Expand { chars: u64, text: str, html: str, back: u64 }
     Erase { chars: u64, plugin: str, value: std.json.Value }
     /// A plugin's data changed on disk.
     ReadStore { plugin: str, path: str }
@@ -21,6 +21,9 @@ pub enum HostJob {
     /// A secret preference typed in Settings, for the system's keychain.
     KeepSecret { plugin: str, id: str, value: str }
     Removal { does: RemovalJob }
+    /// A browser's connection (`browser_worker.blood`).
+    Browser { files: BrowserFiles, browser: str }
+    App { job: AppJob }
 }
 
 pub enum HostDone {
@@ -40,8 +43,11 @@ pub enum HostDone {
     /// Blood Type may not type into other apps, so what it was to paste is on the clipboard.
     OnlyCopied
     Removal { event: bloodtype.uninstall.Event }
+    Browsers { promise: u64, found: Vec<bloodtype.control.BrowserInfo>, trouble: Option<str> }
     /// Finder wouldn't show its info window.
     InfoRefused
+    /// An app wouldn't, or isn't there to: its row's launcher has closed.
+    AppRefused { why: str }
     Nothing
     /// A watcher noticed something (`watches.blood`).
     Heard { what: Heard }
@@ -60,7 +66,7 @@ pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> Host
             let paths = try { bloodtype.os.Files.pick(pick)? } catch { bloodtype.os.Refused { why: said } => { why = said; [] } }
             .Chosen { depth, at, paths: if paths.is_empty() { .None } else { .Some(paths) }, why }
         }
-        .Expand { chars, text, back } => try { bloodtype.os.replace_typed(session, chars, text, back)?; .Nothing } catch { bloodtype.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
+        .Expand { chars, text, html, back } => try { bloodtype.os.replace_typed(session, chars, text, bloodtype.os.Rich { html: std.bytes.of_str(html) }, back)?; .Nothing } catch { bloodtype.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
         .Erase { chars, plugin, value } => try { bloodtype.os.Desktop.press_backspace(session, chars)?; .Erased { plugin, value } } catch { bloodtype.os.Refused { why } => .Trouble { plugin, why: "text expansion: ${why}" } }
         .ReadStore { plugin, path } => try { .StoreRead { plugin, text: std.sys.Fs.read_text(path)? } } catch { _ => .Nothing }
         .StampPlugin { id, folder } => { let stamp = plugin_stamp(folder); .PluginStamped { id, stamp } }
@@ -79,6 +85,8 @@ pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> Host
             .SecretKept(why)
         }
         .Removal(does) => removal_work(session, move does)
+        .Browser { files, browser } => browser_files(session, files, browser)
+        .App(job) => app_work(session, job)
     }
 }
 
@@ -107,7 +115,9 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
         .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Blood Type in Accessibility")
         .Removal(event) => removal_event(mut s, move event, mut cmds)
+        .Browsers { promise, found, trouble } => browsers_found(mut s, promise, move found, trouble)
         .InfoRefused => show_hud(mut s, "To show info, allow Blood Type to control Finder in Automation")
+        .AppRefused(why) => show_hud(mut s, why)
         .Nothing => {}
         .Heard(what) => heard(mut s, move what)
     }

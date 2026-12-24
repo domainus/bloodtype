@@ -10,7 +10,7 @@ priv fn ask_headless(mut ai: Ai, ask: u64, prompt: str, bare: bool, mut out: Out
     let question = prompt.trim().clone()
     if question.is_empty() { out.effects.push(settled(ask, .Err("nothing to ask"))); return }
     if ai.service is .Ready { server } {
-        out.work(.SendHeadless { server: server.clone(), ask, model: ai.wanted(), prompt: question, bare })
+        out.work(.SendHeadless { server: server.clone(), ask, model: ai.picked(), prompt: question, bare })
         ai.asks.push(Headless { ask, asking: .Creating })
         return
     }
@@ -19,7 +19,7 @@ priv fn ask_headless(mut ai: Ai, ask: u64, prompt: str, bare: bool, mut out: Out
 }
 
 priv fn send_queued_asks(mut ai: Ai, server: Server, mut out: Out) {
-    let model = ai.wanted()
+    let model = ai.picked()
     for i in 0..ai.asks.len() {
         if ai.asks[i].asking is .Queued { prompt, bare } {
             out.work(.SendHeadless { server: server.clone(), ask: ai.asks[i].ask, model: model.clone(), prompt: prompt.clone(), bare })

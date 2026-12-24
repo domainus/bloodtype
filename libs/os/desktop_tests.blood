@@ -43,6 +43,8 @@ priv layer Holding(clip: Clip): Clipboard needs { std.sys.Fs } {
     fn read(_session: bloodtype.platform.Session) -> Clip fails { Refused } { clip.clone() }
     fn write_text(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
     fn write_transient(_session: bloodtype.platform.Session, _text: str) fails { Refused } {}
+    fn read_rich(_session: bloodtype.platform.Session) -> Rich fails { Refused } { Rich { html: [1, 2] } }
+    fn write_rich(_session: bloodtype.platform.Session, _text: str, _rich: Rich, _transient: bool) fails { Refused } {}
     fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
     fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
     fn save_image(_session: bloodtype.platform.Session, path: str) fails { Refused } { std.sys.Fs.write(path, png(4, 3, 7)) ?? () }
