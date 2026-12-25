@@ -1,0 +1,58 @@
+name: Mac
+
+# Builds and tests on a Mac: its own code only compiles for real there. Apart from CI, and one job
+# rather than two, because GitHub often has no Mac free: it then cancels the job after 15 minutes
+# with no step run. That says nothing about the code; run the job again.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # The restored store only saves compile time: every test still runs.
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: scripts/deps.sh
+      - uses: actions/cache/restore@v6
+        with:
+          path: .blood
+          key: blood-0.0.22-mac-${{ github.sha }}
+          restore-keys: blood-0.0.22-mac-
+      - run: scripts/test-packages.sh
+      # The app as a release has it, but signed ad hoc: it is checked and thrown away.
+      - name: Build the app
+        run: scripts/build-app.sh
+      - name: Start it and draw scenes
+        run: scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: launcher-mac
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+      # Pull requests read the store of main and do not store their own.
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .blood
+          key: blood-0.0.22-mac-${{ github.sha }}

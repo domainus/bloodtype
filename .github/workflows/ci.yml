@@ -1,7 +1,7 @@
 name: CI
 
-# Builds and tests on Linux and on a Mac: each one's own code only compiles for real there.
-# docs/linux.md lists the Linux steps for Fedora.
+# Builds and tests on Linux: its own code only compiles for real there. docs/linux.md lists the same
+# steps for Fedora. mac.yml does it on a Mac.
 on:
   pull_request:
   push:
@@ -104,49 +104,3 @@ jobs:
         with:
           path: .blood
           key: blood-0.0.22-${{ matrix.task }}-${{ github.sha }}
-
-  mac:
-    name: mac (${{ matrix.task }})
-    runs-on: macos-26
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [test, build]
-    env:
-      BLOOD_NO_VERDICT_CACHE: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - name: Blood
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
-          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: scripts/deps.sh
-      - uses: actions/cache/restore@v6
-        with:
-          path: .blood
-          key: blood-0.0.22-mac-${{ matrix.task }}-${{ github.sha }}
-          restore-keys: blood-0.0.22-mac-${{ matrix.task }}-
-      - run: scripts/test-packages.sh
-        if: matrix.task == 'test'
-      # The app as a release has it, but signed ad hoc: it is checked and thrown away.
-      - name: Build the app
-        if: matrix.task == 'build'
-        run: scripts/build-app.sh
-      - name: Start it and draw scenes
-        if: matrix.task == 'build'
-        run: scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures"
-      - uses: actions/upload-artifact@v7
-        if: always() && matrix.task == 'build'
-        with:
-          name: launcher-mac
-          path: ${{ runner.temp }}/pictures
-          if-no-files-found: ignore
-      - uses: actions/cache/save@v6
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: .blood
-          key: blood-0.0.22-mac-${{ matrix.task }}-${{ github.sha }}
