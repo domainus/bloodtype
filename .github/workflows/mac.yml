@@ -1,12 +1,14 @@
 name: Mac
 
-# Builds and tests on a Mac: its own code only compiles for real there. Apart from CI, and one job
-# rather than two, because GitHub often has no Mac free: it then cancels the job after 15 minutes
-# with no step run. That says nothing about the code; run the job again.
+# Builds and tests on a Mac: its own code only compiles for real there. Keeps a single Mac job so
+# GitHub's Mac runner queue doesn't starve/cancel a second runner, while parallelizing build + test
+# shards on the same Apple Silicon machine via APFS copy-on-write BLOOD_DB clones.
 on:
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -23,33 +25,106 @@ jobs:
     env:
       # The restored store only saves compile time: every test still runs.
       BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_VERSION: "0.0.22"
     steps:
       - uses: actions/checkout@v7
-      - name: Blood
+
+      - name: Restore Blood toolchain cache
+        id: blood-bin
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.blood
+          key: blood-bin-macos-arm64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood (on cache miss)
+        if: steps.blood-bin.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
-          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: scripts/deps.sh
+          git clone --quiet --depth 1 --branch "v${BLOOD_VERSION}" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version "$BLOOD_VERSION"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Save Blood toolchain cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.blood-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.blood
+          key: ${{ steps.blood-bin.outputs.cache-primary-key }}
+
+      - name: Restore staged Blood packages (pkg/)
+        id: pkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: pkg
+          key: blood-pkg-v1-${{ hashFiles('scripts/deps.sh', 'patches/**', 'looks/host/**') }}
+
+      - name: Stage Blood packages (on cache miss)
+        if: steps.pkg-cache.outputs.cache-hit != 'true'
+        run: scripts/deps.sh
+
+      - name: Save staged Blood packages (pkg/)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: pkg
+          key: ${{ steps.pkg-cache.outputs.cache-primary-key }}
+
       - uses: actions/cache/restore@v6
         with:
           path: .blood
           key: blood-0.0.22-mac-${{ github.sha }}
           restore-keys: blood-0.0.22-mac-
-      - run: scripts/test-packages.sh
-      # The app as a release has it, but signed ad hoc: it is checked and thrown away.
-      - name: Build the app
-        run: scripts/build-app.sh
-      - name: Start it and draw scenes
-        run: scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures"
+
+      # APFS copy-on-write clones let build-app.sh and two test-packages shards run concurrently
+      # on one Apple Silicon runner without sharing a BLOOD_DB lockfile.
+      - name: Run package tests (2 shards) & build app in parallel
+        run: |
+          set -u
+          log_dir="$(mktemp -d)"
+          db_test1="$RUNNER_TEMP/blood-mac-test-1"
+          db_test2="$RUNNER_TEMP/blood-mac-test-2"
+          rm -rf "$db_test1" "$db_test2"
+          if [ -d .blood ]; then
+            cp -cR .blood "$db_test1"
+            cp -cR .blood "$db_test2"
+          else
+            mkdir -p "$db_test1" "$db_test2"
+          fi
+
+          # Build writes into .blood directly so main saves the warmed release store.
+          (
+            scripts/build-app.sh &&
+            scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures"
+          ) > "$log_dir/build.log" 2>&1 & pid_build=$!
+          BLOOD_DB="$db_test1" scripts/test-packages.sh --shard 1/2 > "$log_dir/test1.log" 2>&1 & pid_t1=$!
+          BLOOD_DB="$db_test2" scripts/test-packages.sh --shard 2/2 > "$log_dir/test2.log" 2>&1 & pid_t2=$!
+
+          failed=0
+          for entry in "build:$pid_build:Build and smoke app" "test1:$pid_t1:Package tests (shard 1/2)" "test2:$pid_t2:Package tests (shard 2/2)"; do
+            IFS=':' read -r key pid label <<< "$entry"
+            status=0
+            wait "$pid" || status=$?
+            echo "::group::${label} (exit $status)"
+            cat "$log_dir/${key}.log"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${label} failed with exit code $status"
+              failed=1
+            fi
+          done
+          rm -rf "$db_test1" "$db_test2" "$log_dir"
+          exit "$failed"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: launcher-mac
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
+
       # Pull requests read the store of main and do not store their own.
       - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main'

@@ -25,18 +25,40 @@ jobs:
   release:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
+    env:
+      BLOOD_VERSION: "0.0.22"
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Blood
+      - name: Restore Blood toolchain cache
+        id: blood-bin
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.blood
+          key: blood-bin-macos-arm64-${{ env.BLOOD_VERSION }}
+      - name: Install Blood (on cache miss)
+        if: steps.blood-bin.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
-          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
+          git clone --quiet --depth 1 --branch "v${BLOOD_VERSION}" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version "$BLOOD_VERSION"
+      - name: Add Blood to PATH
+        run: |
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           clang --version
+      - name: Restore staged Blood packages (pkg/)
+        uses: actions/cache/restore@v6
+        with:
+          path: pkg
+          key: blood-pkg-v1-${{ hashFiles('scripts/deps.sh', 'patches/**', 'looks/host/**') }}
+      - name: Restore Blood build store
+        uses: actions/cache/restore@v6
+        with:
+          path: .blood
+          key: blood-0.0.22-mac-${{ github.sha }}
+          restore-keys: blood-0.0.22-mac-
       - name: Signing certificate
         env:
           P12: ${{ secrets.BLOODTYPE_SIGN_P12 }}
