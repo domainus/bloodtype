@@ -3,7 +3,7 @@
 namespace bloodtype.os.probe
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, bloodtype.os.Native, AppLoop } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, bloodtype.os.Native, bloodtype.os.Calendars.Native(std.sync.Atomic.new<bool>(false)), AppLoop } {
         let words: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(word) { words.push(word.clone()); i += 1 }

@@ -6,6 +6,8 @@ namespace bloodtype
 enum Step {
     Press { msg: Msg }
     Show { shown: Shown }
+    /// Half a second goes by: a search that waits for typing to pause is asked.
+    Pause
 }
 
 /// What to do to get to what `w` shows.
@@ -27,8 +29,21 @@ fn steps_to(w: Shown) -> Vec<Step> {
 /// A scene's steps (`play`).
 fn pressing(scene: str) -> Vec<Step> {
     let out: Vec<Step> = []
-    for m in move play(scene) { out.push(.Press(move m)) }
+    for step in scene.split("|") {
+        if step == "wait" { out.push(.Pause) } else { for m in move play(step) { out.push(.Press(move m)) } }
+    }
     out
+}
+
+/// Does one step of a scene. Until when the next has to wait.
+fn take_step(mut s: State, mut r: ui.app.Runner<Win, Msg>, move step: Step) -> u64 needs { ui.WindowHost, std.sys.Clock } {
+    match move step {
+        .Press(msg) => { let _ = r.send(mut s, .Launcher, move msg, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
+        // Any message will do, as in `answer_all`.
+        .Show(shown) => { let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => show(mut s, shown, mut c) }) }
+        .Pause => return std.sys.Clock.now() + 500_000_000
+    }
+    0
 }
 
 /// Opens what no key press gets to.

@@ -177,7 +177,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             try {
                 known = await MCP.Tools();
             } catch (e) {
-                return { kind: "list", placeholder: "Search MCP tools", items: [], emptyView: { icon: ICON, title: "OpenCode Didn't Answer", description: why(e) } };
+                return { kind: "list", placeholder: "Search MCP tools", items: [], emptyView: { icon: ICON, title: "OpenCode Didn't Answer", description: why(e), actions: [{ id: "retry", title: "Try Again" }] } };
             }
             /** @type {Map<string, Section>} */
             const sections = new Map();
@@ -219,6 +219,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             };
         },
         onAction(action, id) {
+            if (action === "retry") return { reload: true };
             const pin = pins().find((p) => `pin:${p.id}` === id);
             const tool = pin ? pin.tool : known.find((t) => `${t.server}.${t.name}` === id);
             if (!tool) return undefined;

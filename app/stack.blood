@@ -61,6 +61,7 @@ pub fn pop(mut s: State, mut cmds: ui.Cmds<Msg>) {
     // The view underneath may be stale (a form above it saved something): its rows stay until the
     // new ones land.
     render(mut s, .Render)
+    if s.stack.is_empty() { refresh_cards(mut s) }
     go_home(s, mut cmds)
 }
 

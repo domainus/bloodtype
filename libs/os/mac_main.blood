@@ -9,11 +9,14 @@ pub shareable extern service MainSys {
     fn wake(loop_: Ref) = "CFRunLoopWakeUp"
     fn run_loop() = "CFRunLoopRun"
     fn stop_loop(loop_: Ref) = "CFRunLoopStop"
+    fn exit(code: i32) = "exit"
+    fn turn(mode: Ref, seconds: f64, one: u8) -> i32 = "CFRunLoopRunInMode"
     fn timer(alloc: Option<Ref>, at: f64, every: f64, flags: u64, order: i64, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>, context: Ref) -> Option<Ref> = "CFRunLoopTimerCreate"
     fn add_timer(loop_: Ref, timer: Ref, mode: Ref) = "CFRunLoopAddTimer"
     fn add_source(loop_: Ref, source: Ref, mode: Ref) = "CFRunLoopAddSource"
     fn remove_source(loop_: Ref, source: Ref, mode: Ref) = "CFRunLoopRemoveSource"
     @c_symbol("kCFRunLoopCommonModes") fn common_modes() -> std.ffi.Ptr<u8>
+    @c_symbol("kCFRunLoopDefaultMode") fn default_mode() -> std.ffi.Ptr<u8>
 }
 
 /// Calls `work` once on the main thread with `context`, soon, and doesn't wait for it. A timer rather
@@ -35,3 +38,14 @@ fn on_loop(work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>) -> ()>, context: Ref, 
     Cf.release(timer)
     MainSys.wake(to)
 }
+
+/// Does what waits for the main thread, without waiting for more. For a run with no window: nothing
+/// else turns its loop, and a worker that asks the main thread for the displays would wait forever.
+pub fn turn_main() needs { Cf, MainSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let _ = MainSys.turn(constant(MainSys.default_mode()), 0.0, 0)
+}
+
+/// Ends the program now, whatever its workers wait for. On macOS only: nothing on Linux waits for an
+/// answer that may never come.
+pub fn leave_now() needs { MainSys } { if std.os.target() is .MacOs { MainSys.exit(0) } }

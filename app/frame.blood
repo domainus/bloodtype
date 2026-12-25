@@ -47,6 +47,8 @@ pub struct Frame {
     /// The picked item the plugin was last told of.
     pub selection: Option<str> = .None
     pub paging: Paging = .Idle
+    /// Text was typed that a throttled `onSearch` hasn't answered yet.
+    pub searching: bool = false
     /// A step chained after this view (`run`'s `then`): its ↵.
     pub then: Option<bloodtype.control.Then> = .None
 }

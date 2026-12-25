@@ -250,6 +250,7 @@ pub fn set_pref(mut s: State, plugin: str, id: str, value: std.json.Value) {
     if s.plugins.prefs.get_view(plugin) is .Some(all) { world.push("prefs", all.to_owned()) }
     s.plugins.asks.push(.Update { plugin: .Some(plugin.clone()), world: std.json.ObjectBuilder.finish(move world) })
     preferences_changed(mut s, plugin)
+    cards_outdated(mut s, plugin)
 }
 
 /// Whether the user is asked before a plugin first uses `permission`.

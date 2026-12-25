@@ -128,3 +128,23 @@ test("automations: a due one runs once, keeps its answer and moves on", async ()
   expect(p.store.get("results").map((r: any) => [r.name, r.failed]).sort()).toEqual([["A", false], ["B", false], ["D", true]]);
   expect(p.store.get("automations")[1]).toMatchObject({ next: null, paused: true, running: 0 });
 });
+
+test("weather: the card is set up from itself, and a place looked up first can become yours", async () => {
+  const hour = { time: ["2026-12-24T16:00"], temperature_2m: [6], precipitation_probability: [0], weather_code: [3], is_day: [1] };
+  const day = { time: ["2026-12-24"], weather_code: [3], temperature_2m_max: [8], temperature_2m_min: [6], precipitation_sum: [0], precipitation_probability_max: [0], sunrise: ["2026-12-24T08:16"], sunset: ["2026-12-24T15:56"] };
+  const forecast = { current: { time: "2026-12-24T16:30", temperature_2m: 6, apparent_temperature: 4, relative_humidity_2m: 92, wind_speed_10m: 2, weather_code: 3, is_day: 1 }, hourly: hour, daily: day };
+  const found = { results: [{ name: "Berlin", admin1: "State of Berlin", country: "Germany", latitude: 52.5, longitude: 13.4 }] };
+  const Http = { Fetch: async (url: string) => ({ status: 200, body: JSON.stringify(url.includes("geocoding") ? found : forecast) }) };
+  const w = load(`${plugins}/weather/init.js`, { Http, Toast: { Show() {} } });
+  // What ↵ on the card opens takes a city's name, and so does the command.
+  expect((await w.widget("weather").render()).actions[0]).toMatchObject({ kind: "Push", view: "places" });
+  expect(await w.command("weather").run({ arguments: { place: "" } })).toMatchObject({ push: "places" });
+  expect((await w.view("places").onSearch("Berlin")).items[0].title).toBe("Berlin");
+  // Looked up by name: nothing is kept, and keeping it is what ↵ does.
+  const { props } = await w.command("weather").run({ arguments: { place: "berlin" } });
+  expect(w.store.has("place")).toBe(false);
+  expect((await w.view("forecast").render(props)).actions[0].id).toBe("home");
+  w.view("places").onAction("show", "0", {});
+  expect(await w.widget("weather").render()).toMatchObject({ title: "Berlin", value: "6°" });
+  expect((await w.view("forecast").render(props)).actions[0].kind).toBe("Copy");
+});

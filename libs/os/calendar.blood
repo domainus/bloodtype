@@ -130,10 +130,17 @@ pub shareable service Calendars {
     fn unwatch(watch: CalendarWatch)
 }
 
-pub layer Calendars.Native: Calendars needs { Cf, CalendarSys, EventSys, FileSys, ObserveSys, IconSys, NetSys, std.os.Libc, std.sys.Net } {
-    fn access() -> CalendarAccess { mac_calendar_access() }
-    fn request() -> CalendarAccess { mac_calendar_request() }
-    fn open() -> CalendarPort fails { Refused } { mac_calendar_open()? }
+/// `allowed` is set once the user said yes. In the process that asked, EventKit goes on saying nobody was
+/// asked until the program is started again.
+pub layer Calendars.Native(allowed: std.sync.Atomic<bool>): Calendars needs { Cf, CalendarSys, EventSys, FileSys, ObserveSys, IconSys, NetSys, std.os.Libc, std.sys.Net } {
+    fn access() -> CalendarAccess { if allowed.load(.Acquire) { .Granted } else { mac_calendar_access() } }
+    fn request() -> CalendarAccess {
+        if allowed.load(.Acquire) { return .Granted }
+        let answer = mac_calendar_request()
+        if answer is .Granted { allowed.store(true, .Release) }
+        answer
+    }
+    fn open() -> CalendarPort fails { Refused } { mac_calendar_open(allowed.load(.Acquire))? }
     fn close(port: CalendarPort) { mac_calendar_close(port) }
     fn calendars(port: CalendarPort) -> Vec<CalendarInfo> { mac_calendars(port) }
     fn events(port: CalendarPort, from: i64, to: i64) -> Vec<CalendarEvent> { mac_events(port, from, to) }

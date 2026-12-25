@@ -26,7 +26,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let session = bloodtype.platform.Session.resolve()
     let mode: bloodtype.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(bloodtype.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -48,6 +48,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let jobs = std.sync.Channel.new<Job>(256)
     let done = std.sync.Channel.new<Landed>(256)
     let services = std.sync.Channel.new<Job>(256)
+    let questions = std.sync.Channel.new<Job>(256)
     let asks = std.sync.Channel.new<bloodtype.plugins.Ask>(256)
     let hypers = std.sync.Channel.new<Option<bloodtype.os.HyperConfig>>(16)
     let feeds = std.sync.Channel.new<CameraStart>(16)
@@ -60,7 +61,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let ai = std.sync.Channel.new<AiWork>(256)
     let calls = std.sync.Channel.new<AiWork>(256)
     let programs = std.sync.Channel.new<ProgramOrder>(256)
-    let ask = Hands { bell, programs: programs.sink(), disk: jobs.sink(), services: services.sink(), plugins: asks.sink(), hyper: hypers.sink(), ai: ai.sink(), calls: calls.sink() }
+    let ask = Hands { bell, programs: programs.sink(), disk: jobs.sink(), services: services.sink(), questions: questions.sink(), plugins: asks.sink(), hyper: hypers.sink(), ai: ai.sink(), calls: calls.sink() }
     // Only this task may read the environment.
     let places = bloodtype.ai.Places { dir: "${paths.data}/ai", opencode: "${start.resources}/opencode", lookout: bloodtype.ai.Lookout.resolve() }
     let chat = bloodtype.ai.Link.new()
@@ -78,10 +79,15 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let code: u8 = scope(max_concurrency = 40) {
         let disk = fork { work(jobs, tell, session, icons, start.resources, paths.config) }
         let sandboxes = fork { run_plugins(asks, tell, start.resources) }
-        // Three, so a slow web request doesn't hold up the next plugin's.
+        // Several, so a slow web request or program doesn't hold up the next plugin's.
         let first = fork { run_services(services, tell, session, icons, start.resources) }
         let second = fork { run_services(services, tell, session, icons, start.resources) }
         let third = fork { run_services(services, tell, session, icons, start.resources) }
+        let fourth = fork { run_services(services, tell, session, icons, start.resources) }
+        let fifth = fork { run_services(services, tell, session, icons, start.resources) }
+        // What waits for the user (`Job.waits_for_user`).
+        let wait1 = fork { run_services(questions, tell, session, icons, start.resources) }
+        let wait2 = fork { run_services(questions, tell, session, icons, start.resources) }
         let helpers = fork { run_programs(programs, bell, tell, session, paths.cache) }
         let camera = fork { run_camera(feeds, tell, wires.link) }
         let watcher = fork { if live { watch_themes(paths.config, door, session, tell) } }
@@ -144,10 +150,12 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         done.close()
         stop_hyper(state.settings.hyper, done)
         let _ = disk.join()
+        let left = std.sync.Atomic.new<bool>(false)
+        let hurry = fork { leave_anyway(left) }
         let _ = sandboxes.join()
         let _ = first.join()
         let _ = second.join()
-        let _ = third.join()
+        let _ = (third.join(), fourth.join(), fifth.join(), wait1.join(), wait2.join())
         let _ = helpers.join()
         let _ = watcher.join()
         let _ = hotkeys.join()
@@ -156,6 +164,8 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         let _ = copies.join()
         let _ = files.join()
         let _ = (ear1.join(), ear2.join(), ear3.join(), ear4.join(), ear5.join(), ear6.join(), ear7.join(), ear8.join())
+        left.store(true, .Release)
+        let _ = hurry.join()
         code
     }
     let Wires { camera, .. } = move wires
@@ -173,6 +183,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     let _ = std.sync.Channel.into_vec(move calls)
     let _ = std.sync.Channel.into_vec(move jobs)
     let _ = std.sync.Channel.into_vec(move services)
+    let _ = std.sync.Channel.into_vec(move questions)
     let _ = std.sync.Channel.into_vec(move programs)
     bell.close()
     let _ = std.sync.Channel.into_vec(move asks)
@@ -182,54 +193,6 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
 }
 
 fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
-
-/// Where work goes: the disk worker, the service workers and the plugins' own.
-priv struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, plugins: std.sync.Sink<bloodtype.plugins.Ask>, hyper: std.sync.Sink<Option<bloodtype.os.HyperConfig>>, ai: std.sync.Sink<AiWork>, calls: std.sync.Sink<AiWork>, programs: std.sync.Sink<ProgramOrder>, bell: bloodtype.os.Bell }
-
-/// Hands out what the state asked for. The UI thread never waits for a worker: a worker may be waiting
-/// for it to take what is done. What doesn't fit stays with the state, in order, for the next turn.
-priv fn Hands.take(h: Hands, mut s: State) needs { std.os.Libc } {
-    let kept: Vec<Job> = []
-    for job in move std.mem.replace(mut s.jobs, []) {
-        if kept.is_empty() { if h.give(move job) is .Some(back) { kept.push(move back) } } else { kept.push(move job) }
-    }
-    s.jobs = move kept
-    let waiting: Vec<bloodtype.plugins.Ask> = []
-    for ask in move std.mem.replace(mut s.plugins.asks, []) {
-        if waiting.is_empty() { if h.plugins.try_send(move ask) is .Err(.Full { item }) { waiting.push(move item) } } else { waiting.push(move ask) }
-    }
-    s.plugins.asks = move waiting
-    for wish in move std.mem.replace(mut s.settings.hyper.wishes, []) { let _ = h.hyper.send(wish) }
-}
-
-/// Gives `job` to its worker, or back when that has too much to do.
-priv fn Hands.give(h: Hands, move job: Job) -> Option<Job> needs { std.os.Libc } {
-    // The chats' files are the disk worker's, to be written in order.
-    if job is .Ai(does) && !(does is .Store { .. }) {
-        let full = (if does.calls() { h.calls.try_send(does.clone()) } else { h.ai.try_send(does.clone()) }) is .Err(.Full { .. })
-        return if full { .Some(move job) } else { .None }
-    }
-    if job is .Program(order) {
-        let full = h.programs.try_send(order.clone()) is .Err(.Full { .. })
-        h.bell.ring()
-        return if full { .Some(move job) } else { .None }
-    }
-    let sent = if job.slow() { h.services.try_send(move job) } else { h.disk.try_send(move job) }
-    match move sent { .Err(.Full { item }) => .Some(move item), _ => .None }
-}
-
-priv fn Hands.close(h: Hands) needs { std.os.Libc } { h.disk.close(); h.services.close(); h.plugins.close(); h.hyper.close(); h.ai.close(); h.calls.close(); h.programs.close(); h.bell.ring() }
-
-priv fn Hands.release(move h: Hands) {
-    let Hands { disk, services, plugins, hyper, ai, calls, programs, .. } = move h
-    disk.release()
-    services.release()
-    plugins.release()
-    hyper.release()
-    ai.release()
-    calls.release()
-    programs.release()
-}
 
 /// Hands the workers what the state asked for, and the state what they finished. True when
 /// something to show landed.
@@ -390,7 +353,7 @@ fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 /// Takes `script`'s steps offscreen, or with `over` draws the HUD or banner, and saves the frame. `film`
 /// draws that many after the last step instead.
 fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool, move script: Vec<Step>, film: u64, paint: Option<Paint>, ask: Hands, done: std.sync.Channel<Landed>, wires: Wires) -> u8
-    needs { std.os.Libc, ui.WindowHost, walk.DarwinBulkSys, std.sys.Clock, Looks } {
+    needs { std.os.Libc, ui.WindowHost, walk.DarwinBulkSys, std.sys.Clock, Looks, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let r = ui.app.Runner.open_headless<Win, Msg>(.Retina2x)
     defer r.close()
     let quiet: u64 = 0
@@ -398,6 +361,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
     let put = Worn {}
     let first = true
     let filmed: Option<u64> = .None
+    let paused_until: u64 = 0
     r.wake_now()
     let deadline = std.sys.Clock.now() + 30_000_000_000
     // Until a few turns pass with nothing left to land.
@@ -420,6 +384,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
         s.now_ms = now_ms()
         // A turn waits for an event, and nobody is there to make one.
         r.wake_now()
+        bloodtype.os.turn_main()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         if s.chat.show.is_up() && settle_chat(mut s, mut look) { again = true }
@@ -438,15 +403,11 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
             r.invalidate_all()
             continue
         }
-        if again || waiting { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
+        if again || waiting || std.sys.Clock.now() < paused_until { quiet = 0; std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 }) } else { quiet += 1 }
         if quiet == 4 && !script.is_empty() {
             quiet = 0
             // One at a time: what a step opens has to land before the next one means anything.
-            match move (script.remove(0) ?? Step.Press(.Summon)) {
-                .Press(msg) => { let _ = r.send(mut s, .Launcher, move msg, { mut s, move m, mut c => update(mut s, move m, mut c) }) }
-                // Any message will do, as in `answer_all`.
-                .Show(shown) => { let _ = r.send(mut s, .Launcher, .ClickAway, { mut s, move _m, mut c => show(mut s, shown, mut c) }) }
-            }
+            paused_until = take_step(mut s, mut r, script.remove(0) ?? Step.Press(.Summon))
             r.invalidate_all()
             if script.is_empty() && film > 0 { filmed = .Some(0) }
         }
@@ -461,7 +422,7 @@ priv fn repaint(mut look: kit.Look, paint: Paint) {
 }
 
 /// What the user would have done to get to `scene`: its steps in order, `|` between them. A step is
-/// `enter`, `down`, `up`, `escape`, `actions`, `peek`, `pagedown`, `tab`, or text to type (`/text` types in ⌘K's own search).
+/// `enter`, `down`, `up`, `escape`, `actions`, `peek`, `pagedown`, `tab`, `wait` (`pressing`), or text to type (`/text` types in ⌘K's own search).
 fn play(scene: str) -> Vec<Msg> {
     let steps: Vec<Msg> = []
     for step in scene.split("|") {
@@ -500,7 +461,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Blood Type and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let paths = bloodtype.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(16)
@@ -541,7 +502,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 /// Draws one picture and leaves. Nobody can send it commands, the camera is a test card, and the
 /// calendar and the contacts are made up.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)), bloodtype.os.Calendars.Sample, bloodtype.os.Contacts.Sample } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }
@@ -549,7 +510,7 @@ fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { walk.DarwinBulkSys, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native, bloodtype.os.PipeSys } {
+    provide { walk.DarwinBulkSys, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, Wake, Looks, bloodtype.os.Native, bloodtype.os.Calendars.Native(std.sync.Atomic.new<bool>(false)), bloodtype.os.PipeSys } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "mcp" { return bloodtype.ai.serve_stdio(bloodtype.platform.Paths.resolve().data) }
         // The process that stays behind a copy with formatting, on Wayland.

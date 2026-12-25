@@ -168,6 +168,18 @@ pub fn card_answered(mut s: State, plugin: str, key: str, result: Result<std.jso
     }
 }
 
+/// The user did something in `plugin`, or changed its settings: its cards may show what no longer
+/// holds. They are asked now when they show, else once they do.
+pub fn cards_outdated(mut s: State, plugin: str) {
+    let showing = !(s.phase is .Hidden) && s.stack.is_empty()
+    for i in 0..s.cards.len() {
+        if parts(s.cards[i].key).0 != plugin { continue }
+        s.cards[i].at_ms = 0
+        // An answer under way may be from before.
+        if showing || !(s.cards[i].asking is .Idle) { step_card(mut s, i, .Wanted) }
+    }
+}
+
 /// A card's action is done: what the card shows may have changed.
 pub fn card_acted(mut s: State, key: str) {
     for i in 0..s.cards.len() {

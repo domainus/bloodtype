@@ -108,3 +108,12 @@ test "a copy tells what it is, and where its picture was saved" {
     let .Some(f) = r.get_view("files") else { assert(false); return }
     assert(texts(f) == ["/s/clipboard/7.html", "/s/clipboard/7.rtf"])
 }
+
+priv fn job_for(does: bloodtype.plugins.Method) -> Job {
+    .Serve { plugin: "p", does, call: bloodtype.plugins.Call { id: 1, method: "", args: [] }, app: .None, front: .None, after: .Nothing }
+}
+
+test "a question the user hasn't answered holds up no other plugin" {
+    for m in [bloodtype.plugins.Method.CalendarRequestAccess, .ContactsRequestAccess, .OAuthSignIn, .NotifyShow] { assert(job_for(m).waits_for_user()) }
+    for m in [bloodtype.plugins.Method.HttpFetch, .ProcessRun, .WindowsList, .CalendarEvents] { assert(!job_for(m).waits_for_user() && job_for(m).slow()) }
+}

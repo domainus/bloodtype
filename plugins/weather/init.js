@@ -77,7 +77,11 @@ module.exports = plugin.defineLauncher((ctx) => {
             const own = home();
             /** @type {(ActionSpec | ActionSection)[]} */
             const actions = [{ kind: "Copy", title: "Copy Weather", content: summary }, choose];
-            if (!own || own.latitude !== place.latitude || own.longitude !== place.longitude) actions.push({ id: "home", title: "Use as My Place", shortcut: "cmd+s" });
+            /** @type {ActionSpec} */
+            const mine = { id: "home", title: "Use as My Place", shortcut: "cmd+s" };
+            // First while there is none: the widget waits for it.
+            if (!own) actions.unshift(mine);
+            else if (own.latitude !== place.latitude || own.longitude !== place.longitude) actions.push(mine);
             actions.push({ section: "", actions: [{ kind: "OpenInBrowser", title: "Open Open-Meteo", target: "https://open-meteo.com/" }] });
             return {
                 kind: "list",
@@ -111,7 +115,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     async function search(query) {
         /** @type {ViewData} */
         const view = { kind: "list", placeholder: "Search a city or a postal code", searchable: true, throttle: true, items: [] };
-        if (query.trim().length < 2) return { ...view, emptyView: { icon: { symbol: "map-pin" }, title: "Search a Place" } };
+        if (query.trim().length < 2) return { ...view, emptyView: { icon: { symbol: "map-pin" }, title: "Search a Place", description: home() ? undefined : "The one you pick becomes your place, and the widget shows its weather." } };
         try {
             found = places(await get(searchUrl(query)));
         } catch (e) {
@@ -150,7 +154,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         arguments: [{ name: "place", placeholder: "Place" }],
         async run(props) {
             const name = props.arguments.place.trim().replace(/^in\s+/i, "");
-            if (!name) return { push: "forecast", props: {} };
+            if (!name) return { push: home() ? "forecast" : "places", props: {} };
             try {
                 const [place] = places(await get(searchUrl(name)));
                 if (place) return { push: "forecast", props: { place } };
@@ -191,12 +195,15 @@ module.exports = plugin.defineLauncher((ctx) => {
         AddWidget({
             id: "weather",
             title: "Weather",
+            description: "The weather at your place, which you choose from the card itself.",
             icon: ICON,
             every: "30m",
             async render() {
                 const place = home();
-                const actions = [{ id: "open", title: "Open Weather" }];
-                if (!place) return { title: "Weather", value: "—", subtitle: "Choose a place", actions };
+                /** @type {ActionSpec} */
+                const choose = { kind: "Push", title: "Choose Place", view: "places" };
+                if (!place) return { title: "Weather", subtitle: "Click to choose your place", actions: [choose] };
+                const actions = [{ kind: "Push", title: "Open Weather", view: "forecast" }, choose];
                 try {
                     const f = await forecast(place);
                     return { title: place.name, value: f.temperature, subtitle: `${f.text} · ${f.days[0].low} – ${f.days[0].high}`, actions };
@@ -204,7 +211,6 @@ module.exports = plugin.defineLauncher((ctx) => {
                     return { title: place.name, value: "—", subtitle: "No forecast", actions };
                 }
             },
-            onAction: () => ({ push: "forecast", props: {} }),
         });
     }
 });

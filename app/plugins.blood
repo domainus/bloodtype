@@ -276,16 +276,19 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
             match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
             card_acted(mut s, key)
         }
-        .Nav(_) => match result {
-            .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
-            .Err(why) => failed(mut s, plugin, why)
+        .Nav(_) => {
+            match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
+            cards_outdated(mut s, plugin)
         }
-        .Root(_) => match result {
-            .Ok(value) => {
-                let go = navigate(mut s, plugin, value, mut cmds)
-                if !go && s.stack.is_empty() { dispatch(mut s, .Dismiss, mut cmds) }
+        .Root(_) => {
+            match result {
+                .Ok(value) => {
+                    let go = navigate(mut s, plugin, value, mut cmds)
+                    if !go && s.stack.is_empty() { dispatch(mut s, .Dismiss, mut cmds) }
+                }
+                .Err(why) => failed(mut s, plugin, why)
             }
-            .Err(why) => failed(mut s, plugin, why)
+            cards_outdated(mut s, plugin)
         }
     }
 }
@@ -344,10 +347,14 @@ pub fn render(mut s: State, want: Want) {
     invoke(mut s, plugin, .View { id: view_id, hook }, move args, .Render { depth: top, generation: s.stack[top].generation, query })
 }
 
+/// Frame `depth` has its answer for `query`. With more typed meanwhile, one is still to come.
+priv fn search_answered(mut s: State, depth: u64, query: str) { if depth + 1 != s.stack.len() || s.query.value == query { s.stack[depth].searching = false } }
+
 priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: Result<std.json.Value, str>, mut cmds: ui.Cmds<Msg>) {
     if depth >= s.stack.len() { return }
     // An answer to an older question.
     if s.stack[depth].generation != generation { return }
+    search_answered(mut s, depth, query)
     let shows: Result<bloodtype.views.View, str> = match result {
         .Ok(value) => try { .Ok(bloodtype.views.View.from_json(value)?) } catch { bloodtype.views.BadView { why } => .Err("render returned bad data: ${why}") }
         .Err(why) => .Err(why.clone())
@@ -437,7 +444,7 @@ pub fn view_searched(mut s: State) {
         .Host => {}
         .Plugin => render(mut s, .Search)
         // Raycast's `throttle`: once typing pauses.
-        .PluginThrottled => { s.host.search += 1; ring_in(mut s, THROTTLE_MS, .SearchDue(s.host.search)) }
+        .PluginThrottled => { s.stack[s.stack.len() - 1].searching = true; s.host.search += 1; ring_in(mut s, THROTTLE_MS, .SearchDue(s.host.search)) }
     }
 }
 

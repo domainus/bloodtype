@@ -79,23 +79,23 @@ fn mac_calendar_request() -> CalendarAccess needs { Cf, CalendarSys, NetSys, std
     let store = CalendarSys.new(CalendarSys.store_class())
     // macOS 14 split reading from adding; before it there is only the older question.
     if CalendarSys.responds(store, CalendarSys.selector(c"requestFullAccessToEventsWithCompletion:")) != 0 { CalendarSys.request_full(store, block) } else { CalendarSys.request(store, EVENTS, block) }
-    let _ = pipe_next(pipe)
+    let yes = if pipe_next(pipe) is .Some(answer) { answer.kind == 1 } else { false }
     pipe_finish(pipe)
     close_raw(pipe.read)
     Cf.release(store)
-    mac_calendar_access()
+    if yes { .Granted } else { mac_calendar_access() }
 }
 
 @c_fn("bloodtype_os_calendar_answer")
-pub fn on_calendar_answer(block: Option<Ref>, _granted: u8, _error: Option<Ref>) {
+pub fn on_calendar_answer(block: Option<Ref>, granted: u8, _error: Option<Ref>) {
     if !(std.os.target() is .MacOs) { return }
     let .Some(me) = block else { return }
-    provide { Cf, std.os.Libc } { pipe_send(block_pipe(me), 1, []) }
+    provide { Cf, std.os.Libc } { pipe_send(block_pipe(me), if granted != 0 { 1 } else { 2 }, []) }
 }
 
-fn mac_calendar_open() -> CalendarPort needs { CalendarSys } fails { Refused } {
+fn mac_calendar_open(allowed: bool) -> CalendarPort needs { CalendarSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { fail Refused { why: "Calendars aren't supported on Linux yet" } }
-    if !(mac_calendar_access() is .Granted) { fail Refused { why: "Blood Type can't read your calendars. Allow it in System Settings → Privacy & Security → Calendars." } }
+    if !allowed && !(mac_calendar_access() is .Granted) { fail Refused { why: "Blood Type can't read your calendars. Allow it in System Settings → Privacy & Security → Calendars." } }
     CalendarPort { store: CalendarSys.new(CalendarSys.store_class()) }
 }
 

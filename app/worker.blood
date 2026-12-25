@@ -47,6 +47,10 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
 /// Whether a job may take seconds, so belongs on a service worker.
 pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => true, .Picture(key) => key.from.starts_with("http") || key.from.starts_with("site:"), _ => false } }
 
+/// Whether a job waits until the user answers macOS, a dialog or a page to sign in on, which may be
+/// never. It has workers of its own: on the others, a few open questions would hold up every plugin.
+pub fn Job.waits_for_user(j: Job) -> bool { match j { .Serve { does: .CalendarRequestAccess | .ContactsRequestAccess | .OAuthSignIn | .NotifyShow, .. } | .Host(.Choose { .. }) => true, _ => false } }
+
 /// The picture `key` names, scaled to its box; a web picture or a site's icon (`site:`) is kept in the cache folder.
 pub fn decode(session: bloodtype.platform.Session, cache: str, resources: str, key: kit.PictureKey) -> Option<bloodtype.os.Picture> needs { std.sys.Fs, std.sys.Process, bloodtype.os.Icons } {
     if key.from.starts_with("app:") { return bloodtype.os.app_icon(session, cache, key.from[4..key.from.len()]) }

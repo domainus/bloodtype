@@ -1,0 +1,61 @@
+/// Handing the workers what the state asked for.
+namespace bloodtype
+
+/// Where work goes: the disk worker, the service workers and the plugins' own.
+struct Hands { disk: std.sync.Sink<Job>, services: std.sync.Sink<Job>, questions: std.sync.Sink<Job>, plugins: std.sync.Sink<bloodtype.plugins.Ask>, hyper: std.sync.Sink<Option<bloodtype.os.HyperConfig>>, ai: std.sync.Sink<AiWork>, calls: std.sync.Sink<AiWork>, programs: std.sync.Sink<ProgramOrder>, bell: bloodtype.os.Bell }
+
+/// Hands out what the state asked for. The UI thread never waits for a worker: a worker may be waiting
+/// for it to take what is done. What doesn't fit stays with the state, in order, for the next turn.
+fn Hands.take(h: Hands, mut s: State) needs { std.os.Libc } {
+    let kept: Vec<Job> = []
+    for job in move std.mem.replace(mut s.jobs, []) {
+        if kept.is_empty() { if h.give(move job) is .Some(back) { kept.push(move back) } } else { kept.push(move job) }
+    }
+    s.jobs = move kept
+    let waiting: Vec<bloodtype.plugins.Ask> = []
+    for ask in move std.mem.replace(mut s.plugins.asks, []) {
+        if waiting.is_empty() { if h.plugins.try_send(move ask) is .Err(.Full { item }) { waiting.push(move item) } } else { waiting.push(move ask) }
+    }
+    s.plugins.asks = move waiting
+    for wish in move std.mem.replace(mut s.settings.hyper.wishes, []) { let _ = h.hyper.send(wish) }
+}
+
+/// Gives `job` to its worker, or back when that has too much to do.
+priv fn Hands.give(h: Hands, move job: Job) -> Option<Job> needs { std.os.Libc } {
+    // The chats' files are the disk worker's, to be written in order.
+    if job is .Ai(does) && !(does is .Store { .. }) {
+        let full = (if does.calls() { h.calls.try_send(does.clone()) } else { h.ai.try_send(does.clone()) }) is .Err(.Full { .. })
+        return if full { .Some(move job) } else { .None }
+    }
+    if job is .Program(order) {
+        let full = h.programs.try_send(order.clone()) is .Err(.Full { .. })
+        h.bell.ring()
+        return if full { .Some(move job) } else { .None }
+    }
+    let sent = if job.waits_for_user() { h.questions.try_send(move job) } else if job.slow() { h.services.try_send(move job) } else { h.disk.try_send(move job) }
+    match move sent { .Err(.Full { item }) => .Some(move item), _ => .None }
+}
+
+fn Hands.close(h: Hands) needs { std.os.Libc } { h.disk.close(); h.services.close(); h.questions.close(); h.plugins.close(); h.hyper.close(); h.ai.close(); h.calls.close(); h.programs.close(); h.bell.ring() }
+
+fn Hands.release(move h: Hands) {
+    let Hands { disk, services, questions, plugins, hyper, ai, calls, programs, .. } = move h
+    disk.release()
+    services.release()
+    questions.release()
+    plugins.release()
+    hyper.release()
+    ai.release()
+    calls.release()
+    programs.release()
+}
+
+/// Quits after three seconds though a worker still waits: for an answer to macOS's question, or for a
+/// slow program. What there was to save is saved by then.
+fn leave_anyway(left: std.sync.Atomic<bool>) needs { std.sys.Clock, bloodtype.os.MainSys } {
+    for _ in 0..60 {
+        if left.load(.Acquire) { return }
+        std.sys.Clock.sleep(std.time.Duration { ns: 50_000_000 })
+    }
+    bloodtype.os.leave_now()
+}

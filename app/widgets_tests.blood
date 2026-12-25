@@ -42,3 +42,12 @@ test "a card is asked again once its data is old, over, or from the future" {
     c.data.expires = .Some(120_000.0)
     assert(!c.lapsed(119_999) && c.is_old(60.0, 120_000))
 }
+
+test "what the user does in a plugin makes its own cards ask again, and no others" {
+    let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/data", mode: .ReadOnly }, "resources", "/config", 1_000_000, 1) }
+    s.cards = [Card { key: "weather.weather", title: "", at_ms: 5 }, Card { key: "focus.focus", title: "", at_ms: 5 }, Card { key: "weather.rain", title: "", at_ms: 5, asking: .Asked }]
+    cards_outdated(mut s, "weather")
+    assert([c.at_ms for c in s.cards] == [0u64, 5, 0])
+    // Hidden, one waits for the next open; an answer from before the change is asked for anew.
+    assert(s.cards[0].asking is .Idle && s.cards[2].asking is .Again)
+}

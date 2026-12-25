@@ -183,7 +183,7 @@ priv fn page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 /// What shows with no rows: nothing while the plugin is loading, its empty view, or a word.
 priv fn empty(s: State, shows: bloodtype.views.View, mut look: kit.Look, mut v: ui.View<Msg>) {
-    if shows.loading { return }
+    if shows.loading || s.stack[s.stack.len() - 1].searching { return }
     let ground = kit.empty_ground(look, false)
     if shows.empty is .Some(e) {
         // A glyph or a plain symbol sits on the same soft tile as the built-in empty states; a
@@ -206,10 +206,12 @@ priv fn empty(s: State, shows: bloodtype.views.View, mut look: kit.Look, mut v: 
     kit.empty_state(mut look, mut v, true, if typed.is_empty() { "Nothing Here Yet" } else { "No Results" }, if typed.is_empty() { "" } else { "Nothing matches “${short}”" }) { mut look, mut v => look.icons.draw(mut v, "mark", "bloodtype-magnifier", 26.0, quiet) }
 }
 
-/// Whether the top view is waiting: for its first answer, or for more.
+/// Whether the top view is waiting: for its first answer, for more, or for what a search finds.
 pub fn sweeps(s: State) -> bool {
     if s.phase is .Hidden || s.stack.is_empty() || camera_showing(s) { return false }
-    match s.stack[s.stack.len() - 1].content { .Loading => true, .Ready(page) => page.shows.loading, _ => false }
+    let top = s.stack[s.stack.len() - 1]
+    if top.searching { return true }
+    match top.content { .Loading => true, .Ready(page) => page.shows.loading, _ => false }
 }
 
 /// The band at the panel's foot, floating over the rows: a toast at the left, the action bar at the
