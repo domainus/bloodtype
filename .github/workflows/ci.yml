@@ -16,7 +16,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Zero-checkout API diff router (~3s): skips native Linux builds on docs/JS-only PRs.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tools: ${{ steps.filter.outputs.tools }}
+      linux: ${{ steps.filter.outputs.linux }}
+    steps:
+      - name: Classify changed files via GitHub API
+        id: filter
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "tools=true" >> "$GITHUB_OUTPUT"
+            echo "linux=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FILES=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename' || echo "__ALL__")
+          if [ "$FILES" = "__ALL__" ] || [ -z "$FILES" ]; then
+            echo "tools=true" >> "$GITHUB_OUTPUT"
+            echo "linux=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TOOLS=false
+          LINUX=false
+          if printf '%s\n' "$FILES" | grep -Eq '^(tools/|plugins/|browser-extension/|scripts/|packaging/linux/|package\.json$|bun\.lock|\.github/workflows/ci\.yml$)'; then
+            TOOLS=true
+          fi
+          if printf '%s\n' "$FILES" | grep -Evq '^(docs/|.*\.md$|tools/|browser-extension/|packaging/mac/)'; then
+            LINUX=true
+          fi
+
+          echo "tools=$TOOLS" >> "$GITHUB_OUTPUT"
+          echo "linux=$LINUX" >> "$GITHUB_OUTPUT"
+          echo "Selected -> tools=$TOOLS linux=$LINUX"
+
   tools:
+    needs: changes
+    if: needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -24,83 +68,305 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - run: scripts/guardrails.sh
-      - run: scripts/complexity.sh js
-      - run: bunx -p typescript@7.1.2 tsc --noEmit -p plugins/tsconfig.json
-      - run: bun test tools/plugin-tests tools/raycast browser-extension
-      - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
+      - name: Guardrails, JS complexity, typecheck, tests & shellcheck (parallel)
+        run: |
+          set -u
+          log_dir="$(mktemp -d)"
+          pids=() names=()
+          start() {
+            names+=("$1"); shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
 
-  linux:
-    name: linux (${{ matrix.task }})
+          start "guardrails" scripts/guardrails.sh
+          start "complexity-js" scripts/complexity.sh js
+          start "tsc" bunx -p typescript@7.1.2 tsc --noEmit -p plugins/tsconfig.json
+          start "bun-test" bun test tools/plugin-tests tools/raycast browser-extension
+          start "shellcheck" shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${names[$i]} (exit $status)"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${names[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  linux-build:
+    name: linux (build)
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [test, build]
     env:
-      # The restored store only saves compile time: every test still runs.
       BLOOD_NO_VERDICT_CACHE: "1"
       BLOOD_CC: clang-19
       WGPU: v29.0.1.1
+      BLOOD_VERSION: "0.0.22"
     steps:
       - uses: actions/checkout@v7
-      - name: System packages
+
+      # Overlap apt-get with Blood, wgpu-native, and pkg/ cache restores.
+      - name: Start installing system packages
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends clang-19 lld-19 patch unzip mesa-vulkan-drivers \
-            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libharfbuzz-dev \
-            libfreetype-dev libfontconfig-dev
-      - name: wgpu-native
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU/wgpu-linux-x86_64-release.zip"
-          sudo unzip -q "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*' -d /usr/local
-          sudo ldconfig
-      - name: Blood
+          (
+            set +e
+            sudo rm -f /var/lib/man-db/auto-update
+            sudo apt-get update -q \
+              -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+            sudo apt-get install -qy --no-install-recommends clang-19 lld-19 patch unzip mesa-vulkan-drivers \
+              libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libharfbuzz-dev \
+              libfreetype-dev libfontconfig-dev
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
+      - name: Restore Blood toolchain cache
+        id: blood-bin
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.blood
+          key: blood-bin-linux-x86_64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood (on cache miss)
+        if: steps.blood-bin.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
-          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version 0.0.22
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: scripts/deps.sh
+          git clone --quiet --depth 1 --branch "v${BLOOD_VERSION}" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version "$BLOOD_VERSION"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Save Blood toolchain cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.blood-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.blood
+          key: ${{ steps.blood-bin.outputs.cache-primary-key }}
+
+      - name: Restore wgpu-native cache
+        id: wgpu-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/wgpu-native
+          key: wgpu-native-linux-x86_64-${{ env.WGPU }}
+
+      - name: Install wgpu-native
+        run: |
+          if [ ! -d "$RUNNER_TEMP/wgpu-native/lib" ]; then
+            mkdir -p "$RUNNER_TEMP/wgpu-native"
+            curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU/wgpu-linux-x86_64-release.zip"
+            unzip -q "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*' -d "$RUNNER_TEMP/wgpu-native"
+          fi
+          sudo cp -a "$RUNNER_TEMP/wgpu-native/include/." /usr/local/include/
+          sudo cp -a "$RUNNER_TEMP/wgpu-native/lib/." /usr/local/lib/
+          sudo ldconfig
+
+      - name: Save wgpu-native cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.wgpu-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/wgpu-native
+          key: ${{ steps.wgpu-cache.outputs.cache-primary-key }}
+
+      - name: Restore staged Blood packages (pkg/)
+        id: pkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: pkg
+          key: blood-pkg-v1-${{ hashFiles('scripts/deps.sh', 'patches/**', 'looks/host/**') }}
+
+      - name: Stage Blood packages (on cache miss)
+        if: steps.pkg-cache.outputs.cache-hit != 'true'
+        run: scripts/deps.sh
+
+      - name: Save staged Blood packages (pkg/)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: pkg
+          key: ${{ steps.pkg-cache.outputs.cache-primary-key }}
+
       - uses: actions/cache/restore@v6
         with:
           path: .blood
-          key: blood-0.0.22-${{ matrix.task }}-${{ github.sha }}
-          restore-keys: blood-0.0.22-${{ matrix.task }}-
-      - run: blood check app
-        if: matrix.task == 'build'
-      - run: scripts/complexity.sh blood
-        if: matrix.task == 'build'
-      - run: scripts/test-packages.sh
-        if: matrix.task == 'test'
+          key: blood-0.0.22-build-${{ github.sha }}
+          restore-keys: blood-0.0.22-build-
+
+      - name: Wait for system packages
+        timeout-minutes: 5
+        run: |
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      # Run blood check and blood complexity concurrently with isolated BLOOD_DB.
+      - name: Check app & Blood complexity (parallel)
+        run: |
+          set -u
+          log_dir="$(mktemp -d)"
+          comp_db="$RUNNER_TEMP/blood-complexity-db"
+          rm -rf "$comp_db"
+          if [ -d .blood ]; then cp -a --reflink=auto .blood "$comp_db"; else mkdir -p "$comp_db"; fi
+
+          blood check app > "$log_dir/check.log" 2>&1 & pid_check=$!
+          BLOOD_DB="$comp_db" scripts/complexity.sh blood > "$log_dir/comp.log" 2>&1 & pid_comp=$!
+
+          failed=0
+          wait "$pid_check" || failed=1
+          echo "::group::blood check app"
+          cat "$log_dir/check.log"
+          echo "::endgroup::"
+          wait "$pid_comp" || failed=1
+          echo "::group::scripts/complexity.sh blood"
+          cat "$log_dir/comp.log"
+          echo "::endgroup::"
+          rm -rf "$comp_db" "$log_dir"
+          exit "$failed"
+
       - name: Build
-        if: matrix.task == 'build'
         run: mkdir -p build && blood build bloodtype.main -o build/bloodtype
+
       # A software renderer draws the launcher, so a build without its window or text code fails here.
       - name: Draw a scene
-        if: matrix.task == 'build'
         run: |
           BLOODTYPE_HOME=$(mktemp -d) build/bloodtype --resources resources --snap "$RUNNER_TEMP/launcher.png" --scene open
           test -s "$RUNNER_TEMP/launcher.png"
+
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.task == 'build'
+        if: always()
         with:
           name: launcher
           path: ${{ runner.temp }}/launcher.png
           if-no-files-found: ignore
+
       - name: Install, check and remove
-        if: matrix.task == 'build'
         run: |
           scripts/install-linux.sh --no-start
           "$HOME/.local/bin/bloodtype" --snap "$RUNNER_TEMP/installed.png" --scene open
           test -s "$RUNNER_TEMP/installed.png"
           scripts/install-linux.sh --uninstall
           test ! -e "$HOME/.local/lib/bloodtype"
+
       # Pull requests read the store of main and do not store their own.
       - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main'
         with:
           path: .blood
-          key: blood-0.0.22-${{ matrix.task }}-${{ github.sha }}
+          key: blood-0.0.22-build-${{ github.sha }}
+
+  # Four parallel runners share app + 17 library package test suites.
+  linux-test:
+    name: linux (test ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_CC: clang-19
+      WGPU: v29.0.1.1
+      BLOOD_VERSION: "0.0.22"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start installing system packages
+        run: |
+          (
+            set +e
+            sudo rm -f /var/lib/man-db/auto-update
+            sudo apt-get update -q \
+              -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+            sudo apt-get install -qy --no-install-recommends clang-19 lld-19 patch unzip mesa-vulkan-drivers \
+              libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libharfbuzz-dev \
+              libfreetype-dev libfontconfig-dev
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
+      - name: Restore Blood toolchain cache
+        id: blood-bin
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.blood
+          key: blood-bin-linux-x86_64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood (on cache miss)
+        if: steps.blood-bin.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 --branch "v${BLOOD_VERSION}" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood"
+          sh "$RUNNER_TEMP/blood/tools/install/install.sh" --version "$BLOOD_VERSION"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Restore wgpu-native cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/wgpu-native
+          key: wgpu-native-linux-x86_64-${{ env.WGPU }}
+
+      - name: Install wgpu-native
+        run: |
+          if [ ! -d "$RUNNER_TEMP/wgpu-native/lib" ]; then
+            mkdir -p "$RUNNER_TEMP/wgpu-native"
+            curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$WGPU/wgpu-linux-x86_64-release.zip"
+            unzip -q "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*' -d "$RUNNER_TEMP/wgpu-native"
+          fi
+          sudo cp -a "$RUNNER_TEMP/wgpu-native/include/." /usr/local/include/
+          sudo cp -a "$RUNNER_TEMP/wgpu-native/lib/." /usr/local/lib/
+          sudo ldconfig
+
+      - name: Restore staged Blood packages (pkg/)
+        id: pkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: pkg
+          key: blood-pkg-v1-${{ hashFiles('scripts/deps.sh', 'patches/**', 'looks/host/**') }}
+
+      - name: Stage Blood packages (on cache miss)
+        if: steps.pkg-cache.outputs.cache-hit != 'true'
+        run: scripts/deps.sh
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: .blood
+          key: blood-0.0.22-test-s${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            blood-0.0.22-test-s${{ matrix.shard }}-
+            blood-0.0.22-test-
+
+      - name: Wait for system packages
+        timeout-minutes: 5
+        run: |
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      - name: Run package tests (shard ${{ matrix.shard }}/4)
+        run: scripts/test-packages.sh --shard ${{ matrix.shard }}/4
+
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .blood
+          key: blood-0.0.22-test-s${{ matrix.shard }}-${{ github.sha }}
