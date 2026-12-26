@@ -136,3 +136,29 @@ fn kwin_screens_of(v: std.json.Value) -> Vec<Screen> {
 }
 
 fn kwin_screens(session: bloodtype.platform.Session) -> Vec<Screen> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Refused } { kwin_screens_of(kwin_run(session, KWIN_SCREENS)?) }
+
+priv const KWIN_APPS: str = "bloodtype-apps"
+
+/// Says which app came to the front, opened its first window or closed its last. A window may change its
+/// app's id later, so the one it came with is kept.
+fn kwin_apps_script(who: str, own: i64) -> str {
+    "const ids = new Map();\nconst id = (w) => w && (w.normalWindow || w.dialog) && w.pid > 0 && w.pid !== ${own} ? String(w.desktopFileName || w.resourceClass) : \"\";\nconst say = (what, app) => callDBus(${quoted(who)}, \"/\", \"app.bloodtype.Script\", \"app\", what, app);\nconst open = (app) => [...ids.values()].includes(app);\nfor (const w of workspace.windowList()) if (id(w)) ids.set(String(w.internalId), id(w));\nworkspace.windowAdded.connect((w) => { const app = id(w); if (!app) return; const first = !open(app); ids.set(String(w.internalId), app); if (first) say(\"launched\", app); });\nworkspace.windowRemoved.connect((w) => { const key = String(w.internalId), app = ids.get(key); if (!app) return; ids.delete(key); if (!open(app)) say(\"quit\", app); });\nworkspace.windowActivated.connect((w) => { const app = id(w); if (app) say(\"activated\", app); });\n"
+}
+
+/// Leaves that script running inside KWin; what it says comes to the connection this answers. One left
+/// by a Blood Type that crashed goes first.
+fn kwin_watch_apps(session: bloodtype.platform.Session) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } fails { Refused } {
+    let bus = Bus.connect(session)?
+    try {
+        let path = "${session.runtime}/${KWIN_APPS}.js"
+        try { std.sys.Fs.write(path, std.bytes.of_str(kwin_apps_script(bus.name, std.sys.Process.pid().to_i64())))? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't write to ${session.runtime}" } }
+        let _ = bus.call(scripting("unloadScript"), [bus_text(KWIN_APPS)])?
+        let loaded = bus.call(scripting("loadScript"), [bus_text(path), bus_text(KWIN_APPS)])?
+        let id = if loaded.is_empty() { 0xFFFF_FFFFu64 } else { loaded[0].number() }
+        if id > 0x7FFF_FFFF { fail Refused { why: "KWin wouldn't run Blood Type's script" } }
+        let _ = bus.call(BusMethod { name: "org.kde.KWin", path: "/Scripting/Script${id}", iface: "org.kde.kwin.Script", member: "run" }, [])?
+    } catch { Refused { why } => { bus.close(); fail Refused { why } } }
+    bus
+}
+
+fn kwin_let_go(mut bus: Bus) needs { std.sys.Net } { bus.tell(scripting("unloadScript"), [bus_text(KWIN_APPS)]) }

@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "linux-tools"
+name = "Linux Tools"
+version = "0.1.0"
+contract = "0.4"
+description = "Installs the small programs some features need on Linux, and keeps the index file search reads."
+permissions = ["process"]

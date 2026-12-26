@@ -40,7 +40,7 @@ fn tray_next(session: bloodtype.platform.Session, pipe: Pipe, mut trays: Vec<Tra
 }
 
 /// Which of `fds` has something to read, waiting for the first. Those below 0 are left out.
-priv fn first_readable(fds: [i32]) -> u64 needs { std.sys.Poll } {
+fn first_readable(fds: [i32]) -> u64 needs { std.sys.Poll } {
     try {
         let poll = std.sys.Poll.open()?
         defer { try { std.sys.Poll.close(mut poll)? } catch { std.sys.IoError { .. } => {} } }

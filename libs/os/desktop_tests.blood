@@ -1,7 +1,7 @@
 /// Linux's windows and players as the bus tells of them, media keys, and copied pictures kept on disk.
 namespace bloodtype.os
 
-priv fn told(pairs: Vec<(str, BusValue)>) -> BusValue {
+fn told(pairs: Vec<(str, BusValue)>) -> BusValue {
     .List { of: "{sv}", items: [BusValue.Entry { items: [bus_text(p.0), BusValue.Any { items: [p.1.clone()] }] } for p in pairs] }
 }
 

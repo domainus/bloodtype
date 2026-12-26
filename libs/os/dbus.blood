@@ -1,5 +1,5 @@
 /// Just enough of the D-Bus protocol, over the session bus's own socket, for what needs a connection
-/// that stays: hearing global shortcuts, and the system tray. Everything asked once goes through `gdbus` instead. All of it
+/// that stays: hearing global shortcuts, the computer's own changes, and the system tray. Everything asked once goes through `gdbus` instead. All of it
 /// waits, so all of it runs on workers.
 ///
 /// Names and numbers are from the D-Bus Specification, version 0.43.
@@ -236,8 +236,11 @@ pub fn bus_socket(address: str, runtime: str) -> str {
     "${runtime}/bus"
 }
 
-pub fn Bus.connect(session: bloodtype.platform.Session) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
-    let fd = try { std.os.into_raw(std.os.unix_connect(bus_socket(session.bus, session.runtime))?) } catch { std.os.Errno { .. } => fail Refused { why: "Can't reach the session's message bus" } }
+pub fn Bus.connect(session: bloodtype.platform.Session) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } { Bus.open(bus_socket(session.bus, session.runtime))? }
+
+/// The bus behind `socket`: the session's own, or the system's.
+fn Bus.open(socket: str) -> Bus needs { std.os.Libc, std.sys.Net, std.sys.Poll } fails { Refused } {
+    let fd = try { std.os.into_raw(std.os.unix_connect(socket)?) } catch { std.os.Errno { .. } => fail Refused { why: "Can't reach the message bus at ${socket}" } }
     // `EXTERNAL` with nothing after it: the bus asks the kernel who is calling.
     let hello: [u8] = "\0AUTH EXTERNAL\r\nDATA\r\n"
     let begin: [u8] = "BEGIN\r\n"
@@ -247,7 +250,7 @@ pub fn Bus.connect(session: bloodtype.platform.Session) -> Bus needs { std.os.Li
         if greeted { return bus }
     }
     close_raw(fd)
-    fail Refused { why: "The session's message bus turned Blood Type away" }
+    fail Refused { why: "The message bus at ${socket} turned Blood Type away" }
 }
 
 /// One line of the greeting, without its end; empty when the bus hangs up or goes on too long.
@@ -322,6 +325,9 @@ pub fn Bus.hear(mut b: Bus, name: str) needs { std.sys.Net, std.sys.Poll } fails
     let _ = b.ask("AddMatch", [bus_text("type='signal',sender='${name}'")])?
     let _ = b.ask("AddMatch", [bus_text("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${name}'")])?
 }
+
+/// Has the bus send the signals that match `rule`.
+fn Bus.match_signals(mut b: Bus, rule: str) needs { std.sys.Net, std.sys.Poll } fails { Refused } { let _ = b.ask("AddMatch", [bus_text("type='signal',${rule}")])? }
 
 /// Drops what was heard so far about `name` coming and going.
 fn Bus.forget_owner(mut b: Bus, name: str) {

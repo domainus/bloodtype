@@ -4,7 +4,7 @@ const session = require("./session");
 const rules = require("./rules");
 
 const MODES = { "Block these": "block", "Allow only these": "allow" };
-const LINUX = "On Linux, Focus blocks apps only: websites would need root or a browser extension. It needs kdotool on KDE Plasma, or xdotool on X11.";
+const LINUX = "On Linux, Focus blocks apps only: websites would need root or a browser extension. It needs kdotool on KDE Plasma (run Set Up Linux Tools), or xdotool on X11.";
 
 /**
  * @param {LauncherContext} ctx

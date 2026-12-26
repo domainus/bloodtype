@@ -17,16 +17,25 @@ Blood Type runs natively on Wayland. The target is [Bazzite](https://bazzite.gg)
 
 Blood Type takes a session for Wayland when `WAYLAND_DISPLAY` is set, and for X11 otherwise. It knows Plasma and GNOME by `XDG_CURRENT_DESKTOP`.
 
+Background tasks hear the computer sleep and wake, the screen lock and unlock (from logind), the power and the battery (UPower), and the network (NetworkManager), on every desktop that has those services. Apps opening, closing and coming to the front are reported on Plasma only, by a small script Blood Type keeps in KWin while a task needs it. A task on `sleep` has very little time: Blood Type doesn't hold the computer awake for it, so its work may end only after waking.
+
 Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Search Contacts, Toggle Stage Manager, Dismiss Notifications and Auto Quit.
 
 ## What it needs
 
 Blood Type calls small programs for what a Wayland app may not do by itself. A missing one only turns off its own feature. `scripts/install-linux.sh --status` lists which are on your `PATH`.
 
+**Set Up Linux Tools**, a command in Blood Type, installs `kdotool`, `plocate`, `wl-clipboard`, `tesseract` and `zbar` for you. How depends on the system:
+
+- **Bazzite and other Fedora Atomic images:** the first three come from Fedora's own packages. Their signatures are checked, and their programs go into `~/.local/bin`: no password, no layering, no restart. The other two come from Homebrew.
+- **Fedora, Debian and Ubuntu, Arch:** the system's package manager, which asks for your password. Debian and Arch don't package `kdotool`.
+
+On an image-based system Blood Type also keeps the index `plocate` reads, in `~/.local/share/bloodtype/files.db`, and makes it anew every two hours while it runs. It has your home folder only, without `.git`, `node_modules`, `.cache` and network or cloud drives. Deleting the file ends that. To remove the programs, delete `kdotool`, `plocate` and `updatedb` from `~/.local/bin`.
+
 | Feature | Programs on Wayland | Notes |
 | --- | --- | --- |
 | Global hotkeys | none: Plasma's KGlobalAccel, elsewhere the desktop portal | On Plasma a chord another app holds is refused. Elsewhere the desktop asks you first: see [below](#hotkeys-outside-plasma). |
-| The app in front, bringing it forward | [`kdotool`](https://github.com/jinliu/kdotool) | Plasma only. Fedora packages it from 43 on. Bazzite's package list doesn't name it. |
+| The app in front, bringing it forward | [`kdotool`](https://github.com/jinliu/kdotool) | Plasma only. Set Up Linux Tools installs it, on Fedora (43 on) and Bazzite. |
 | Pasting into apps | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | See [Pasting on Plasma](#pasting-on-plasma). Terminals get Ctrl+Shift+V, where `kdotool` (or `xdotool` on X11) can say which app is in front. |
 | Pressing Backspace and arrows | the first that works of `wtype`, `kwin-input`, `ydotool`, `dotool` | |
 | Clipboard | `wl-copy` (wl-clipboard) to copy; `wl-paste` only where the compositor lets no app read the clipboard | Blood Type reads and watches the clipboard itself where it can, as on Plasma. |
@@ -38,7 +47,7 @@ Blood Type calls small programs for what a Wayland app may not do by itself. A m
 | Screen saver | `xdg-screensaver` | |
 | Trash | `gio` | |
 | Volume | `wpctl` (WirePlumber) | |
-| File search | `plocate` or `locate` | As fresh as its last `updatedb`. |
+| File search | `plocate` or `locate` | As fresh as its last `updatedb`. Set Up Linux Tools installs it. |
 | Searching inside files | `baloosearch6`, `rg` or `grep` | |
 | Switch Windows, running apps | none on Plasma; `xdotool` on X11 | Other Wayland desktops don't let an app list windows, and the command says so. |
 | The app a copy came from | `kdotool` or `xdotool` | Clipboard History's Disabled Applications needs it. |
@@ -229,7 +238,7 @@ import '/path/to/bloodtype/packaging/linux/ujust/bloodtype.just'
 
 ## Homebrew, Flatpak and Distrobox
 
-- **`/usr` is read-only** on Bazzite. Put programs in `~/.local/bin` or install them with Homebrew. Layering with `rpm-ostree install` works for what has to be on the host, such as `kdotool`, but it slows updates and Bazzite advises against it in general.
+- **`/usr` is read-only** on Bazzite. Put programs in `~/.local/bin` or install them with Homebrew. Layering with `rpm-ostree install` works for what has to be on the host, but it slows updates and Bazzite advises against it in general.
 - **Homebrew** lives in `/home/linuxbrew/.linuxbrew`. The service has `/home/linuxbrew/.linuxbrew/bin` at the end of its `PATH`, so helpers from `brew install wl-clipboard` are found and the system's own programs win. Started from a terminal or the menu, Blood Type has that session's `PATH` instead.
 - **Flatpak apps** appear in the launcher like any other, from the menu entries Flatpak exports.
 - **A browser from Flatpak** can't start Blood Type's host for [web pages](browser.md) until you let it run commands outside its sandbox. That page says how, and what it costs.
@@ -331,6 +340,8 @@ With GNOME Shell in a container (Fedora 43), which had no XWayland:
 
 Strike a line off once someone has seen it work, and say on which image, desktop and compositor version.
 
+- A background task on `sleep` and `wake` over a real suspend, and `power` and `{ battery }` on a laptop. (`lock`, `unlock` and app changes were seen on Bazzite, Plasma 6.8.4.)
+- Set Up Linux Tools on Fedora, Debian and Arch, where it asks for a password.
 - The AI chat window: typing in it, that it keeps its size, and right-click menus.
 - System Settings pages in root search: Plasma's `kcm_*` pages open; GNOME's panels are listed and open.
 - An app's row: Hide, Quit, Force Quit, Restart; an app's hotkey hides it when it is in front. Unhide All Hidden Apps on Plasma.

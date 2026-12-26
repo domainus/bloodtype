@@ -42,6 +42,12 @@ test("paths keep their order, without repeats, by ending", () => {
     expect(q.paths(out, s, "images")).toEqual([`${home}/b.PNG`]);
 });
 
+test("an index of an image-based system names the home folder as its user does", () => {
+    expect(q.paths(`/var/home/me/a.txt\n/var/lib/x\n`, s, undefined)).toEqual([`${home}/a.txt`]);
+    const real = q.scope("~", "", "/var/home/me");
+    expect(q.paths("/var/home/me/a.txt\n", real, undefined)).toEqual(["/var/home/me/a.txt"]);
+});
+
 test("the best name comes first", () => {
     expect(q.ranked("cat", ["/x/concat.png", "/x/my cat.png", "/x/catalog.png", "/x/cat.png", "/x/dog.png"])).toEqual(["/x/cat.png", "/x/catalog.png", "/x/my cat.png", "/x/concat.png", "/x/dog.png"]);
 });

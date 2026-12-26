@@ -58,7 +58,7 @@ pub fn run_system(session: bloodtype.platform.Session, action: SystemAction, fro
 }
 
 priv fn hide_others(session: bloodtype.platform.Session, front: Option<i64>) needs { Desktop } fails { Refused } {
-    let .Some(stays) = front else { fail Refused { why: if std.os.macos() { "No app is in front" } else { "Blood Type can't tell which app is in front (on Plasma that needs `kdotool`)" } } }
+    let .Some(stays) = front else { fail Refused { why: if std.os.macos() { "No app is in front" } else { "Blood Type can't tell which app is in front (on Plasma that needs `kdotool`: run Set Up Linux Tools)" } } }
     // One that won't hide doesn't keep the rest.
     for r in Desktop.running(session) { if r.pid != stays { let _ = try { Desktop.hide(session, r.pid)?; true } catch { Refused { .. } => false } } }
 }

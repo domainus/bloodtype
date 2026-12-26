@@ -109,7 +109,10 @@ function predicate(text, inside, kind) {
 }
 
 /** Runs `$2 …`, keeping its first `$1` lines. The script is fixed: everything else is an argument. */
-const FIRST_LINES = 'n=$1; shift; command -v "$1" >/dev/null 2>&1 || exit 69; "$@" 2>/dev/null | head -n "$n"';
+const FIRST_LINES = 'n=$1; shift; command -v "$1" >/dev/null 2>&1 || exit 69; '
+    // The index of the home folder that `plugins/linux-tools` keeps where the system has none.
+    + 'db="${XDG_DATA_HOME:-$HOME/.local/share}/bloodtype/files.db"; if [ "$1" = plocate ] && [ -r "$db" ]; then shift; set -- plocate -d "$db" "$@"; fi; '
+    + '"$@" 2>/dev/null | head -n "$n"';
 /** The exit status when the program isn't installed. */
 const MISSING = 69;
 
@@ -154,8 +157,11 @@ function linuxSearch(text, f, s) {
 function paths(out, s, endingsOf) {
     const endings = endingsOf ? KINDS[endingsOf].endings : [];
     const seen = new Set();
+    // On image-based systems (Bazzite) `/home` is a link to `/var/home`, and an index has the latter.
+    const linked = !s.folders.some((f) => f.startsWith("/var/home"));
     for (const line of out.split("\n")) {
-        const path = line.replace(/\x1b\[[0-9;]*m/g, "");
+        const found = line.replace(/\x1b\[[0-9;]*m/g, "");
+        const path = linked && found.startsWith("/var/home/") ? found.slice("/var".length) : found;
         if (!wanted(path, s) || seen.has(path)) continue;
         if (endings.length && !endings.includes(path.slice(path.lastIndexOf(".") + 1).toLowerCase())) continue;
         seen.add(path);

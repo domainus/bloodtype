@@ -52,7 +52,7 @@ function computer(Process, platform) {
                 // Not installed: the other may be.
             }
         }
-        throw new Error("Seeing which app is in front needs kdotool on KDE Plasma, or xdotool on X11");
+        throw new Error("Seeing which app is in front needs kdotool on KDE Plasma (run Set Up Linux Tools), or xdotool on X11");
     }
 
     return {

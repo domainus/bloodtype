@@ -1,7 +1,7 @@
 /// File search over the OS's own index, after Nanolight's `src/files.zig`
 /// (github.com/justrach/nanolight, MIT, `NANOLIGHT-LICENSE`). Spotlight owns the index on macOS: it is asked short
 /// questions, from the strictest to the loosest, and the caller ranks the names it gets. Linux asks
-/// `plocate` or `locate` once, which knows what its daily `updatedb` saw. A query that reads as a path
+/// `plocate` or `locate` once, which knows what its last `updatedb` saw. A query that reads as a path
 /// lists that one folder instead. Everything here reads the disk: call it on a worker.
 namespace bloodtype.os
 
@@ -112,9 +112,12 @@ pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str
         // `--` last: a name may start with a dash.
         let args: Vec<str> = ["-i", "-b", "-l", "${MOST_LINES}", "--", text.clone()]
         let lines = try { first_lines("plocate", args, until, stop)? } catch {
-            Refused { .. } => try { first_lines("locate", args, until, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate` or `locate`" } }
+            Refused { .. } => try { first_lines("locate", args, until, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate`: run Set Up Linux Tools" } }
         }
-        for line in lines { if scope.folders.any({ f => within(line, f) }) { keep(line, scope, mut found) } }
+        for line in lines {
+            let path = usual_path(line, scope.folders)
+            if scope.folders.any({ f => within(path, f) }) { keep(path, scope, mut found) }
+        }
         return found
     }
     for tier in TIERS {
@@ -130,15 +133,23 @@ pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str
     found
 }
 
+/// On image-based systems (Bazzite) `/home` is a link to `/var/home`, and an index has the latter.
+fn usual_path(path: str, folders: [str]) -> str {
+    if path.starts_with("/var/home/") && !folders.any({ f => f.starts_with("/var/home") }) { path["/var".len()..path.len()].clone() } else { path.clone() }
+}
+
 priv fn keep(path: str, scope: FileScope, mut found: Vec<str>) {
     if path.starts_with("/") && !scope.skips(path) && !found.any({ f => f == path }) { found.push(path.clone()) }
 }
+
+/// The index of the home folder that `plugins/linux-tools` keeps where the system has none.
+priv const OWN_INDEX: str = "db=\"$${XDG_DATA_HOME:-$$HOME/.local/share}/bloodtype/files.db\"; if [ \"$$0\" = plocate ] && [ -r \"$$db\" ]; then set -- -d \"$$db\" \"$$@\"; fi; "
 
 /// What `name` prints, up to `MOST_LINES`, until it ends, `until` passes or `stop` says so. It is
 /// stopped however this answers.
 priv fn first_lines(name: str, args: [str], until: u64, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
     let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "command -v \"$$0\" >/dev/null 2>&1 || exit 127; exec \"$$0\" \"$$@\" 2>/dev/null", name.clone()] { std.sys.arg(mut cmd, a) }
+    for a in ["-c", "command -v \"$$0\" >/dev/null 2>&1 || exit 127; ${OWN_INDEX}exec \"$$0\" \"$$@\" 2>/dev/null", name.clone()] { std.sys.arg(mut cmd, a) }
     for a in args { std.sys.arg(mut cmd, a) }
     let how = std.sys.SpawnOptions.piped()
     how.stdin = .Null

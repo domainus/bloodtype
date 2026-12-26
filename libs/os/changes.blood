@@ -48,25 +48,28 @@ pub enum ChangeKind {
 }
 
 /// A running watch.
-pub struct ChangePort { pipe: Pipe, observers: Vec<Observer> = [], engine: Ref = NIL }
+pub struct ChangePort { kind: ChangeKind = .System, pipe: Pipe, observers: Vec<Observer> = [], engine: Ref = NIL }
+
+pub fn ChangePort.kind(p: ChangePort) -> ChangeKind { p.kind }
 
 pub shareable service Changes {
     /// Main thread on macOS.
     fn start(kind: ChangeKind) -> ChangePort fails { Refused }
-    /// Waits for the next change, or `.None` once stopped: call it on a worker of its own.
-    fn next(port: ChangePort) -> Option<Change>
+    /// Waits for the next change, or `.None` once stopped: call it on a worker of its own, with the same
+    /// `watch` each time. Refuses where the computer can't tell, and is over then.
+    fn next(session: bloodtype.platform.Session, port: ChangePort, mut watch: ChangeWatch) -> Option<Change> fails { Refused }
     /// Main thread on macOS, which is where the OS reports: none is under way then.
     fn stop(port: ChangePort)
 }
 
-pub layer Changes.Native: Changes needs { Cf, ObserveSys, PowerSys, NetSys, AppSys, IconSys, MainSys, std.os.Libc, std.sys.Net } {
+pub layer Changes.Native: Changes needs { Cf, ObserveSys, PowerSys, NetSys, AppSys, IconSys, MainSys, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } {
     fn start(kind: ChangeKind) -> ChangePort fails { Refused } {
-        if !std.os.macos() {
-            fail Refused { why: match kind { .System => "Wake, sleep, lock and app changes aren't supported on Linux yet", .Power => "Power changes aren't supported on Linux yet", .Network => "Network changes aren't supported on Linux yet" } }
-        }
+        // The worker does the rest: asking a message bus waits.
+        if !std.os.macos() { return ChangePort { kind, pipe: pipe_open()? } }
         match kind { .System => mac_watch_system()?, .Power => mac_watch_power()?, .Network => mac_watch_network()? }
     }
-    fn next(port: ChangePort) -> Option<Change> {
+    fn next(session: bloodtype.platform.Session, port: ChangePort, mut watch: ChangeWatch) -> Option<Change> fails { Refused } {
+        if !std.os.macos() { return linux_next(session, port.kind, port.pipe, mut watch)? }
         while true {
             let .Some(m) = pipe_next(port.pipe) else { break }
             // Anything unreadable is skipped.

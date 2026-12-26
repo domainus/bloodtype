@@ -161,7 +161,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             }
             if (found.length) break;
         }
-        if (!installed) throw new Error(f.inside ? "Searching inside files needs Baloo, `rg` or `grep`" : "File search needs `plocate` or `locate`");
+        if (!installed) throw new Error(f.inside ? "Searching inside files needs Baloo, `rg` or `grep`" : "File search needs `plocate`: run Set Up Linux Tools");
         // Names don't say what a folder is, so more are looked at than are shown.
         const best = f.inside ? found : q.ranked(text, found);
         const seen = await hits(best.slice(0, f.kind === "folders" ? 500 : LIMIT), s.home);

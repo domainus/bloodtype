@@ -28,7 +28,7 @@ jobs:
       - run: scripts/complexity.sh js
       - run: bunx -p typescript@7.1.2 tsc --noEmit -p plugins/tsconfig.json
       - run: bun test tools/plugin-tests tools/raycast browser-extension
-      - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh
+      - run: shellcheck scripts/install-linux.sh packaging/linux/bloodtype.sh plugins/linux-tools/tools.sh
 
   linux:
     name: linux (${{ matrix.task }})

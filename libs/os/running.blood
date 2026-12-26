@@ -266,7 +266,7 @@ priv fn wayland_activate(pid: i64) -> str needs { std.sys.Process } fails { Refu
         if ids.is_empty() { fail Refused { why: "Process ${pid} has no window" } }
         let _ = run_ok("kdotool", ["windowactivate", ids[ids.len() - 1].trim().clone()])?
     } catch {
-        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Bringing another app forward on Wayland needs `kdotool` (KDE Plasma)" } else { why } }
+        Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Bringing another app forward on Wayland needs `kdotool` (KDE Plasma): run Set Up Linux Tools" } else { why } }
     }
     ""
 }

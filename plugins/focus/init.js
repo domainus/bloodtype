@@ -119,8 +119,8 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (s.phase === listening) return;
         if (mac && s.phase === "running") ctx.AddBackgroundTask({ id: "apps", on: [{ app: "activated" }, { app: "launched" }], run: (e) => void opened(e) });
         else if (mac) ctx.RemoveBackgroundTask({ id: "apps" });
-        if (mac && listening === "idle") ctx.AddBackgroundTask({ id: "sleep", on: ["sleep", "wake"], run: (e) => void send({ on: e.on === "sleep" ? "sleep" : "wake" }) });
-        else if (mac && s.phase === "idle") ctx.RemoveBackgroundTask({ id: "sleep" });
+        if (listening === "idle") ctx.AddBackgroundTask({ id: "sleep", on: ["sleep", "wake"], run: (e) => void send({ on: e.on === "sleep" ? "sleep" : "wake" }) });
+        else if (s.phase === "idle") ctx.RemoveBackgroundTask({ id: "sleep" });
         listening = s.phase;
         if (s.phase !== "running") look = 0;
     }

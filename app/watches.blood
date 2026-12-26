@@ -9,6 +9,8 @@ pub enum Heard {
     Files { paths: Vec<str> }
     Calendar
     Change { change: bloodtype.os.Change }
+    /// The computer can't tell of changes of `kind`.
+    Unheard { kind: bloodtype.os.ChangeKind, why: str }
     /// Hotkeys of modifiers alone are listened for, or can't be.
     Gestures { on: Result<bloodtype.os.GesturePort, str> }
     /// The keyboard is listened to for `keywords`, or can't be.
@@ -47,6 +49,8 @@ pub enum Watcher {
     /// A worker is starting it.
     Starting
     On { leash: Leash }
+    /// It started and then found it can't hear anything. It still has to be stopped.
+    Deaf { leash: Leash, why: str }
     /// It couldn't start; it isn't tried again until nothing needs it.
     Failed { why: str }
 }
@@ -127,8 +131,20 @@ priv fn tend_changes(mut w: Watcher, wanted: bool, kind: bloodtype.os.ChangeKind
             Watcher.On(.Changes(move port))
         } catch { bloodtype.os.Refused { why } => .Failed(why) }
     } else if !wanted {
-        if move std.mem.replace(mut w, .Off) is .On(.Changes(port)) { bloodtype.os.Changes.stop(port) }
+        stop_changes(mut w)
     }
+}
+
+priv fn stop_changes(mut w: Watcher) needs { bloodtype.os.Changes } {
+    match move std.mem.replace(mut w, .Off) { .On(.Changes(port)) => bloodtype.os.Changes.stop(port), .Deaf { leash: .Changes(port), .. } => bloodtype.os.Changes.stop(port), _ => {} }
+}
+
+/// The watcher of `kind` heard that it can't work.
+fn deafen(mut w: Watches, kind: bloodtype.os.ChangeKind, why: str) {
+    match kind { .System => go_deaf(mut w.system, why), .Power => go_deaf(mut w.power, why), .Network => go_deaf(mut w.network, why) }
+}
+priv fn go_deaf(mut w: Watcher, why: str) {
+    match move std.mem.replace(mut w, .Off) { .On(leash) => w = .Deaf { leash: move leash, why: why.clone() }, other => w = move other }
 }
 
 /// Watching the calendar needs access. Asking is the plugin's job, from something the user did, so
@@ -165,9 +181,9 @@ priv fn tend_keys(mut s: State, ears: std.sync.Sink<Ear>) needs { bloodtype.os.K
 
 /// Stops every watcher, as Blood Type quits.
 fn end_watches(mut s: State) needs { bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
-    for w in [move std.mem.replace(mut s.host.watch.system, .Off), move std.mem.replace(mut s.host.watch.power, .Off), move std.mem.replace(mut s.host.watch.network, .Off)] {
-        if w is .On(.Changes(port)) { bloodtype.os.Changes.stop(port) }
-    }
+    stop_changes(mut s.host.watch.system)
+    stop_changes(mut s.host.watch.power)
+    stop_changes(mut s.host.watch.network)
     stop_calendar(mut s.host.watch.calendar)
     if s.host.watch.keys is .On(.Keys(port)) { bloodtype.os.KeyMonitor.stop(port) }
     s.host.watch.keys = .Off
@@ -188,7 +204,7 @@ pub fn watch_report(s: State) -> Vec<(str, Option<str>)> {
 }
 
 priv fn report_on(mut out: Vec<(str, Option<str>)>, name: str, w: Watcher) {
-    match w { .Off => {}, .Failed(why) => out.push((name.clone(), .Some(why.clone()))), _ => out.push((name.clone(), .None)) }
+    match w { .Off => {}, .Failed(why) => out.push((name.clone(), .Some(why.clone()))), .Deaf { why, .. } => out.push((name.clone(), .Some(why.clone()))), _ => out.push((name.clone(), .None)) }
 }
 
 // On the workers.
@@ -245,11 +261,18 @@ fn watch_folders(orders: std.sync.Channel<Vec<str>>, done: std.sync.Sink<Landed>
     }
 }
 
+priv fn hear_changes(session: bloodtype.platform.Session, port: bloodtype.os.ChangePort, done: std.sync.Sink<Landed>) needs { bloodtype.os.Changes, bloodtype.control.Poke } {
+    let watch = bloodtype.os.ChangeWatch.new()
+    try {
+        while bloodtype.os.Changes.next(session, port, mut watch)? is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); bloodtype.control.Poke.poke() }
+    } catch { bloodtype.os.Refused { why } => { let _ = done.send(.Host(.Heard(.Unheard { kind: port.kind(), why }))); bloodtype.control.Poke.poke() } }
+}
+
 /// Waits on one watcher at a time, until the orders end. As many run as there are kinds.
 fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session) needs { bloodtype.os.StatusItems, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, bloodtype.os.Links, bloodtype.control.Poke } {
     loop {
         match try { ears.recv()? } catch { std.sync.ChannelClosed {} => return } {
-            .Changes(port) => while bloodtype.os.Changes.next(port) is .Some(change) { let _ = done.send(.Host(.Heard(.Change(change)))); bloodtype.control.Poke.poke() }
+            .Changes(port) => hear_changes(session, port, done)
             .Links(port) => while bloodtype.os.Links.next(port) is .Some(url) { let _ = done.send(.Host(.Heard(.Link(url)))); bloodtype.control.Poke.poke() }
             .Menu(port) => {
                 let watch = bloodtype.os.StatusWatch.new()

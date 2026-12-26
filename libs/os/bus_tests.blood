@@ -146,3 +146,41 @@ test "every order of the portal's news ends decided or given up, and old news ch
         }
     }
 }
+
+priv fn yes_no(on: bool) -> BusValue { .Num { sig: 'b', n: if on { 1 } else { 0 } } }
+
+test "sleeping, waking and the lock are read from logind" {
+    let manager = "org.freedesktop.login1.Manager"
+    assert(linux_change(signal("/", manager, "PrepareForSleep", [yes_no(true)])) == .Some(.Sleep))
+    assert(linux_change(signal("/", manager, "PrepareForSleep", [yes_no(false)])) == .Some(.Wake))
+    assert(linux_change(signal("/", manager, "PrepareForSleep", [])) is .None)
+    let session = bus_text("org.freedesktop.login1.Session")
+    assert(linux_change(signal("/s", "p", "PropertiesChanged", [session.clone(), told([("LockedHint", yes_no(true))]), bus_text("")])) == .Some(.Lock))
+    assert(linux_change(signal("/s", "p", "PropertiesChanged", [session.clone(), told([("LockedHint", yes_no(false))]), bus_text("")])) == .Some(.Unlock))
+    // Going idle changes the same object.
+    assert(linux_change(signal("/s", "p", "PropertiesChanged", [session, told([("IdleHint", yes_no(true))]), bus_text("")])) is .None)
+}
+
+test "KWin's script tells of apps, and only by a call" {
+    let said = signal("/", "app.bloodtype.Script", "app", [bus_text("activated"), bus_text("org.kde.dolphin")])
+    assert(linux_change(said) is .None)
+    said.kind = 1
+    assert(linux_change(said) == .Some(.App { change: .Activated, bundle: "org.kde.dolphin", name: "" }))
+    said.args[0] = bus_text("moved")
+    assert(linux_change(said) is .None)
+}
+
+priv fn network_told(state: u32, kind: str) -> Network { linux_network(told([("State", bus_u32(state)), ("PrimaryConnectionType", bus_text(kind))])) }
+
+test "power and network are read from their services' properties" {
+    let level: BusValue = .Num { sig: 'd', n: 41.6f64.to_bits() }
+    let battery = told([("IsPresent", yes_no(true)), ("Percentage", level.clone()), ("State", bus_u32(1))])
+    assert(linux_power(told([("OnBattery", yes_no(false))]), battery) == Power { on_battery: false, level: .Some(42), charging: true })
+    assert(linux_power(told([("OnBattery", yes_no(true))]), told([("IsPresent", yes_no(true)), ("Percentage", level), ("State", bus_u32(2))])) == Power { on_battery: true, level: .Some(42) })
+    // A desktop computer: UPower still has the object.
+    assert(linux_power(told([("OnBattery", yes_no(false))]), told([("IsPresent", yes_no(false)), ("Percentage", .Num { sig: 'd', n: 0 })])) == Power { on_battery: false })
+    assert(network_told(70, "802-11-wireless") == Network { online: true, by: .Some(.Wifi) })
+    assert(network_told(70, "802-3-ethernet") == Network { online: true, by: .Some(.Ethernet) })
+    assert(network_told(60, "wireguard") == Network { online: true, by: .Some(.Other) })
+    assert(network_told(50, "802-3-ethernet") == Network { online: false } && network_told(20, "") == Network { online: false })
+}

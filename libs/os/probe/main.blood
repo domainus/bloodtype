@@ -10,7 +10,7 @@ pub fn main() -> u8 {
         let session = bloodtype.platform.Session.resolve()
         try {
             let first = word(words, 0)?
-            if first == "hotkeys" { hotkeys(session, words)? } else if first == "changes" { changes(words)? } else if first == "typing" { typing(words)? } else if first == "folders" { folders(words)? } else if first == "hyper" { hyper(words)? } else { say(command(session, first, words)?) }
+            if first == "hotkeys" { hotkeys(session, words)? } else if first == "changes" { changes(session, words)? } else if first == "typing" { typing(words)? } else if first == "folders" { folders(words)? } else if first == "hyper" { hyper(words)? } else { say(command(session, first, words)?) }
             0
         } catch { bloodtype.os.Refused { why } => { std.sys.Stdio.eprintln(why); 1 } }
     }
@@ -50,14 +50,19 @@ priv fn hotkeys(session: bloodtype.platform.Session, words: [str]) needs { AppLo
 }
 
 /// `changes system|power|network`: says each change, until stopped.
-priv fn changes(words: [str]) needs { AppLoop, bloodtype.os.Changes, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
+priv fn changes(session: bloodtype.platform.Session, words: [str]) needs { AppLoop, bloodtype.os.Changes, std.sys.Stdio, std.tasks.Tasks } fails { bloodtype.os.Refused } {
     let kind: bloodtype.os.ChangeKind = match word(words, 1)? { "power" => .Power, "network" => .Network, _ => .System }
     let port = bloodtype.os.Changes.start(kind)?
     scope {
-        let listener = fork { while bloodtype.os.Changes.next(port) is .Some(change) { std.sys.Stdio.eprintln("${change}") } }
+        let listener = fork { say_changes(session, port) }
         run_app()
         let _ = listener.join()
     }
+}
+
+priv fn say_changes(session: bloodtype.platform.Session, port: bloodtype.os.ChangePort) needs { bloodtype.os.Changes, std.sys.Stdio } {
+    let watch = bloodtype.os.ChangeWatch.new()
+    try { while bloodtype.os.Changes.next(session, port, mut watch)? is .Some(change) { std.sys.Stdio.eprintln("${change}") } } catch { bloodtype.os.Refused { why } => std.sys.Stdio.eprintln(why) }
 }
 
 /// `typing ;sig ;date`: says which keyword was typed, anywhere.

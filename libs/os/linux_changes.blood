@@ -1,0 +1,161 @@
+/// The computer's own changes on Linux, from the services every desktop there has: logind says when it
+/// sleeps and when the session locks, UPower knows the battery, NetworkManager the network. They speak
+/// on the system's message bus. Apps coming and going are known to KWin alone (Plasma): a script inside
+/// it calls back over the session's bus.
+///
+/// Names are from `org.freedesktop.login1(5)`, UPower's and NetworkManager's D-Bus references, and KWin's
+/// scripting API.
+namespace bloodtype.os
+
+priv const LOGIND: str = "org.freedesktop.login1"
+priv const UPOWER: str = "org.freedesktop.UPower"
+priv const UPOWER_PATH: str = "/org/freedesktop/UPower"
+priv const BATTERY_PATH: str = "/org/freedesktop/UPower/devices/DisplayDevice"
+priv const NETWORKS: str = "org.freedesktop.NetworkManager"
+priv const NETWORKS_PATH: str = "/org/freedesktop/NetworkManager"
+priv const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+priv const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
+
+/// What the worker that waits on a watch keeps on Linux; empty on macOS.
+pub struct ChangeWatch { buses: Vec<Bus> = [], ready: Vec<Change> = [], last: Option<Change> = .None }
+pub fn ChangeWatch.new() -> ChangeWatch { ChangeWatch {} }
+
+/// The next change of `kind`. `.None` once `pipe`, which carries nothing here, is closed.
+fn linux_next(session: bloodtype.platform.Session, kind: ChangeKind, pipe: Pipe, mut w: ChangeWatch) -> Option<Change> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } fails { Refused } {
+    try {
+        if w.buses.is_empty() { linux_listen(session, kind, mut w)? }
+        loop {
+            if w.ready.try_remove(0) is .Some(change) { return .Some(change) }
+            let at = linux_waiting(pipe, w.buses)
+            if at == 0 { break }
+            let .Some(m) = w.buses[at - 1].take() else { fail Refused { why: "The message bus went away" } }
+            linux_hears(session, kind, m, at - 1, mut w)?
+        }
+    } catch {
+        Refused { why } => { linux_deaf(pipe, mut w); fail Refused { why } }
+    }
+    if kind is .System && w.buses.len() > 1 { kwin_let_go(mut w.buses[1]) }
+    linux_deaf(pipe, mut w)
+    .None
+}
+
+priv fn linux_deaf(pipe: Pipe, mut w: ChangeWatch) needs { std.os.Libc } {
+    while move w.buses.try_remove(0) is .Some(bus) { bus.close() }
+    close_raw(pipe.read)
+}
+
+/// 0 for the pipe, else one more than the bus that has a message. What came while an answer was awaited
+/// is in no socket any more.
+priv fn linux_waiting(pipe: Pipe, buses: [Bus]) -> u64 needs { std.sys.Poll } {
+    let fds: Vec<i32> = [pipe.read]
+    for i in 0..buses.len() {
+        if !buses[i].seen.is_empty() { return i + 1 }
+        fds.push(buses[i].fd)
+    }
+    first_readable(fds)
+}
+
+priv fn linux_listen(session: bloodtype.platform.Session, kind: ChangeKind, mut w: ChangeWatch) needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Process } fails { Refused } {
+    w.buses.push(Bus.open(SYSTEM_BUS)?)
+    match kind {
+        .System => {
+            w.buses[0].match_signals("sender='${LOGIND}',member='PrepareForSleep'")?
+            let screen = linux_screen(mut w.buses[0])?
+            w.buses[0].match_signals("sender='${LOGIND}',member='PropertiesChanged',path='${screen}'")?
+            // Elsewhere than on Plasma nobody tells of apps, and the rest still works.
+            try { w.buses.push(kwin_watch_apps(session)?) } catch { Refused { .. } => {} }
+        }
+        .Power => {
+            w.buses[0].match_signals("sender='${UPOWER}',member='PropertiesChanged',path='${UPOWER_PATH}'")?
+            w.buses[0].match_signals("sender='${UPOWER}',member='PropertiesChanged',path='${BATTERY_PATH}'")?
+            linux_look(kind, mut w)?
+        }
+        .Network => {
+            w.buses[0].match_signals("sender='${NETWORKS}',member='PropertiesChanged',path='${NETWORKS_PATH}'")?
+            linux_look(kind, mut w)?
+        }
+    }
+}
+
+/// The logind object of the user's session with a display. Blood Type itself may run outside any, as a
+/// service does.
+priv fn linux_screen(mut bus: Bus) -> str needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let said = bus.call(BusMethod { name: LOGIND, path: "/org/freedesktop/login1/user/self", iface: PROPERTIES, member: "Get" }, [bus_text("org.freedesktop.login1.User"), bus_text("Display")])?
+    // A variant of a pair: the session's id and its object.
+    let pair = if said.is_empty() || said[0].inside().is_empty() { [] } else { said[0].inside()[0].inside() }
+    if pair.len() == 2 { pair[1].text() } else { fail Refused { why: "logind knows no session with a display" } }
+}
+
+/// Takes in one message.
+priv fn linux_hears(session: bloodtype.platform.Session, kind: ChangeKind, m: BusMessage, from: u64, mut w: ChangeWatch) needs { std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Refused } {
+    if m.is_call() { w.buses[from].reply(m, .Some([])) }
+    if !(kind is .System) { if m.member == "PropertiesChanged" { linux_look(kind, mut w)? }; return }
+    if linux_change(m) is .Some(change) {
+        w.ready.push(match change {
+            .App { change, bundle, .. } => Change.App { change, bundle: bundle.clone(), name: if desktop_app(session, bundle) is .Some(app) { app.0.clone() } else { bundle.clone() } }
+            other => other.clone()
+        })
+    }
+}
+
+/// What a message says of sleeping, locking and apps. An app is named by its id here.
+fn linux_change(m: BusMessage) -> Option<Change> {
+    match m.member {
+        "PrepareForSleep" => if m.args.is_empty() { .None } else if m.args[0].number() != 0 { .Some(.Sleep) } else { .Some(.Wake) }
+        "PropertiesChanged" => if m.args.len() < 2 { .None } else if m.args[1].under("LockedHint") is .Some(locked) { .Some(if locked.number() != 0 { Change.Lock } else { Change.Unlock }) } else { .None }
+        "app" => {
+            if !m.is_call() || m.args.len() != 2 { return .None }
+            let bundle = m.args[1].text()
+            match m.args[0].text() {
+                "launched" => .Some(.App { change: .Launched, bundle, name: "" })
+                "quit" => .Some(.App { change: .Quit, bundle, name: "" })
+                "activated" => .Some(.App { change: .Activated, bundle, name: "" })
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// Reads the power or the network anew, and reports it when it differs from the last report.
+priv fn linux_look(kind: ChangeKind, mut w: ChangeWatch) needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let now = if kind is .Power {
+        let mains = try { linux_properties(mut w.buses[0], UPOWER, UPOWER_PATH, UPOWER)? } catch { Refused { .. } => fail Refused { why: "Power changes need UPower" } }
+        let battery = linux_properties(mut w.buses[0], UPOWER, BATTERY_PATH, "${UPOWER}.Device")?
+        Change.Power(linux_power(mains, battery))
+    } else {
+        let all = try { linux_properties(mut w.buses[0], NETWORKS, NETWORKS_PATH, NETWORKS)? } catch { Refused { .. } => fail Refused { why: "Network changes need NetworkManager" } }
+        Change.Network(linux_network(all))
+    }
+    if w.last == .Some(now.clone()) { return }
+    w.last = .Some(now.clone())
+    w.ready.push(now)
+}
+
+priv fn linux_properties(mut bus: Bus, name: str, path: str, iface: str) -> BusValue needs { std.sys.Net, std.sys.Poll } fails { Refused } {
+    let said = bus.call(BusMethod { name: name.clone(), path: path.clone(), iface: PROPERTIES, member: "GetAll" }, [bus_text(iface)])?
+    if said.is_empty() { fail Refused { why: "${name} said nothing" } }
+    said[0].clone()
+}
+
+priv fn property(all: BusValue, key: str) -> u64 { if all.under(key) is .Some(v) { v.number() } else { 0 } }
+
+/// UPower's own properties, and those of the battery it makes of all of them.
+fn linux_power(mains: BusValue, battery: BusValue) -> Power {
+    let here = property(battery, "IsPresent") != 0
+    // A double, as bits.
+    let level = std.f64.from_bits(property(battery, "Percentage"))
+    Power {
+        on_battery: property(mains, "OnBattery") != 0
+        level: if here && level >= 0.0 && level <= 100.0 { .Some(level.round().to_u8()) } else { .None }
+        // 1: charging.
+        charging: here && property(battery, "State") == 1
+    }
+}
+
+fn linux_network(all: BusValue) -> Network {
+    // 60 and 70: connected beyond this computer and its own network.
+    if property(all, "State") < 60 { return Network { online: false } }
+    let by = if all.under("PrimaryConnectionType") is .Some(t) { t.text() } else { "" }
+    Network { online: true, by: .Some(match by { "802-11-wireless" => .Wifi, "802-3-ethernet" => .Ethernet, "gsm" | "cdma" => .Cellular, _ => .Other }) }
+}

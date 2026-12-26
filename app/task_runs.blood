@@ -145,6 +145,7 @@ fn heard(mut s: State, move what: Heard) {
         }
         .Calendar => fire_tasks(mut s) { g => if g.kind == "calendar" { .Some(.Calendar) } else { .None } }
         .Change(change) => changed(mut s, change)
+        .Unheard { kind, why } => deafen(mut s.host.watch, kind, why)
         .Files(paths) => {
             files_changed(mut s, paths)
             note_files_changed(mut s, paths)

@@ -123,6 +123,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 # -L: the plugins and docs among them are links.
 cp -RL "$ROOT/resources/." "$APP/Contents/Resources/"
 rm -rf "$APP/Contents/Resources/raycast/"{test,fixtures} "$APP/Contents/Resources/browser-extension/test"
+rm -rf "$APP/Contents/Resources/plugins/linux-tools"
 [ "$DEMOS" = 1 ] || rm -rf "$APP/Contents/Resources/plugins"/demo-*
 cp "$ROOT/icon/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"

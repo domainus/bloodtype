@@ -56,3 +56,9 @@ test "two files of one name both go to the Trash, and say where they came from" 
         assert(!std.sys.Fs.exists("/t/info/gone.trashinfo")?)
     }
 }
+
+test "an index of an image-based system names the home folder as its user does" {
+    assert(usual_path("/var/home/me/a.txt", ["/home/me"]) == "/home/me/a.txt")
+    assert(usual_path("/var/home/me/a.txt", ["/var/home/me"]) == "/var/home/me/a.txt")
+    assert(usual_path("/var/homes/a", ["/home/me"]) == "/var/homes/a")
+}
