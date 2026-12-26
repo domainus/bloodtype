@@ -14,7 +14,7 @@ priv fn own_places() -> Places needs { std.sys.Fs, std.sys.Clock, std.sys.Env } 
     places
 }
 
-priv fn Places.wipe(p: Places) needs { std.sys.Fs } { std.sys.Fs.remove_tree(std.path.parent(p.dir) ?? p.dir) ?? () }
+fn Places.wipe(p: Places) needs { std.sys.Fs } { std.sys.Fs.remove_tree(std.path.parent(p.dir) ?? p.dir) ?? () }
 
 /// An event, as a line of the notes.
 priv fn told(e: Event) -> str {
@@ -293,7 +293,7 @@ test "a service that isn't running is started, with no password on its command l
         places.lookout.registrations = [places.dir.clone()]
         assert((try places.lookout.find_service()) == .Err(.NotInstalled))
         let program = "${places.dir}/opencode"
-        places.lookout.programs = ["${places.dir}/none", program.clone()]
+        places.lookout.folders = ["${places.dir}/none", places.dir.clone()]
         let (notes, _) = with_fake(blank()) { server, _, mut notes =>
             // As OpenCode does, it makes its own password and registers it.
             std.sys.Fs.write_atomic("${places.dir}/made.json", "{\"url\":\"${server.base()}\",\"password\":\"${PASSWORD}\"}") ?? ()

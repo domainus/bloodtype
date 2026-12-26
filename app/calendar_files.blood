@@ -1,5 +1,5 @@
 /// Calendars on Linux, which has no calendar store every app shares: `.ics` files and links the user
-/// names in My Schedule's settings, read and never written. It answers the `Calendar` service in the
+/// names in My Schedule's settings, and iCloud's (`icloud.blood`), read and never written. It answers the `Calendar` service in the
 /// shapes `bloodtype.os` gives.
 namespace bloodtype
 
@@ -7,7 +7,7 @@ namespace bloodtype
 fn calendars_are_files() -> bool { !std.os.macos() }
 
 /// How old a downloaded calendar may be. Google itself renews its feeds every few hours.
-priv const KEEPS_NS: i64 = 900_000_000_000
+const KEEPS_NS: i64 = 900_000_000_000
 /// A folder of single events (vdirsyncer's) can hold thousands.
 priv const MOST_FILES: u64 = 5000
 priv const LARGEST_FILE: u64 = 20_000_000
@@ -21,10 +21,17 @@ struct CalendarFiles {
     kept: str
     /// `$TZ`.
     tz: Option<str>
+    /// Where the iCloud plugin says which account is connected; empty without it.
+    icloud: str = ""
 }
 
 /// One calendar: a file, a link, or a folder whose files hold an event each.
-priv struct Shelf { info: bloodtype.os.CalendarInfo, books: Vec<bloodtype.ics.Book> }
+struct Shelf {
+    info: bloodtype.os.CalendarInfo
+    books: Vec<bloodtype.ics.Book>
+    /// The user's own addresses among the guests, in small letters.
+    owners: Vec<str>
+}
 
 priv fn calendar_places(s: State) -> Vec<str> {
     match pref_of(s, "my-schedule", "files") { .Some(p) => entries(pref_value(s, "my-schedule", p)), .None => [] }
@@ -36,8 +43,9 @@ fn calendar_folders(s: State) -> Vec<str> {
     [expand(s.home, p) for p in calendar_places(s) if link_of(p) is .None && !p.ends_with(".ics")]
 }
 
-/// Whether one of `paths` is in a calendar's folder.
+/// Whether one of `paths` is in a calendar's folder, or another iCloud account is connected.
 fn calendar_file_changed(s: State, paths: [str]) -> bool {
+    if icloud_store(s).as_str() is .Some(store) { if paths.any({ p => p == store }) { return true } }
     let folders = calendar_folders(s)
     for p in paths { if p.ends_with(".ics") { for f in folders { if p.starts_with("${f}/") { return true } } } }
     false
@@ -46,19 +54,22 @@ fn calendar_file_changed(s: State, paths: [str]) -> bool {
 /// Adds what the worker needs to a `Calendar` call, after the plugin's own arguments.
 fn with_calendar_files(s: State, move call: bloodtype.plugins.Call) -> bloodtype.plugins.Call {
     if !calendars_are_files() { return move call }
-    let args: Vec<std.json.Value> = [arg(call, 0), arg(call, 1), list_json(calendar_places(s)), .Str("${data_folder(s)}/my-schedule/support/calendars"), text_or_null(s.host.tz)]
+    let args: Vec<std.json.Value> = [arg(call, 0), arg(call, 1), list_json(calendar_places(s)), .Str("${data_folder(s)}/my-schedule/support/calendars"), text_or_null(s.host.tz), icloud_store(s)]
     call.args = move args
     move call
 }
 
-priv fn files_of(call: bloodtype.plugins.Call) -> CalendarFiles { CalendarFiles { from: texts(arg(call, 2)), kept: text_arg(call, 3), tz: arg(call, 4).as_str() } }
+priv fn files_of(call: bloodtype.plugins.Call) -> CalendarFiles { CalendarFiles { from: texts(arg(call, 2)), kept: text_arg(call, 3), tz: arg(call, 4).as_str(), icloud: text_arg(call, 5) } }
 
-fn calendar_files_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { bloodtype.os.Refused } {
+fn calendar_files_call(session: bloodtype.platform.Session, m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, bloodtype.os.Secrets } fails { bloodtype.os.Refused } {
     let f = files_of(call)
-    if m is .CalendarAccess | .CalendarRequestAccess { let access: bloodtype.os.CalendarAccess = if f.from.is_empty() { .Unsupported } else { .Granted }; return .Str(access.name()) }
+    let account = icloud_account(f.icloud)
+    if account is .Some(a) { if !a.calendars { account = .None } }
+    if m is .CalendarAccess | .CalendarRequestAccess { let access: bloodtype.os.CalendarAccess = if f.from.is_empty() && account is .None { .Unsupported } else { .Granted }; return .Str(access.name()) }
     if m is .CalendarSave | .CalendarDelete { fail bloodtype.os.Refused { why: "Calendar files are only read" } }
-    if f.from.is_empty() { fail bloodtype.os.Refused { why: "Name your calendar files in My Schedule's settings" } }
+    if f.from.is_empty() && account is .None { fail bloodtype.os.Refused { why: "Connect iCloud, or name your calendar files in My Schedule's settings" } }
     let shelves = f.read(session.home)
+    if account is .Some(a) { icloud_shelves(mut shelves, a, f.icloud.replace("store.json", "support/calendars")) }
     let out: Vec<std.json.Value> = []
     match m {
         .CalendarCalendars => for s in shelves { out.push(calendar_json(s.info)) }
@@ -87,7 +98,7 @@ fn CalendarFiles.read(f: CalendarFiles, home: str) -> Vec<Shelf> needs { std.sys
             match f.fetched(url) {
                 .Ok(file) => shelve(mut out, place, name, read_book(file))
                 // It stays on the list, so that the user finds out.
-                .Err(why) => out.push(Shelf { info: shelf_info(place, name, why, out.len()), books: [] })
+                .Err(why) => out.push(Shelf { info: shelf_info(place, name, why, out.len()), books: [], owners: [] })
             }
             continue
         }
@@ -113,7 +124,7 @@ priv fn read_folder(mut out: Vec<Shelf>, folder: str) needs { std.sys.Fs } {
     if loose.is_empty() { return }
     let info = shelf_info(folder, small_text("${folder}/displayname") ?? std.path.file_name(folder) ?? folder, "Calendar files", out.len())
     if small_text("${folder}/color") is .Some(c) { if c.len() >= 7 && c.starts_with("#") { info.color = c[0..7].clone() } }
-    out.push(Shelf { info, books: move loose })
+    out.push(Shelf { info, books: move loose, owners: [] })
 }
 
 priv fn stem(path: str) -> str { let name = std.path.file_name(path) ?? path; if name.ends_with(".ics") { name[0..name.len() - 4].clone() } else { name.clone() } }
@@ -123,22 +134,24 @@ priv fn small_text(path: str) -> Option<str> needs { std.sys.Fs } {
     if text.is_empty() { .None } else { .Some(text) }
 }
 
-priv fn read_book(path: str) -> Option<bloodtype.ics.Book> needs { std.sys.Fs } {
+fn read_book(path: str) -> Option<bloodtype.ics.Book> needs { std.sys.Fs } {
     try {
         if std.sys.Fs.stat(path)?.len > LARGEST_FILE { return .None }
         .Some(bloodtype.ics.Book.read(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)))
     } catch { std.sys.IoError { .. } => .None }
 }
 
-priv fn shelf_info(id: str, title: str, source: str, at: u64) -> bloodtype.os.CalendarInfo {
+fn shelf_info(id: str, title: str, source: str, at: u64) -> bloodtype.os.CalendarInfo {
     bloodtype.os.CalendarInfo { id: id.clone(), title: title.clone(), color: TINTS[at % TINTS.len()].clone(), source: source.clone(), writable: false }
 }
 
 priv fn shelve(mut out: Vec<Shelf>, id: str, name: str, move book: Option<bloodtype.ics.Book>) {
-    let .Some(b) = move book else { out.push(Shelf { info: shelf_info(id, name, "This file can't be read", out.len()), books: [] }); return }
+    let .Some(b) = move book else { out.push(Shelf { info: shelf_info(id, name, "This file can't be read", out.len()), books: [], owners: [] }); return }
     let info = shelf_info(id, b.name ?? name, "Calendar files", out.len())
     if b.color is .Some(c) { info.color = c.clone() }
-    out.push(Shelf { info, books: [move b] })
+    // A Google calendar is named by its owner's address, which is all a file says of whose it is.
+    let owners: Vec<str> = if info.title.contains("@") { [info.title.lower()] } else { [] }
+    out.push(Shelf { info, books: [move b], owners: move owners })
 }
 
 /// The file `url`'s calendar is kept in, downloaded again once it is old. A copy that can't be renewed
@@ -182,25 +195,24 @@ priv fn clocks_for(tz: Option<str>, shelves: [Shelf]) -> bloodtype.ics.Clocks ne
 priv fn system_zone(name: str) -> Option<time.TimeZone> needs { std.sys.Fs } { try { .Some(time.load_system(name)?) } catch { _ => .None } }
 priv fn zone_at(path: str) -> Option<time.TimeZone> needs { std.sys.Fs } { try { .Some(time.TimeZone.parse(std.sys.Fs.read(path)?)?) } catch { _ => .None } }
 
-priv fn occurrences(tz: Option<str>, shelves: [Shelf], from: i64, to: i64) -> Vec<(bloodtype.os.CalendarEvent, Vec<bloodtype.os.Attendee>)> needs { std.sys.Fs } {
+fn occurrences(tz: Option<str>, shelves: [Shelf], from: i64, to: i64) -> Vec<(bloodtype.os.CalendarEvent, Vec<bloodtype.os.Attendee>)> needs { std.sys.Fs } {
     let clocks = clocks_for(tz, shelves)
     let out: Vec<(bloodtype.os.CalendarEvent, Vec<bloodtype.os.Attendee>)> = []
     for s in shelves {
-        // A Google calendar is named by its owner's address, which is all a file says of whose it is.
-        let owner = if s.info.title.contains("@") { s.info.title.lower() } else { "" }
-        for b in s.books { for e in b.events(clocks, from, to) { out.push(occurrence_of(e, s.info.id, owner)) } }
+        for b in s.books { for e in b.events(clocks, from, to) { out.push(occurrence_of(e, s.info.id, s.owners)) } }
     }
     out.sort_by_key { e => (e.0.start, e.0.end) }
     out
 }
 
-fn occurrence_of(e: bloodtype.ics.Event, calendar: str, owner: str) -> (bloodtype.os.CalendarEvent, Vec<bloodtype.os.Attendee>) {
+fn occurrence_of(e: bloodtype.ics.Event, calendar: str, owners: [str]) -> (bloodtype.os.CalendarEvent, Vec<bloodtype.os.Attendee>) {
     let status: bloodtype.os.Attendance = .None
     let account: Option<str> = .None
     let guests: Vec<bloodtype.os.Attendee> = []
     for g in e.guests {
         let answer: bloodtype.os.Attendance = match g.answer { "accepted" => .Accepted, "declined" => .Declined, "tentative" => .Tentative, _ => .Pending }
-        let me = !owner.is_empty() && (g.email ?? "").lower() == owner
+        let email = (g.email ?? "").lower()
+        let me = owners.any({ own => own == email })
         if me { status = if g.organizer { .Organizer } else { answer }; account = g.email.clone() }
         guests.push(bloodtype.os.Attendee { name: g.name.clone(), email: g.email.clone(), status: answer, organizer: g.organizer, me })
     }

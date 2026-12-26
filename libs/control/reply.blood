@@ -348,8 +348,10 @@ pub enum AiBridge {
 @derive(Eq, std.Json)
 pub struct AiReport {
     pub state: AiState
+    /// The program it asks with (`EngineInfo.id`).
+    pub engine: str = "opencode"
     @std.Json(omit_empty: true) pub message: Option<str> = .None
-    /// The service's address, once found.
+    /// The service's address, or where the program is, once found.
     @std.Json(omit_empty: true) pub service: Option<str> = .None
     pub bridge: AiBridge
     @std.Json(omit_empty: true) pub chat: Option<ChatInfo> = .None
@@ -411,7 +413,18 @@ pub struct TurnInfo {
     pub end: TurnEnd
 }
 
-/// A model OpenCode offers Quick AI.
+/// A program that can answer for Quick AI.
+@derive(Eq, std.Json)
+pub struct EngineInfo {
+    /// `opencode`, `claude`, `codex` or `agy`, as `bloodtype ai engine` takes it.
+    pub id: str
+    pub name: str
+    pub installed: bool
+    /// Questions go to it.
+    pub picked: bool
+}
+
+/// A model Quick AI can ask, by the program it asks with.
 @derive(Eq, std.Json)
 pub struct ModelInfo {
     /// `provider/model`, as `bloodtype ai model` takes it.
@@ -420,7 +433,7 @@ pub struct ModelInfo {
     pub provider: str
     /// Questions go to it.
     pub picked: bool
-    /// OpenCode's own default.
+    /// The program's own default, when it says which.
     pub default: bool
 }
 
@@ -493,7 +506,8 @@ pub enum Reply {
     Ai { @std.Json(flatten: true) report: AiReport }
     Chats { chats: Vec<ChatInfo> }
     Tools { tools: Vec<ToolInfo> }
-    /// `picked_default`: the pick is "Default", following OpenCode's.
+    Engines { engines: Vec<EngineInfo> }
+    /// `picked_default`: the pick is "Default", following the program's own.
     Models { models: Vec<ModelInfo>, picked_default: bool }
     /// OpenCode's MCP servers (`ai.servers`): the last list it gave, and why the newest ask
     /// failed, if it did.

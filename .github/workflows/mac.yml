@@ -1,8 +1,8 @@
 name: Mac
 
 # Builds and tests on a Mac: its own code only compiles for real there. Apart from CI, and one job
-# rather than two, because GitHub often has no Mac free: it then cancels the job after 15 minutes
-# with no step run. That says nothing about the code; run the job again.
+# rather than two, because GitHub often has no Mac free: it then fails the job after 15 minutes
+# with no step run. That says nothing about the code, so `again` asks for another try.
 on:
   pull_request:
   push:
@@ -56,3 +56,19 @@ jobs:
         with:
           path: .blood
           key: blood-0.0.22-mac-${{ github.sha }}
+
+  # Only when no Mac came: a real failure stays one.
+  again:
+    needs: mac
+    if: failure() && github.run_attempt < 5
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          steps=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name == "mac") | .steps | length] | add')
+          [ "$steps" != 0 ] || gh workflow run mac-again.yml -f run="$RUN"

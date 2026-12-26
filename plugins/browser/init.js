@@ -32,11 +32,12 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     /** @type {Source[]} */
     let sources = [];
+    let home = "";
     /** Why something isn't listed, by source. @type {Map<string, string>} */
     let problems = new Map();
 
     async function look() {
-        const home = (await Process.Run("/bin/sh", ["-c", 'printf %s "$HOME"'])).stdout;
+        home = (await Process.Run("/bin/sh", ["-c", 'printf %s "$HOME"'])).stdout;
         const found = b.sources((await Process.Run("find", b.lookFor(home, mac))).stdout, home, mac);
         /** @type {Record<string, Record<string, string>>} */
         const names = {};
@@ -64,6 +65,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 return marks.fromSafari(r.stdout).map((m) => ({ ...m, from: s }));
             }
             const all = await Promise.all(s.bookmarks.map(async (p) => marks.fromChromium((await Process.Run("cat", [p])).stdout)));
+            for (const p of s.browser.marks || []) all.push(marks.fromArdia((await Process.Run("cat", [`${home}/${p}`])).stdout, s.profile));
             return all.flat().map((m) => ({ ...m, from: s }));
         } catch {
             problems.set(s.id, `${s.title} couldn't be read`);
@@ -138,7 +140,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             })),
             emptyView: empty(filter, sources.length
                 ? { icon: { symbol: "bookmark" }, title: "No Bookmarks Found" }
-                : { icon: { symbol: "globe" }, title: "No Browsers Found", description: "Chrome, Chromium, Brave, Edge, Vivaldi, Helium, Firefox, Zen and LibreWolf are looked for." }),
+                : { icon: { symbol: "globe" }, title: "No Browsers Found", description: "Ardia, Chrome, Brave, Edge, Vivaldi, Opera, Arc, Dia, Comet, Helium, Firefox, Zen, LibreWolf and more are looked for." }),
         };
     }
 
@@ -152,7 +154,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "bookmarks",
         title: "Search Bookmarks",
         icon: { symbol: "bookmark" },
-        keywords: ["browser", "favorites", "chrome", "firefox", "safari", "brave"],
+        keywords: ["browser", "favorites", "chrome", "firefox", "safari", "brave", "ardia"],
         async render(_props, query, filter) {
             await look();
             bookmarks = (await Promise.all(sources.map(bookmarksOf))).flat();

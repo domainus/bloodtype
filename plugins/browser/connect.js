@@ -4,7 +4,7 @@
 /** @typedef {{ id: string, name: string, installed: boolean, added: boolean, allow?: string }} Known */
 /** @typedef {{ on: boolean, browsers: Known[], live: string[], in_use: string[], extension: string }} Report */
 
-const isFirefox = (/** @type {Known} */ k) => k.id.startsWith("firefox");
+const isFirefox = (/** @type {Known} */ k) => /^(firefox|zen|librewolf)/.test(k.id);
 
 /** What to do in the browser once it is added. @param {Known} k @param {string} folder */
 function steps(k, folder) {
@@ -21,9 +21,12 @@ function steps(k, folder) {
 function list(r) {
     /** @type {ActionSpec} */
     const stop = { id: "stop", title: "Stop Using Every Tab", shortcut: "ctrl+x", style: "destructive" };
+    const added = r.browsers.filter((k) => k.added);
+    // A browser gives its own name: `Brave` for Brave Browser. Some give another's (`Google Chrome`).
+    const goesBy = (/** @type {Known} */ k) => r.live.some((n) => n && k.name.startsWith(n));
+    const stray = r.live.some((n) => n && !added.some((k) => k.name.startsWith(n)));
     const row = (/** @type {Known} */ k) => {
-        // A browser gives its own name: `Brave` for Brave Browser.
-        const live = r.live.some((n) => n && k.name.startsWith(n));
+        const live = k.added && (goesBy(k) || (stray && added.filter((o) => !goesBy(o)).length === 1));
         /** @type {ActionSpec} */
         const how = { kind: "Push", title: "Show the Steps", view: "connect-steps", props: { id: k.id } };
         return {

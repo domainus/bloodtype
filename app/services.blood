@@ -136,7 +136,7 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
         }
         .BrowserTabs | .BrowserContent | .BrowserFocus => page_service(mut s, plugin, m, call, mut cmds)
         .CalendarRequestAccess => send_service(mut s, plugin, m, with_calendar_files(s, move call), .None, .CalendarAsked)
-        .CalendarAccess | .CalendarCalendars | .CalendarEvents | .CalendarAttendees => send_service(mut s, plugin, m, with_calendar_files(s, move call), .None, .Nothing)
+        .CalendarAccess | .CalendarCalendars | .CalendarEvents | .CalendarAttendees | .ContactsAccess | .ContactsRequestAccess | .ContactsList => send_service(mut s, plugin, m, with_sources(s, m, move call), .None, .Nothing)
         .MenuBarShow => match show_bar(mut s, plugin, arg(call, 0)) { .Ok(_) => answer_call(mut s, plugin, call.id, .Null), .Err(why) => refuse(mut s, plugin, call.id, why) }
         .MenuBarHide => { hide_bar(mut s, plugin, text_arg(call, 0)); answer_call(mut s, plugin, call.id, .Null) }
         .MCPTools => s.jobs.push(.Ai(.Tools { plugin: plugin.clone(), id: call.id }))
@@ -151,6 +151,10 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
 priv const HISTORY: str = "clipboard-history"
 
 /// The call with what the app adds after the `given` arguments a plugin has, whatever else it sent.
+priv fn with_sources(s: State, m: bloodtype.plugins.Method, move call: bloodtype.plugins.Call) -> bloodtype.plugins.Call {
+    if m is .ContactsAccess | .ContactsRequestAccess | .ContactsList { with_own(move call, 1, icloud_store(s)) } else { with_calendar_files(s, move call) }
+}
+
 priv fn with_own(move call: bloodtype.plugins.Call, given: u64, move own: std.json.Value) -> bloodtype.plugins.Call {
     call.args.truncate(given)
     while call.args.len() < given { call.args.push(.Null) }

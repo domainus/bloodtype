@@ -32,24 +32,42 @@ priv fn chromium(id: str, name: str, folder: str, flatpak: str = "") -> Known {
 pub fn known_browsers(mac: bool) -> Vec<Known> {
     if mac {
         return [
+            chromium("ardia", "Ardia", "${SUPPORT}/com.ardia.browser/Chromium")
             chromium("chrome", "Google Chrome", "${SUPPORT}/Google/Chrome")
+            chromium("chrome-beta", "Google Chrome Beta", "${SUPPORT}/Google/Chrome Beta")
+            chromium("chrome-dev", "Google Chrome Dev", "${SUPPORT}/Google/Chrome Dev")
+            chromium("chrome-canary", "Google Chrome Canary", "${SUPPORT}/Google/Chrome Canary")
             chromium("chromium", "Chromium", "${SUPPORT}/Chromium")
             chromium("brave", "Brave", "${SUPPORT}/BraveSoftware/Brave-Browser")
             chromium("edge", "Microsoft Edge", "${SUPPORT}/Microsoft Edge")
             chromium("vivaldi", "Vivaldi", "${SUPPORT}/Vivaldi")
+            chromium("opera", "Opera", "${SUPPORT}/com.operasoftware.Opera")
+            chromium("opera-gx", "Opera GX", "${SUPPORT}/com.operasoftware.OperaGX")
+            chromium("ask", "Ask", "${SUPPORT}/AskBrowser")
             chromium("arc", "Arc", "${SUPPORT}/Arc/User Data")
+            chromium("dia", "Dia", "${SUPPORT}/Dia/User Data")
+            chromium("comet", "Comet", "${SUPPORT}/Comet")
+            chromium("thorium", "Thorium", "${SUPPORT}/Thorium")
             chromium("helium", "Helium", "${SUPPORT}/net.imput.helium")
             Known { id: "firefox", name: "Firefox", gecko: true, home: "${SUPPORT}/Firefox", hosts: "${SUPPORT}/Mozilla/NativeMessagingHosts" }
+            Known { id: "zen", name: "Zen", gecko: true, home: "${SUPPORT}/Zen", hosts: "${SUPPORT}/Zen/NativeMessagingHosts" }
+            Known { id: "librewolf", name: "LibreWolf", gecko: true, home: "${SUPPORT}/LibreWolf", hosts: "${SUPPORT}/LibreWolf/NativeMessagingHosts" }
         ]
     }
     [
+        chromium("ardia", "Ardia", ".config/ardia")
         chromium("chrome", "Google Chrome", ".config/google-chrome")
+        chromium("chrome-beta", "Google Chrome Beta", ".config/google-chrome-beta")
+        chromium("chrome-dev", "Google Chrome Dev", ".config/google-chrome-unstable")
         chromium("chromium", "Chromium", ".config/chromium")
         chromium("brave", "Brave", ".config/BraveSoftware/Brave-Browser")
         chromium("edge", "Microsoft Edge", ".config/microsoft-edge")
         chromium("vivaldi", "Vivaldi", ".config/vivaldi")
+        chromium("opera", "Opera", ".config/opera")
         chromium("helium", "Helium", ".config/net.imput.helium")
+        chromium("thorium", "Thorium", ".config/thorium")
         Known { id: "firefox", name: "Firefox", gecko: true, home: ".mozilla/firefox", hosts: ".mozilla/native-messaging-hosts" }
+        Known { id: "librewolf", name: "LibreWolf", gecko: true, home: ".librewolf", hosts: ".librewolf/native-messaging-hosts" }
         chromium("chrome-flatpak", "Google Chrome (Flatpak)", ".var/app/com.google.Chrome/config/google-chrome", "com.google.Chrome")
         chromium("chromium-flatpak", "Chromium (Flatpak)", ".var/app/org.chromium.Chromium/config/chromium", "org.chromium.Chromium")
         chromium("brave-flatpak", "Brave (Flatpak)", ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser", "com.brave.Browser")

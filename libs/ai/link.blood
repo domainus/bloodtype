@@ -29,6 +29,8 @@ priv struct Linked {
     server: Option<Server> = .None
     /// The session `MCP.Call` runs tools in, made for the first call.
     calls: Option<str> = .None
+    /// The programs answering now (`cli.blood`).
+    running: Vec<Running> = []
 }
 
 pub fn Link.new() -> Link { Link { linked: std.sync.Mutex.new(Linked {}), pointed: std.sync.WaitFlag.new() } }

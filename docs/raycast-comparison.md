@@ -29,14 +29,14 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [AI Commands](https://manual.raycast.com/ai/ai-commands), [presets](https://manual.raycast.com/ai/presets) | New: twelve ready-made ones and your own, each with its instructions and model | Yes |
 | [Automations](https://manual.raycast.com/ai/automations) | New: a prompt on a schedule | Yes |
 | [AI Chat](https://manual.raycast.com/ai/ai-chat) window, [projects](https://manual.raycast.com/ai/projects), [memory](https://manual.raycast.com/ai/personalization) | New: chats shared with Quick AI, branches, projects with instructions and files. Memory is off by default, one file on this computer, and you confirm each one | Yes |
-| [MCP](https://manual.raycast.com/ai/model-context-protocol), both ways | Quick AI uses OpenCode's servers; new: import them from a file, and `bloodtype mcp` for other AI apps ([ai.md](ai.md)) | Yes |
+| [MCP](https://manual.raycast.com/ai/model-context-protocol), both ways | Quick AI uses OpenCode's servers, while it asks with OpenCode; new: import them from a file, and `bloodtype mcp` for other AI apps ([ai.md](ai.md)) | Yes |
 | [Dictation](https://manual.raycast.com/ai/dictation) | New: Whisper on your computer; you download the model. Styles by app and your own, a vocabulary, into a note or Quick AI | Yes |
 | [Screen Awareness](https://manual.raycast.com/ai/screen-awareness) | Ask About This Window | No |
 | Calculator | Math, units, dates, currencies, crypto, loans; new: the phrases in Raycast's manual (all but a lone `10K`), colors, weather values, and shares by ticker (with a free key of yours) | Yes |
-| Calendar | Join, details, copy availability, block time, email attendees; new: create, edit and delete events, an agenda in the menu bar, joining without being asked | Read only, from `.ics` files and links |
+| Calendar | Join, details, copy availability, block time, email attendees; new: create, edit and delete events, an agenda in the menu bar, joining without being asked | Read only, from iCloud, `.ics` files and links |
 | Snippets, Quicklinks | Tags, import and export, a library, an app to open with; new: the same placeholders in both, formatted snippets | Yes |
 | Root search | New: web addresses, System Settings pages, apps' other names, and more actions on an app | Yes, with Plasma's and GNOME's settings pages |
-| Contacts | New: search, call, message, email, create. No editing | No |
+| Contacts | New: search, call, message, email, create. No editing | Read only, from iCloud |
 | [Hotkeys of modifiers alone](https://manual.raycast.com/command-aliases-and-hotkeys) | New: double tap, one side, both sides, several together | X11 all; Plasma on Wayland only several together; GNOME none |
 | Emoji | New: your own keywords, pins | Yes |
 

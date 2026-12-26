@@ -1,0 +1,26 @@
+name: Mac again
+
+# Runs a Mac job again that got no machine. Apart from `Mac`, because a run can't start itself anew
+# before it is over.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run to try again
+        required: true
+
+permissions:
+  actions: write
+
+jobs:
+  again:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - run: |
+          gh run watch "$RUN" --interval 10 > /dev/null || true
+          gh run rerun "$RUN" --failed

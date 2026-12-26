@@ -20,11 +20,15 @@ const BROWSERS = {
     "com.apple.Safari": "current tab", "com.apple.SafariTechnologyPreview": "current tab",
     "com.google.Chrome": "active tab", "com.google.Chrome.beta": "active tab", "com.google.Chrome.dev": "active tab", "com.google.Chrome.canary": "active tab",
     "org.chromium.Chromium": "active tab", "com.brave.Browser": "active tab", "com.microsoft.edgemac": "active tab", "com.vivaldi.Vivaldi": "active tab",
-    "com.operasoftware.Opera": "active tab", "company.thebrowser.Browser": "active tab",
+    "com.brave.Browser.beta": "active tab", "com.brave.Browser.nightly": "active tab", "com.vivaldi.Vivaldi.snapshot": "active tab",
+    "com.microsoft.edgemac.Beta": "active tab", "com.microsoft.edgemac.Dev": "active tab", "com.microsoft.edgemac.Canary": "active tab",
+    "com.operasoftware.Opera": "active tab", "com.operasoftware.OperaGX": "active tab", "com.operasoftware.OperaAir": "active tab",
+    "company.thebrowser.Browser": "active tab", "company.thebrowser.dia": "active tab", "ai.perplexity.comet": "active tab",
+    "com.ardia.browser": "active tab", "net.imput.helium": "active tab", "org.chromium.Thorium": "active tab",
 };
 
 /** Browsers by the names Linux windows and people use, to let them through when only websites are allowed. */
-const BROWSER_NAMES = /^(safari|firefox|zen|google chrome|google-chrome|chrome|chromium|chromium-browser|brave|brave browser|brave-browser|microsoft edge|microsoft-edge|vivaldi|vivaldi-stable|opera|arc|librewolf|orion|dia|helium)$/i;
+const BROWSER_NAMES = /^(safari|firefox|zen|google chrome|google-chrome|chrome|chromium|chromium-browser|brave|brave browser|brave-browser|microsoft edge|microsoft-edge|vivaldi|vivaldi-stable|opera|opera gx|opera air|arc|ardia|librewolf|waterfox|floorp|orion|dia|comet|helium|thorium|thorium browser|yandex|yandex-browser)$/i;
 
 /** @param {{ name: string, key?: string }} app */
 const isBrowser = (app) => (app.key || "") in BROWSERS || BROWSER_NAMES.test(app.name);

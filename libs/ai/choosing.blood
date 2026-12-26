@@ -1,0 +1,76 @@
+/// Which program answers: OpenCode, or a command-line one picked instead (`engines.blood`). The chats stay
+/// as they are; one begun with another program goes on in a new session that has what was said before.
+namespace bloodtype.ai
+
+/// OpenCode's service, whichever program answers: tools called with no model run there.
+fn Ai.mcp(ai: Ai) -> Service { if ai.via is .OpenCode { ai.service.clone() } else { ai.aside.clone() } }
+
+/// The other programs on this computer that could answer.
+pub fn Ai.others(ai: Ai) -> Vec<Engine> { [e for e in ai.engines if e != ai.via] }
+
+/// Whether anything is being asked or answered.
+priv fn Ai.answering(ai: Ai) -> bool { ai.live.busy() || !ai.asks.is_empty() || ai.background.any({ l => l.busy() }) }
+
+/// Why Quick AI can't change to another program now.
+pub fn Ai.cant_change(ai: Ai) -> Option<str> { if ai.answering() { .Some("${ai.via.title()} is still answering: stop it or wait, then change") } else { .None } }
+
+priv fn pick_engine(mut ai: Ai, engine: Engine, mut out: Out) {
+    if engine == ai.via { return }
+    if ai.cant_change() is .Some(why) { out.toast(why); return }
+    let mcp = ai.mcp()
+    ai.via = engine
+    ai.service = if engine is .OpenCode { mcp.clone() } else { .Unknown }
+    ai.aside = mcp
+    ai.pick = ai.picks.get(engine.id()) ?? .Default
+    ai.models = .Unknown
+    ai.refresh = .Idle
+    save_engine(ai, mut out)
+    if ai.service is .Ready { .. } { load_models(mut ai, mut out) } else { connect(mut ai, mut out) }
+    out.toast("Quick AI asks with ${engine.title()}")
+    out.effects.push(.ModelsChanged)
+}
+
+priv fn engines_reply(ai: Ai) -> bloodtype.control.Reply {
+    .Engines { engines: [bloodtype.control.EngineInfo { id: e.id(), name: e.title(), installed: ai.engines.contains(e), picked: e == ai.via } for e in ENGINES] }
+}
+
+/// `bloodtype ai engine`.
+priv fn engine_reply(mut ai: Ai, wanted: str, mut effects: Vec<Effect>) -> bloodtype.control.Reply {
+    let .Some(engine) = Engine.named(wanted) else { return bloodtype.control.Reply.error(.Invalid, "`${wanted}` isn't one of opencode, claude, codex and agy") }
+    if engine == ai.via { return bloodtype.control.Reply.unchanged("already asking with ${engine.title()}") }
+    if !ai.engines.contains(engine) { return bloodtype.control.Reply.error(.NotFound, "${engine.title()} isn't installed: there is no `${engine.id()}` program") }
+    if ai.cant_change() is .Some(why) { return bloodtype.control.Reply.error(.Busy, why) }
+    effects.append_move(step(mut ai, .PickEngine { engine }))
+    bloodtype.control.Reply.done("asking with ${engine.title()}")
+}
+
+priv fn save_engine(ai: Ai, mut out: Out) {
+    let picks = ai.picks.clone()
+    let _ = picks.remove(Engine.OpenCode.id())
+    store(ai.store.save("engine", EngineChoice { engine: ai.via.id().clone(), picks }), mut out)
+}
+
+/// The program was looked for.
+priv fn found_program(mut ai: Ai, engine: Engine, program: Option<str>, mut out: Out) {
+    if engine != ai.via || !(ai.service is .Connecting) { return }
+    match program {
+        .Some(at) => {
+            let server = Server { port: 0, cli: .Some(Cli { engine, program: at.clone() }) }
+            ai.service = .Ready { server: server.clone() }
+            load_models(mut ai, mut out)
+            ask_waiting(mut ai, server, mut out)
+        }
+        .None => unserved(mut ai, .NoProgram { engine }, mut out)
+    }
+}
+
+/// OpenCode was found, or wasn't, for a tool called with no model.
+priv fn connected_aside(mut ai: Ai, found: Result<Server, Unavailable>, mut out: Out) {
+    let .Ok(server) = found else { return }
+    ai.aside = .Ready { server: server.clone() }
+    out.effects.push(.Point { server: server.clone() })
+    ai.servers.state = .Cached
+    load_servers(mut ai, mut out)
+    if ai.tools.state is .Waiting { tools_served(mut ai, mut out) }
+    if ai.store.mode is .Keep { out.effects.push(.Store { task: .Teach }) }
+}

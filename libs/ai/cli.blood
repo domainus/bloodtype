@@ -1,0 +1,258 @@
+/// Runs the command-line programs that answer (`engines.blood`): one run for each question, in a folder of
+/// Blood Type's own. What they print is posted as OpenCode's event stream would be, so the chats don't
+/// know the difference. A run holds its worker until it ends.
+namespace bloodtype.ai
+
+/// Between looks at whether the answer was stopped.
+priv const PEEK_NS: u64 = 100_000_000
+/// A program that prints nothing for this long is taken for stuck.
+priv const QUIET_NS: u64 = 900_000_000_000
+/// What it gets, once it answered, to save its session in.
+priv const SAVING_NS: u64 = 10_000_000_000
+
+/// Who Quick AI is, for the programs that don't get `resources/opencode/AGENTS.md`: it is about tools
+/// only OpenCode has.
+priv const RULES: str = "# Quick AI\n\nYou are Quick AI, the chat in Blood Type, the user's keyboard launcher. People ask for quick answers: a fact, a definition, a conversion, a short how-to, a bit of writing.\n\nThis is not a coding session. This folder is only scratch space, so don't explore it, and you can't change files or settings on this computer. If the user wants that, say so in a sentence.\n\n- Be brief. Lead with the answer. One sentence or a few short lines is usually enough.\n- Use plain words. No preamble, no restating the question, no summary at the end, no offers of more help.\n- Leave out background and caveats unless they change what the user should do.\n- Use a list or a code block only when it helps: steps to follow, or text to copy.\n- Ask a question only when you can't make a reasonable guess.\n"
+
+/// The folder these programs chat in.
+priv fn Places.scratch(p: Places) -> str { "${p.dir}/cli" }
+
+/// A run in progress.
+@derive(Eq)
+priv struct Running { session: str, stop: bool = false }
+
+/// Whether `job` is for one of these programs, so for `Link.perform_cli`.
+fn Job.cli(j: Job) -> bool {
+    match j {
+        .Send { server, .. } | .SendHeadless { server, .. } | .LoadModels { server } => server.cli.is_some()
+        // The program picked may have changed since.
+        .Interrupt { session, .. } | .CatchUp { session, .. } => !Engine.OpenCode.owns(session)
+        .Find { .. } | .FindEngines => true
+        _ => false
+    }
+}
+
+/// Whether it lasts as long as an answer.
+pub fn Job.lasts(j: Job) -> bool { j.cli() && j is .Send { .. } | .SendHeadless { .. } }
+
+/// Runs `job` with whichever it is for, posting what comes of it.
+pub fn Link.perform(l: Link, job: Job, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    if job.cli() { l.perform_cli(job, places, { e => post(e) }) } else { perform(job, places, { e => post(e) }) }
+}
+
+/// Runs a `job` for one of these programs.
+fn Link.perform_cli(l: Link, job: Job, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    match job {
+        .Send { server, out } => if server.cli is .Some(cli) { l.answer(cli, out, places, { e => post(e) }) }
+        .SendHeadless { server, ask, model, prompt, bare } => if server.cli is .Some(cli) {
+            let q = Errand { text: prompt.clone(), model: model_id(model), bare }
+            l.converse(cli, q, .None, places, places.asks()) { t =>
+                match t {
+                    .Began { session } => post(.HeadlessCreated { ask, session: session.clone() })
+                    .Did { session, did } => post(.Session { session: session.clone(), did: did.clone() })
+                    .Failed { why } => post(.HeadlessFailed { ask, why: why.clone() })
+                }
+            }
+        }
+        .Find { engine } => post(.Found { engine, program: places.lookout.program(engine) })
+        .FindEngines => post(.EnginesCame { found: places.lookout.engines() })
+        .Interrupt { session, .. } => l.stop_run(session)
+        // Nothing keeps a copy to read: what came in stands.
+        .CatchUp { whom, .. } => post(.CaughtUp { whom: whom.clone(), result: .Err("") })
+        .LoadModels { server } => if server.cli is .Some(cli) { post(.ModelsCame { result: .Ok(cli.engine.catalog(cli.models(places))), engine: cli.engine }) }
+        _ => {}
+    }
+}
+
+priv fn model_id(m: Option<ModelRef>) -> Option<str> { if m is .Some(r) { .Some(r.id.clone()) } else { .None } }
+
+/// A list it can't give leaves its own default to ask with.
+priv fn Cli.models(c: Cli, places: Places) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Process } {
+    match c.engine {
+        .OpenCode => []
+        .Claude => [(m.0.clone(), m.1.clone()) for m in CLAUDE_MODELS]
+        .Codex => codex_models(read_file_text("${places.lookout.codex}/models_cache.json") ?? "")
+        .Agy => {
+            let cmd = c.command(["models"], places)
+            cmd.timeout_ns = 20_000_000_000
+            let out = try { std.sys.Process.run(cmd)? } catch { _ => return [] }
+            agy_models(out.stdout)
+        }
+    }
+}
+
+/// It with `args`. It finds what it needs itself (`node`, say) where it was found: an app started from the
+/// Dock has a short `$PATH`.
+priv fn Cli.command(c: Cli, args: Vec<str>, places: Places) -> std.sys.Command {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "PATH=\"$$0:$$PATH\"; export PATH; exec \"$$@\"", std.text.join(places.lookout.folders, ":"), c.program.clone()] { std.sys.arg(mut cmd, a) }
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+/// Asks a chat's question.
+priv fn Link.answer(l: Link, cli: Cli, out: Outgoing, places: Places, post: |Event| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    if !out.scope.is_empty() { post(unsent(out, "${cli.engine.title()} can't use OpenCode's MCP servers. Press ⌘P to ask with OpenCode")); return }
+    let folder = places.scratch()
+    let rules = "${folder}/AGENTS.md"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write_atomic(rules, "${RULES}${personal_rules(places.dir)}")?
+    } catch { std.sys.IoError { kind, .. } => { post(unsent(out, "Couldn't write Quick AI's instructions: ${kind}")); return } }
+    l.converse(cli, out.errand(rules), out.session, places, folder) { t =>
+        match t {
+            .Began { session } => {
+                if out.session.is_none() { post(.SessionCreated { chat: out.chat.clone(), ask: out.ask, session: session.clone() }) }
+                post(.Sent { chat: out.chat.clone(), ask: out.ask, session: .Some(session.clone()), result: .Ok(()) })
+            }
+            .Did { session, did } => post(.Session { session: session.clone(), did: did.clone() })
+            .Failed { why } => post(unsent(out, why))
+        }
+    }
+}
+
+priv fn unsent(out: Outgoing, why: str) -> Event { .Sent { chat: out.chat.clone(), ask: out.ask, session: out.session.clone(), result: .Err(why.clone()) } }
+
+/// A new session begins with the chat's project and what was said in it before.
+priv fn Outgoing.errand(out: Outgoing, rules: str) -> Errand {
+    let parts: Vec<str> = []
+    let files: Vec<Attachment> = []
+    if out.session.is_none() {
+        if out.context is .Some(c) { parts.push(c.text()); files = c.files.clone() }
+        if !out.history.is_empty() { parts.push("${out.history}\n\nThe user's next message:") }
+    }
+    parts.push(out.question.text.clone())
+    files.append_move(out.question.files.clone())
+    Errand {
+        text: std.text.join(parts, "\n\n"), files, rules: rules.clone(), model: model_id(out.model)
+        session: if out.session is .Some(id) { .Some(cut(id).1) } else { .None }
+    }
+}
+
+/// What a question comes to.
+priv enum Talk {
+    /// Its session, before anything else.
+    Began { session: str }
+    Did { session: str, did: Did }
+    /// It never got a session.
+    Failed { why: str }
+}
+
+/// Runs `cli` on `q`, going on in session `known`.
+priv fn Link.converse(l: Link, cli: Cli, q: Errand, known: Option<str>, places: Places, folder: str, tell: |Talk| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    let on: Option<str> = .None
+    l.run(cli, q, known, places, folder) { say =>
+        match say {
+            .Session { id } => if on.is_none() {
+                on = .Some(id.clone())
+                tell(.Began { session: id.clone() })
+                tell(.Did { session: id.clone(), did: .Started })
+            }
+            .Did { did } => match on {
+                .Some(id) => tell(.Did { session: id.clone(), did: did.clone() })
+                .None => if did is .Finished { how: .Failed { why } } { tell(.Failed { why: why.clone() }) }
+            }
+        }
+    }
+}
+
+/// Runs it to its end, or until its session is stopped.
+priv fn Link.run(l: Link, cli: Cli, q: Errand, known: Option<str>, places: Places, folder: str, news: |Reported| -> ())
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    let session = known.clone()
+    if known is .Some(id) && !l.start_run(id) { return }
+    defer { l.end_run(session.clone()) }
+    std.sys.Fs.make_dir_all(folder) ?? ()
+    let cmd = cli.command(cli.args(q), places)
+    cmd.cwd = folder.clone()
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())? } catch { std.sys.IoError { kind, .. } => { news(broke_off("${cli.engine.title()} wouldn't run: ${kind}")); return } }
+    // One that ended without reading it says why itself.
+    child.write_all(cli.input(q)) ?? ()
+    child.close_stdin()
+    let reader = Reader { engine: cli.engine }
+    let printed = std.bytes.Bytes.new()
+    let (from, done): (u64, bool) = (0, false)
+    let last = std.sys.Clock.now()
+    loop {
+        let now = std.sys.Clock.now()
+        let stopped = !done && l.stopping(session)
+        if stopped || std.tasks.scope_cancelled() || done && now > last + SAVING_NS { child.abort(); return }
+        if now > last + QUIET_NS { child.abort(); news(broke_off("${cli.engine.title()} stopped answering")); return }
+        let before = printed.len()
+        let got = try { child.read_stdout_within(mut printed, PEEK_NS)? } catch { std.sys.IoError { kind, .. } => { if kind is .TimedOut { continue }; 0 } }
+        if got == 0 { break }
+        if done { continue }
+        last = now
+        for say in reader.read(printed.view_of()[from..], before - from, mut from) {
+            if done { break }
+            if say is .Session { id } { news(.Session { id: l.settle(mut session, "${cli.engine.mark()}/${id}") }); continue }
+            done = say is .Did { did: .Finished { .. } }
+            news(say)
+        }
+    }
+    let ended = try { child.close()?.stderr.trim().clone() } catch { std.sys.IoError { .. } => "" }
+    if !done { news(broke_off(reader.excuse(ended))) }
+}
+
+/// What the whole lines of `text` say, of which `known` bytes were seen to hold no line's end. Moves
+/// `from` past them.
+priv fn Reader.read(mut r: Reader, text: [u8], known: u64, mut from: u64) -> Vec<Reported> {
+    let out: Vec<Reported> = []
+    let start: u64 = 0
+    for i in known..text.len() {
+        if text[i] != '\n' { continue }
+        out.append_move(r.heard(std.text.from_utf8_lossy(text[start..i])))
+        start = i + 1
+    }
+    from += start
+    out
+}
+
+/// The session a run is in. A program may give one it goes on in a new id; the chat keeps to the first.
+priv fn Link.settle(l: Link, mut session: Option<str>, id: str) -> str needs { std.tasks.Tasks } {
+    if session is .Some(known) { return known.clone() }
+    session = .Some(id.clone())
+    let _ = l.start_run(id)
+    id.clone()
+}
+
+/// Why it ended without an answer. `ended` is what it printed as errors.
+priv fn Reader.excuse(r: Reader, ended: str) -> str {
+    let why = if !r.trouble.is_empty() { r.trouble.clone() } else { last_line(ended) }
+    if why.is_empty() { "${r.engine.title()} ended without an answer" } else { "${r.engine.title()}: ${first_chars(why, 400)}" }
+}
+
+/// It ended without saying how the answer did.
+priv fn broke_off(why: str) -> Reported { .Did { did: .Finished { how: .Failed { why: why.clone() } } } }
+
+priv fn last_line(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") { if !line.trim().is_empty() { out = line.trim().clone() } }
+    out
+}
+
+/// Takes `session` for a run, once an earlier one in it, which is stopped, is over: two at once would
+/// spoil it. False when the app is quitting.
+priv fn Link.start_run(l: Link, session: str) -> bool needs { std.tasks.Tasks } {
+    loop {
+        let free = l.linked.with { mut s =>
+            for i in 0..s.running.len() { if s.running[i].session == session { s.running[i].stop = true; return false } }
+            s.running.push(Running { session: session.clone() })
+            true
+        }
+        if free { return true }
+        std.tasks.sleep(std.time.millis(20)) ?? return false
+    }
+}
+
+priv fn Link.end_run(l: Link, session: Option<str>) { l.linked.with { mut s => { s.running.retain { r => session != .Some(r.session.clone()) }; () } } }
+
+priv fn Link.stop_run(l: Link, session: str) {
+    l.linked.with { mut s => { for i in 0..s.running.len() { if s.running[i].session == session { s.running[i].stop = true } }; () } }
+}
+
+priv fn Link.stopping(l: Link, session: Option<str>) -> bool { l.linked.with { mut s => s.running.any { r => session == .Some(r.session.clone()) && r.stop } } }

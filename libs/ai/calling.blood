@@ -49,12 +49,12 @@ priv fn calls_began(mut ai: Ai, caller: Caller, session: str, mut out: Out) {
     for c in ai.calling { if c.caller == caller { drop_asks(c, mut out) } }
     ai.calling.retain { c => c.caller != caller }
     ai.calling.push(Calling { caller, session: session.clone() })
-    ai.calling[ai.calling.len() - 1].read(ai.service, mut out)
+    ai.calling[ai.calling.len() - 1].read(ai.mcp(), mut out)
 }
 
 /// A call ended. When it gave up waiting, nothing says that its request went with it.
 priv fn call_ended(mut ai: Ai, mut out: Out) {
-    for i in 0..ai.calling.len() { if !ai.calling[i].asks.is_empty() || !(ai.calling[i].reading is .Idle) { ai.calling[i].read(ai.service, mut out) } }
+    for i in 0..ai.calling.len() { if !ai.calling[i].asks.is_empty() || !(ai.calling[i].reading is .Idle) { ai.calling[i].read(ai.mcp(), mut out) } }
 }
 
 fn Calling.did(mut c: Calling, service: Service, did: Did, mut out: Out) {
@@ -68,7 +68,7 @@ fn Calling.did(mut c: Calling, service: Service, did: Did, mut out: Out) {
 
 /// The user's answer.
 priv fn decide_call(mut ai: Ai, request: str, decision: Decision, mut out: Out) {
-    let .Ready { server } = ai.service.clone() else { return }
+    let .Ready { server } = ai.mcp() else { return }
     for i in 0..ai.calling.len() {
         if !(ai.calling[i].asks.any { a => a.request == request }) { continue }
         ai.calling[i].drop_ask(request, mut out)
@@ -94,7 +94,7 @@ fn Calling.read(mut c: Calling, service: Service, mut out: Out) {
 priv fn call_asks_came(mut ai: Ai, session: str, result: Result<Vec<PermissionAsk>, str>, mut out: Out) {
     // Of a session given up meanwhile.
     let .Some(i) = calling_in(ai, session) else { return }
-    ai.calling[i].asks_came(ai.service, result, mut out)
+    ai.calling[i].asks_came(ai.mcp(), result, mut out)
 }
 
 priv fn Calling.asks_came(mut c: Calling, service: Service, result: Result<Vec<PermissionAsk>, str>, mut out: Out) {
@@ -124,7 +124,7 @@ priv fn calls_lost(mut ai: Ai, mut out: Out) {
     for i in 0..ai.calling.len() { drop_asks(ai.calling[i], mut out); ai.calling[i].asks = [] }
 }
 
-priv fn calls_resync(mut ai: Ai, mut out: Out) { for i in 0..ai.calling.len() { ai.calling[i].read(ai.service, mut out) } }
+priv fn calls_resync(mut ai: Ai, mut out: Out) { for i in 0..ai.calling.len() { ai.calling[i].read(ai.mcp(), mut out) } }
 
 /// What a call wants to do, in words: "Linear EU: create issue" for the tool `linear_eu_create_issue`.
 pub fn Ai.call_title(ai: Ai, ask: PermissionAsk) -> str {

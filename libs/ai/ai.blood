@@ -35,7 +35,7 @@
 /// `Lookout.resolve()`, as only the main task can read the environment.
 ///
 /// **Files**, all under `<data>/ai/`: `chats.json` (the list),
-/// `<chat>.json`, `projects.json`, `personal.json`, `memory.md`, `model.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
+/// `<chat>.json`, `projects.json`, `personal.json`, `memory.md`, `model.json`, `engine.json`, `mcp-servers.json`, `saved-programs.json`, `attachments/<key>/<name>`,
 /// and the folders OpenCode works in, `workspace/` and `asks/`.
 namespace bloodtype.ai
 
@@ -48,13 +48,22 @@ pub fn Ai.new(store: bloodtype.store.Store, now_ms: u64) -> Ai {
 pub fn Ai.load(store: bloodtype.store.Store, now_ms: u64) -> Ai needs { std.sys.Fs } {
     let ai = Ai.new(store, now_ms)
     ai.chats = store.read<Vec<Entry>>("chats") ?? []
-    ai.pick = store.read<Pick>("model") ?? .Default
+    ai.load_engine()
     ai.servers.list = store.read<Vec<McpServer>>("mcp-servers") ?? []
     ai.projects = store.read<Vec<Project>>("projects") ?? []
     ai.personal = store.read<Personal>("personal") ?? Personal {}
     ai.facts = read_facts(store.dir)
     ai.programs = store.read<Vec<Program>>("saved-programs") ?? []
     ai
+}
+
+/// The program picked, and the model in each.
+priv fn Ai.load_engine(mut ai: Ai) needs { std.sys.Fs } {
+    let kept = ai.store.read<EngineChoice>("engine") ?? EngineChoice {}
+    ai.via = Engine.named(kept.engine) ?? .OpenCode
+    ai.picks = kept.picks.clone()
+    ai.picks.insert(Engine.OpenCode.id().clone(), ai.store.read<Pick>("model") ?? .Default)
+    ai.pick = ai.picks.get(ai.via.id()) ?? .Default
 }
 
 /// The composer's placeholder.

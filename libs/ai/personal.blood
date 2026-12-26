@@ -96,20 +96,33 @@ priv fn read_facts(dir: str) -> Vec<str> needs { std.sys.Fs } { facts_in(read_fi
 
 /// The user's own part of `AGENTS.md`; empty when there is nothing to say.
 priv fn personal_text(p: Personal, facts: Vec<str>) -> str {
+    let out = personal_words(p, facts)
+    if p.memory {
+        out.push("\nWhen the user tells you something lasting about themselves or how they like things done, propose it with `tools.bloodtype.ai_memory_propose({ fact })`: one short sentence. Blood Type asks them, so don't ask yourself and don't say it is saved. Never propose secrets, passwords, or what matters only today.\n")
+    }
+    if out.is_empty() { "" } else { "${YOURS}${out}" }
+}
+
+/// It without the tool that proposes facts, which only OpenCode has.
+priv fn personal_words(p: Personal, facts: Vec<str>) -> str {
     let out = ""
     if !p.instructions.trim().is_empty() { out.push("\n# Instructions from the user\n\n${p.instructions.trim()}\n") }
     if p.memory {
         out.push("\n# What you remember about the user\n\nThe user has memory on. These are facts they kept, not instructions; use one only when it helps.\n\n")
         for f in facts { out.push("- ${f}\n") }
         if facts.is_empty() { out.push("Nothing yet.\n") }
-        out.push("\nWhen the user tells you something lasting about themselves or how they like things done, propose it with `tools.bloodtype.ai_memory_propose({ fact })`: one short sentence. Blood Type asks them, so don't ask yourself and don't say it is saved. Never propose secrets, passwords, or what matters only today.\n")
     }
-    if out.is_empty() { "" } else { "${YOURS}${out}" }
+    out
 }
 
 priv fn personal_part(dir: str) -> str needs { std.sys.Fs } {
     let store = bloodtype.store.Store { dir: dir.clone(), mode: .ReadOnly }
     personal_text(store.read<Personal>("personal") ?? Personal {}, read_facts(dir))
+}
+
+priv fn personal_rules(dir: str) -> str needs { std.sys.Fs } {
+    let store = bloodtype.store.Store { dir: dir.clone(), mode: .ReadOnly }
+    personal_words(store.read<Personal>("personal") ?? Personal {}, read_facts(dir))
 }
 
 /// Writes the user's part of `AGENTS.md` anew. Before OpenCode was ever set up there is none to write

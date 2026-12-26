@@ -1,5 +1,6 @@
 /// `bloodtype.ics`: calendar files (iCalendar, RFC 5545) read as events, with repeating ones worked out for
-/// a stretch of time. Pure: the text and the time zones come in as values.
+/// a stretch of time, and contact cards (vCard), written in the same lines. Pure: the text and the time
+/// zones come in as values.
 Package {
     name: "bloodtype.ics"
     deps: [Dep { name: "time", caps: [.Fs] }]

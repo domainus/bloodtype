@@ -61,9 +61,7 @@ pub fn Ai.command(mut ai: Ai, c: bloodtype.control.AiCommand, ask: u64, now_ms: 
         .Delete { chat } => delete_reply(mut ai, chat, now_ms, mut effects)
         .Status => bloodtype.control.Reply.Ai { report: ai.report() }
         .Tools => tools_reply()
-        // Asked again, so the next call is current.
-        .Models => { effects.append_move(step(mut ai, .WantModels)); models_reply(ai) }
-        .Model { model } => pick_reply(mut ai, model, mut effects)
+        .Models | .Model { .. } | .Engines | .Engine { .. } => answering_reply(mut ai, c, mut effects)
         .Servers => servers_reply(ai)
         .Attach { files } => {
             effects.append_move(step(mut ai, .Attach { files: files.map { path => Pasted.File { path: path.clone() } } }))
@@ -100,7 +98,18 @@ priv fn delete_reply(mut ai: Ai, chat: Option<str>, now_ms: u64, mut effects: Ve
     bloodtype.control.Reply.done(if n == 1 { "deleted 1 chat" } else { "deleted ${n} chats" })
 }
 
-/// `bloodtype ai model`: by `provider/model`, the model's own id, or its name. Without OpenCode's list,
+/// Which model and program answer.
+priv fn answering_reply(mut ai: Ai, c: bloodtype.control.AiCommand, mut effects: Vec<Effect>) -> bloodtype.control.Reply {
+    match c {
+        .Model { model } => pick_reply(mut ai, model, mut effects)
+        .Engine { engine } => engine_reply(mut ai, engine, mut effects)
+        .Engines => engines_reply(ai)
+        // Asked again, so the next call is current.
+        _ => { effects.append_move(step(mut ai, .WantModels)); models_reply(ai) }
+    }
+}
+
+/// `bloodtype ai model`: by `provider/model`, the model's own id, or its name. Without a list,
 /// any `provider/model` is taken as written.
 priv fn pick_reply(mut ai: Ai, wanted: str, mut effects: Vec<Effect>) -> bloodtype.control.Reply {
     let want = wanted.trim().clone()
@@ -108,13 +117,20 @@ priv fn pick_reply(mut ai: Ai, wanted: str, mut effects: Vec<Effect>) -> bloodty
     if want.lower() != "default" {
         let found: Option<ModelRef> = if ai.models is .Loaded { catalog } { catalog.named(want) } else { ModelRef.parse(want) }
         if found is .Some(model) { pick = .Model { model: model.clone() } } else if ai.models is .Loaded { .. } {
-            return bloodtype.control.Reply.error(.NotFound, "OpenCode offers no model `${want}` (bloodtype ai models lists them)")
+            return bloodtype.control.Reply.error(.NotFound, no_model(ai, want))
         } else { return bloodtype.control.Reply.error(.Invalid, "`${want}` isn't a model: write it provider/model, or default") }
     }
     let said = describe_pick(ai, pick)
     if pick == ai.pick { return bloodtype.control.Reply.unchanged("already asking with ${said}") }
     effects.append_move(step(mut ai, .PickModel { pick }))
     bloodtype.control.Reply.done("asking with ${said}")
+}
+
+/// Why `want` can't be asked.
+priv fn no_model(ai: Ai, want: str) -> str {
+    let from = engine_of(want)
+    if want.contains("/") && from != ai.via { return "`${want}` is ${from.title()}'s, and Quick AI asks with ${ai.via.title()} (bloodtype ai engine ${from.id()} changes that)" }
+    "${ai.via.title()} offers no model `${want}` (bloodtype ai models lists them)"
 }
 
 pub fn Catalog.named(c: Catalog, want: str) -> Option<ModelRef> {
@@ -127,7 +143,7 @@ pub fn Catalog.named(c: Catalog, want: str) -> Option<ModelRef> {
 priv fn describe_pick(ai: Ai, pick: Pick) -> str {
     let catalog = if ai.models is .Loaded { catalog } { catalog.clone() } else { Catalog {} }
     match pick {
-        .Default => match catalog.default { .Some(m) => "OpenCode's default, ${catalog.name_of(m)}", .None => "OpenCode's default" }
+        .Default => match catalog.default { .Some(m) => "${ai.via.title()}'s default, ${catalog.name_of(m)}", .None => "${ai.via.title()}'s default" }
         .Model { model } => catalog.name_of(model)
     }
 }

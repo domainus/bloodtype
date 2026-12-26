@@ -76,7 +76,7 @@ pub fn blank(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         kit.empty_state(mut look, mut v, true, why.title(), why.message()) { mut look, mut v => look.icons.draw(mut v, "mark", "bloodtype-sparkle", 28.0, look.palette.rgba(.Accent)) }
         return
     }
-    let line = if e.service is .Connecting { "Connecting to OpenCode…" } else if e.live.chat.scope.is_empty() { "Ask anything" } else { "Ask ${bloodtype.ai.scope_labels(e.live.chat.scope, e.servers.list)}" }
+    let line = if e.service is .Connecting { "Connecting to ${e.via.title()}…" } else if e.live.chat.scope.is_empty() { if e.via is .OpenCode { "Ask anything" } else { "Ask ${e.via.title()} anything" } } else { "Ask ${bloodtype.ai.scope_labels(e.live.chat.scope, e.servers.list)}" }
     v.col("ai-empty", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, pad: insets(0.0, 0.0, 0.0, look.style.foot_height()) }) { mut v =>
         look.icons.draw(mut v, "mark", "bloodtype-sparkle", 30.0, look.palette.rgba(.Accent))
         kit.label(look, mut v, "line", line, t.body, .SecondaryText)

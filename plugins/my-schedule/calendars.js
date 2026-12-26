@@ -10,7 +10,6 @@ module.exports = function calendars(ctx, mac) {
     const Calendar = ctx.GetService("Calendar");
     const Store = ctx.GetService("Store");
     const BloodType = ctx.GetService("BloodType");
-    const Preferences = ctx.GetService("Preferences");
 
     /** The ids of those the user left out. A new calendar shows. @returns {string[]} */
     const hidden = () => Store.Get("hidden") || [];
@@ -36,9 +35,9 @@ module.exports = function calendars(ctx, mac) {
                 kind: "list",
                 emptyView: {
                     icon: ICON,
-                    title: "Choose Your Calendar Files",
-                    description: "Name folders with .ics files, or links to calendars, in Settings → Extensions → My Schedule.",
-                    actions: [{ id: "settings", title: "Open Settings" }],
+                    title: "Choose Your Calendars",
+                    description: "Connect iCloud, or name folders with .ics files and links to calendars in Settings → Extensions → My Schedule.",
+                    actions: [{ id: "icloud", title: "Connect iCloud" }, { id: "settings", title: "Open Settings" }],
                 },
             };
         }
@@ -52,6 +51,7 @@ module.exports = function calendars(ctx, mac) {
             },
         };
     }
+    const connect = () => BloodType.Run("run", { action: "plugin:icloud.connect" });
     const openSettings = () => BloodType.Run("settings.open", { tab: "extensions" });
 
     // The Mac's calendars are those of its Calendar app; elsewhere there is no store all apps share.
@@ -97,11 +97,12 @@ module.exports = function calendars(ctx, mac) {
         },
         async onAction(action) {
             if (action === "settings") await openSettings();
+            if (action === "icloud") await connect();
         },
     });
 
-    /** Links aren't watched: they are asked again now and then. */
-    const linked = () => !mac && /(https?|webcal):/.test(String(Preferences.Get("files") || ""));
+    /** Links and iCloud aren't watched: they are asked again now and then. */
+    const linked = () => !mac;
 
     return { events, chosen, refresh, noAccess, openSettings, linked };
 };

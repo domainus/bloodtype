@@ -47,3 +47,13 @@ test("a page comes in as material, and only when it is given", async () => {
   expect(await h.items.commands.run("sum", "")).toBeUndefined();
   expect(calls(h, "Toast.Show")[0][0].message).toBe("You said no");
 });
+
+test("the program that answers is chosen from those installed", async () => {
+  const engines = [{ id: "opencode", name: "OpenCode", installed: true, picked: true }, { id: "claude", name: "Claude Code", installed: true, picked: false }, { id: "codex", name: "Codex", installed: false, picked: false }];
+  const ran: any[] = [];
+  const h = load("ai-commands", { services: { BloodType: { Run: async (name: string, args: any) => (ran.push([name, args]), { engines }) } } });
+  const shown = await h.views.program.render();
+  expect(shown.items.map((i: any) => [i.accessories[0].text, i.actions[0].title])).toEqual([["In use", "Ask Quick AI"], ["", "Ask with Claude Code"], ["Not installed", "Get Codex"]]);
+  await h.views.program.onAction("use", "claude");
+  expect(ran.at(-1)).toEqual(["ai.engine", { engine: "claude" }]);
+});

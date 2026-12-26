@@ -172,8 +172,7 @@ priv fn ai_name(c: AiCommand) -> str {
         .Delete { .. } => "ai.delete"
         .Status => "ai.status"
         .Tools => "ai.tools"
-        .Models => "ai.models"
-        .Model { .. } => "ai.model"
+        .Models | .Model { .. } | .Engines | .Engine { .. } => answering_name(c)
         .Attach { .. } => "ai.attach"
         .Servers => "ai.servers"
         .Window { .. } => "ai.window"
@@ -202,3 +201,6 @@ priv fn ai_name(c: AiCommand) -> str {
         .ServersImport { .. } => "ai.servers.import"
     }
 }
+
+/// Which model and program answer.
+priv fn answering_name(c: AiCommand) -> str { match c { .Models => "ai.models", .Model { .. } => "ai.model", .Engines => "ai.engines", _ => "ai.engine" } }

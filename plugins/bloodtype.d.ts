@@ -1035,7 +1035,7 @@ interface ProcessResult {
     stderr: string;
 }
 
-/** Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, none is set up in My Schedule's settings. */
+/** Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, iCloud isn't connected and none is set up in My Schedule's settings. */
 type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";
 
 /** One of the user's calendars. */
@@ -1358,7 +1358,7 @@ interface BannerService {
     Hide(id: string): Promise<void>;
 }
 
-/** The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux the calendar files and links in My Schedule's settings, which are only read. `ctx.GetService("Calendar")`. */
+/** The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux iCloud's (Connect iCloud) and the calendar files and links in My Schedule's settings, which are only read. `ctx.GetService("Calendar")`. */
 interface CalendarService {
     /** Whether Blood Type may read calendars. Never asks. Needs `calendar` in `permissions`. */
     Access(): Promise<CalendarAccess>;
@@ -1370,13 +1370,13 @@ interface CalendarService {
     Events(start: number, end: number): Promise<CalendarEvent[]>;
     /** Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light. Needs `calendar` in `permissions`. */
     Attendees(id: string): Promise<CalendarAttendee[]>;
-    /** Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendar files are read-only. Needs `calendar.write` in `permissions`. */
+    /** Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendars are only read. Needs `calendar.write` in `permissions`. */
     Save(event: CalendarDraft): Promise<void>;
     /** Deletes the occurrence `id`; the others of a repeating event stay. Needs `calendar.write` in `permissions`. */
     Delete(id: string): Promise<void>;
 }
 
-/** The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI. `ctx.GetService("Contacts")`. */
+/** The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there they are iCloud's, only read; until Connect iCloud has an account `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI. `ctx.GetService("Contacts")`. */
 interface ContactsService {
     /** Whether Blood Type may read contacts. Never asks. Needs `contacts` in `permissions`. */
     Access(): Promise<ContactsAccess>;
@@ -1586,14 +1586,19 @@ interface BloodTypeService {
 declare namespace BloodType {
     type AiBridge = "detached" | "attached";
     type AiDecision = "once" | "always" | "deny";
-    type AiReport = { state: AiState, message: string | null, 
+    type AiEngine = "opencode" | "claude" | "codex" | "agy";
+    type AiReport = { state: AiState, 
     /**
-     * The service's address, once found.
+     * The program it asks with (`EngineInfo.id`).
+     */
+    engine: AiEngine, message: string | null, 
+    /**
+     * The service's address, or where the program is, once found.
      */
     service: string | null, bridge: AiBridge, chat: ChatInfo | null, 
     /**
-     * The model questions go to (`provider/model`), once OpenCode's list is in or one was
-     * picked; before that, OpenCode's default.
+     * The model questions go to (`provider/model`), once its list is in or one was
+     * picked; before that, the program's default.
      */
     model: string | null, turns: Array<TurnInfo>, 
     /**
@@ -1664,7 +1669,7 @@ declare namespace BloodType {
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.servers" } | { "command": "ai.window", chat?: string, on_top?: Switch, } | { "command": "ai.export", chat?: string, } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, form?: "markdown" | "html" | "plain", } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.daily" } | { "command": "notes.pin", name: string, on: boolean, } | { "command": "notes.delete", name: string, } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.engines" } | { "command": "ai.engine", engine: AiEngine, } | { "command": "ai.servers" } | { "command": "ai.window", chat?: string, on_top?: Switch, } | { "command": "ai.export", chat?: string, } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, form?: "markdown" | "html" | "plain", } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.daily" } | { "command": "notes.pin", name: string, on: boolean, } | { "command": "notes.delete", name: string, } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1707,6 +1712,14 @@ declare namespace BloodType {
      */
     at_ms: number, kind: LogKind, text: string, };
     type LogKind = "info" | "warning" | "toast" | "notification" | "error";
+    /**
+     * A program that can answer for Quick AI.
+     */
+    type EngineInfo = { id: AiEngine, name: string, installed: boolean, 
+    /**
+     * Questions go to it.
+     */
+    picked: boolean, };
     type ModelInfo = { 
     /**
      * `provider/model`, as `bloodtype ai model` takes it.
@@ -1768,7 +1781,7 @@ declare namespace BloodType {
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "engines", engines: Array<EngineInfo>, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
     type Row = { 
     /**
      * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.
@@ -2044,10 +2057,14 @@ declare namespace BloodType {
         "ai.status": { args: Args<"ai.status">; reply: Extract<Reply, { reply: "ai" }> };
         /** The tools Quick AI offers OpenCode. Only reads: needs no permission. */
         "ai.tools": { args: Args<"ai.tools">; reply: Extract<Reply, { reply: "tools" }> };
-        /** The models OpenCode offers Quick AI, the one it asks with marked. Only reads: needs no permission. */
+        /** The models Quick AI can ask, by the program it asks with, the one it asks marked. Only reads: needs no permission. */
         "ai.models": { args: Args<"ai.models">; reply: Extract<Reply, { reply: "models" }> };
-        /** Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. Needs `bloodtype` in `permissions`. */
+        /** Ask with MODEL (provider/model, its id or its name) from the next question on; default follows the program's own. Needs `bloodtype` in `permissions`. */
         "ai.model": { args: Args<"ai.model">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** The programs that can answer for Quick AI, the one it asks with marked. Only reads: needs no permission. */
+        "ai.engines": { args: Args<"ai.engines">; reply: Extract<Reply, { reply: "engines" }> };
+        /** Have Quick AI ask with OpenCode, Claude Code, Codex or Antigravity, if it's installed. Needs `bloodtype` in `permissions`. */
+        "ai.engine": { args: Args<"ai.engine">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. Needs `bloodtype` in `permissions`. */
         "ai.attach": { args: Args<"ai.attach">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. Only reads: needs no permission. */

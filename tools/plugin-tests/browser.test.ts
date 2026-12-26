@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import past from "../../plugins/browser/history.js";
 import marks from "../../plugins/browser/bookmarks.js";
 import tabs from "../../plugins/browser/tabs.js";
+import b from "../../plugins/browser/browsers.js";
 import { browserHome } from "./browser-fixture";
 import { calls, load } from "./harness";
 
@@ -22,11 +23,11 @@ test("an SQL question holds what is typed as text alone", () => {
 test("bookmarks of every browser and profile, on Linux with Flatpak", async () => {
     const h = load("browser", { platform: "linux", env: { HOME: home(false) } });
     const all = await h.views.bookmarks.render({}, "", null);
-    expect(all.dropdown.items.map((i: any) => i.title)).toEqual(["All Browsers", "Google Chrome · Work", "Google Chrome · Home", "Brave Browser", "Firefox"]);
-    expect(titles(all)).toEqual(["Blood Language", "MDN Web Docs", 'It\'s 100% "fine"', "Recipes", "Flatpak page", "News", "Mozilla"]);
-    expect(all.items.map((i: any) => i.accessories[0]?.text)).toEqual([undefined, "Docs / Web", undefined, undefined, undefined, "Reading", undefined]);
+    expect(all.dropdown.items.map((i: any) => i.title)).toEqual(["All Browsers", "Ardia", "Google Chrome · Work", "Google Chrome · Home", "Brave Browser", "Firefox"]);
+    expect(titles(all)).toEqual(["Ardia page", "Blood Language", "MDN Web Docs", 'It\'s 100% "fine"', "Recipes", "Flatpak page", "News", "Mozilla"]);
+    expect(all.items.map((i: any) => i.accessories[0]?.text)).toEqual(["Kept", undefined, "Docs / Web", undefined, undefined, undefined, "Reading", undefined]);
     expect(titles(h.views.bookmarks.onSearch("web docs", {}, null))).toEqual(["MDN Web Docs"]);
-    expect(titles(h.views.bookmarks.onSearch("", {}, all.dropdown.items[2].value))).toEqual(["Recipes"]);
+    expect(titles(h.views.bookmarks.onSearch("", {}, all.dropdown.items[3].value))).toEqual(["Recipes"]);
     h.views.bookmarks.onSearch("recipes", {}, null);
     expect(await h.views.bookmarks.onAction("open", "0")).toEqual({ close: true });
     expect(calls(h, "Open.With")).toEqual([["https://cooking.example/", "Google Chrome"]]);
@@ -80,6 +81,25 @@ function fakeApp(titleKey: string) {
     return { windows: () => windows, running: () => true, activated: false, activate() { this.activated = true; } } as any;
 }
 const run = (script: string, app: any, argv: string[]) => new Function("Application", `${script}; return run`)(() => app)(argv);
+
+test("Opera's one profile may be its whole folder", () => {
+    const found = b.sources("/h/.config/opera/Bookmarks\n/h/.config/opera/History\n/h/.config/vivaldi/Default/History", "/h", false);
+    expect(found.map((s: any) => [s.browser.id, s.profile, s.dir, s.bookmarks.length])).toEqual([["vivaldi", "Default", "/h/.config/vivaldi/Default", 0], ["opera", "", "/h/.config/opera", 1]]);
+    expect(new Set(b.BROWSERS.map((x: any) => x.id)).size).toBe(b.BROWSERS.length);
+});
+
+test("Ardia is asked for the tab itself: its windows can't be put in order", () => {
+    const app = fakeApp("title") as any;
+    app.focus = (tab: any) => { app.focused = tab.title; };
+    expect(run(tabs.FOCUS, app, ["chromium", "Ardia", "7", "1", "https://b/"])).toBe("ok");
+    expect([app.focused, app.activated, app.windows()[0].index]).toEqual(["B", true, fakeApp("title").windows()[0].index]);
+});
+
+test("a browser that goes by another's name still shows as connected", async () => {
+    const { h } = bridged({ ...REPORT, live: ["Google Chrome"], browsers: [{ id: "chrome", name: "Google Chrome", installed: true, added: false }, { id: "ardia", name: "Ardia", installed: true, added: true }] });
+    const list = await h.views.connect.render({}, "", null);
+    expect(list.sections[1].items.map((i: any) => i.accessories[0]?.text)).toEqual([undefined, "Connected"]);
+});
 
 test("tabs are listed and brought forward", () => {
     const app = fakeApp("title");

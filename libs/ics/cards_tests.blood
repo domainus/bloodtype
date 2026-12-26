@@ -1,0 +1,20 @@
+/// Cards as iCloud and Google write them. Nobody real.
+namespace bloodtype.ics
+
+test "a card as Apple writes it" {
+    let text = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Lovelace;Ada;;;\r\nFN:Ada Lovelace\r\nNICKNAME:Countess\r\nORG:Engines\\; Ltd;Research\r\nTITLE:Programmer\r\nTEL;type=CELL;type=VOICE;type=pref:+44 20 7946 0018\r\nitem1.TEL:555 0100\r\nitem1.X-ABLabel:_$$!<HomeFAX>!$$_\r\nEMAIL;type=INTERNET;type=WORK:ada@example.com\r\nitem2.URL;type=pref:https\\://example.com\r\nitem2.X-ABLabel:My Page\r\nADR;type=HOME:;;12 St James's Square\\nFlat 2;London;;SW1Y;United Kingdom\r\nPHOTO;ENCODING=b:AAAA\r\n BBBB\r\nUID:ab-1\r\nEND:VCARD\r\n"
+    let all = cards(text)
+    assert(all.len() == 1)
+    let a = all[0].clone()
+    assert(a.uid == "ab-1" && a.name == "Ada Lovelace" && a.nickname == "Countess" && a.company == "Engines; Ltd" && a.job == "Programmer")
+    assert(a.phones == [Entered { label: "mobile", value: "+44 20 7946 0018" }, Entered { label: "home fax", value: "555 0100" }])
+    assert(a.emails == [Entered { label: "work", value: "ada@example.com" }] && a.urls == [Entered { label: "my page", value: "https://example.com" }])
+    assert(a.addresses == [Entered { label: "home", value: "12 St James's Square\nFlat 2\nLondon, SW1Y\nUnited Kingdom" }])
+}
+
+priv fn a_card(body: str) -> str { "BEGIN:VCARD\nVERSION:3.0\n${body}\nEND:VCARD\n" }
+
+test "companies, cards without a full name, groups and nobody" {
+    let text = "${a_card("FN:Tim\nORG:Acme;\nX-ABShowAs:COMPANY")}${a_card("N:Doe;Jo;Q;Dr.;")}${a_card("FN:Friends\nX-ADDRESSBOOKSERVER-KIND:group")}${a_card("TEL:1")}"
+    assert([c.name.clone() for c in cards(text)] == ["Acme", "Dr. Jo Q Doe"])
+}

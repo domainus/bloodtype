@@ -1,8 +1,28 @@
 # Quick AI, the chat window, and Blood Type as an MCP server
 
-Quick AI answers through [OpenCode](https://opencode.ai) and the models you are signed in to there. This
-page covers what goes past one question: the chat window, branches, projects, memory, and other AI apps
-using Blood Type.
+Quick AI answers through an AI program on your computer, under your own sign-in to it. This page covers
+which program that is, and what goes past one question: the chat window, branches, projects, memory, and
+other AI apps using Blood Type.
+
+## The program that answers
+
+| Program | Command it needs | |
+| --- | --- | --- |
+| [OpenCode](https://opencode.ai) | `opencode` | What a new install asks with. The only one with your MCP servers and Blood Type's own tools |
+| Claude Code | `claude` | |
+| Codex | `codex` | |
+| Antigravity | `agy` | |
+
+**Choose AI Program** in the launcher changes it, as does ⌘P in Quick AI, the model menu of the chat window
+and `bloodtype ai engine claude`. Only an installed program can be chosen. Each keeps its own model, and ⌘P
+lists the models of the one in use. A chat stays readable whichever is chosen; going on with it in another
+program sends what was said so far along with the question.
+
+Blood Type runs the program's own command. It holds no key and no sign-in, so what you pay is what that
+program's plan says. Claude Code, Codex and Antigravity may read the files you attach and search the web.
+They are started so that they can't change files or load your own MCP servers. Codex can still run commands in
+its sandbox, which only lets it read.
+Their own command lists these chats too (`claude --resume`), as each keeps its own history.
 
 ## The chat window
 

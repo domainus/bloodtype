@@ -9,6 +9,8 @@ namespace bloodtype.ai
 pub enum Unavailable {
     /// `opencode` isn't installed, or not where an app can find it.
     NotInstalled
+    /// Nor is the program picked instead of it.
+    NoProgram { engine: Engine }
     /// It was started but never answered.
     NotStarting { why: str }
     /// The registered service isn't OpenCode, or refused the password.
@@ -21,6 +23,7 @@ pub enum Unavailable {
 pub fn Unavailable.title(u: Unavailable) -> str {
     match u {
         .NotInstalled => "OpenCode Isn't Installed"
+        .NoProgram { engine } => "${engine.title()} Isn't Installed"
         .NotStarting { .. } => "OpenCode Didn't Start"
         .Refused { .. } => "OpenCode Refused Blood Type"
         .Stopped => "OpenCode Stopped"
@@ -30,7 +33,8 @@ pub fn Unavailable.title(u: Unavailable) -> str {
 /// What the panel says under it.
 pub fn Unavailable.message(u: Unavailable) -> str {
     match u {
-        .NotInstalled => "Quick AI runs on OpenCode. Install it from opencode.ai, then press ↵ to try again."
+        .NotInstalled => "Install it from opencode.ai and press ↵ to try again, or press ⌘P to ask with Claude Code, Codex or Antigravity."
+        .NoProgram { engine } => "Install its `${engine.id()}` program and press ↵ to try again, or press ⌘P to ask with another one."
         .NotStarting { why } => "OpenCode didn't start: ${why}. Press ↵ to try again."
         .Refused { why } => "OpenCode's service refused Blood Type: ${why}. Press ↵ to try again."
         .Stopped => "OpenCode's service stopped. Quick AI picks it up again when it's back, or press ↵ to start it."
@@ -45,8 +49,10 @@ pub struct Lookout {
     priv password: Option<str> = .None
     /// Folders a `service.json` may be in: OpenCode's registration, then its CLI's config.
     priv registrations: Vec<str> = []
-    /// Where the `opencode` program may be.
-    priv programs: Vec<str> = []
+    /// The folders the programs that answer may be in.
+    priv folders: Vec<str> = []
+    /// Where Codex keeps its list of models.
+    priv codex: str = ""
 }
 
 pub fn Lookout.resolve() -> Lookout needs { std.sys.Env } {
@@ -54,12 +60,12 @@ pub fn Lookout.resolve() -> Lookout needs { std.sys.Env } {
     let registrations: Vec<str> = ["${bloodtype.platform.set("XDG_STATE_HOME") ?? "${home}/.local/state"}/opencode"]
     if bloodtype.platform.set("OPENCODE_CONFIG_DIR") is .Some(dir) { registrations.push(dir.clone()) }
     registrations.push("${bloodtype.platform.set("XDG_CONFIG_HOME") ?? "${home}/.config"}/opencode")
-    // `$PATH`, then where OpenCode's installers put it: an app started from the Dock gets a short one.
-    let programs: Vec<str> = []
-    for dir in (bloodtype.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { programs.push("${dir}/opencode") } }
-    if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin"] { programs.push("${home}/${at}/opencode") } }
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] { programs.push("${dir}/opencode") }
-    Lookout { url: bloodtype.platform.set("OPENCODE_SERVER_URL"), password: bloodtype.platform.set("OPENCODE_SERVER_PASSWORD"), registrations, programs }
+    // `$PATH`, then where their installers put them: an app started from the Dock gets a short one.
+    let folders: Vec<str> = []
+    for dir in (bloodtype.platform.set("PATH") ?? "").split(":") { if !dir.is_empty() { folders.push(dir.clone()) } }
+    if !home.is_empty() { for at in [".opencode/bin", ".bun/bin", ".local/bin", ".npm-global/bin", ".claude/local"] { folders.push("${home}/${at}") } }
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"] { folders.push(dir.clone()) }
+    Lookout { url: bloodtype.platform.set("OPENCODE_SERVER_URL"), password: bloodtype.platform.set("OPENCODE_SERVER_PASSWORD"), registrations, folders, codex: bloodtype.platform.set("CODEX_HOME") ?? "${home}/.codex" }
 }
 
 /// The service OpenCode says is running, without asking it anything.
@@ -99,6 +105,19 @@ priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind is .File } catch { std.sys.IoError { .. } => false }
 }
 
+/// Where `e`'s program is.
+fn Lookout.program(l: Lookout, e: Engine) -> Option<str> needs { std.sys.Fs } {
+    for dir in l.folders { if is_file("${dir}/${e.id()}") { return .Some("${dir}/${e.id()}") } }
+    .None
+}
+
+/// The ones on this computer. OpenCode's desktop app runs the service without its program being anywhere.
+pub fn Lookout.engines(l: Lookout) -> Vec<Engine> needs { std.sys.Fs } {
+    let out: Vec<Engine> = []
+    for e in ENGINES { if l.program(e).is_some() || e is .OpenCode && l.registered().is_some() { out.push(e) } }
+    out
+}
+
 /// The running service, starting `opencode serve --service` when none answers. Takes up to 20 s. The
 /// service makes its own password and registers it: none is ever passed to it.
 pub fn Lookout.find_service(l: Lookout) -> Server
@@ -114,9 +133,7 @@ pub fn Lookout.find_service(l: Lookout) -> Server
     } else if l.url.is_some() {
         fail Unavailable.Refused { why: "$$OPENCODE_SERVER_URL isn't a server on this computer" }
     }
-    let program = ""
-    for path in l.programs { if program.is_empty() && is_file(path) { program = path.clone() } }
-    if program.is_empty() { fail Unavailable.NotInstalled }
+    let program = l.program(.OpenCode) ?? fail Unavailable.NotInstalled
     start_service(program)?
     let until = std.sys.Clock.now() + 20000000000
     let last = Unavailable.NotStarting { why: "it never registered" }

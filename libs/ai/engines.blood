@@ -1,0 +1,280 @@
+/// The programs Quick AI can ask with. OpenCode is a service that runs in the background; the others are
+/// command-line programs, started once for each question under the user's own sign-in, which print
+/// their answer as JSON lines (`cli.blood` runs them). None of them may change a file or run a command
+/// that does: each is given the options that say so, and one too old to know them refuses to start.
+namespace bloodtype.ai
+
+@derive(Copy, Eq, Show)
+pub enum Engine { OpenCode, Claude, Codex, Agy }
+
+pub const ENGINES: [Engine; 4] = [.OpenCode, .Claude, .Codex, .Agy]
+
+/// Its program, and what `bloodtype ai engine` takes. Its models' provider and its sessions begin with it.
+pub fn Engine.id(e: Engine) -> str { match e { .OpenCode => "opencode", .Claude => "claude", .Codex => "codex", .Agy => "agy" } }
+pub fn Engine.title(e: Engine) -> str { match e { .OpenCode => "OpenCode", .Claude => "Claude Code", .Codex => "Codex", .Agy => "Antigravity" } }
+
+pub fn Engine.named(text: str) -> Option<Engine> {
+    let want = text.trim().lower()
+    for e in ENGINES { if e.id() == want || e.title().lower() == want { return .Some(e) } }
+    .None
+}
+
+/// What its models and sessions begin with. OpenCode's carry none (`ses_…`, `anthropic/…`).
+fn Engine.mark(e: Engine) -> str { "${e.id()}-cli" }
+
+/// Whose `text` is, a session or a model written `provider/model`.
+priv fn engine_of(text: str) -> Engine {
+    let mark = cut(text).0
+    for e in ENGINES { if e.mark() == mark { return e } }
+    .OpenCode
+}
+
+/// Whether it offers `model`: a pick made with another program doesn't count.
+pub fn Engine.offers(e: Engine, model: ModelRef) -> bool { engine_of(model.text()) == e }
+
+/// Whether `session` is one of its own.
+fn Engine.owns(e: Engine, session: str) -> bool { engine_of(session) == e }
+
+/// Kept in `engine.json`: which one Quick AI asks with, and the model picked in each but OpenCode,
+/// whose is in `model.json`.
+@derive(std.Json)
+priv struct EngineChoice { engine: str = "opencode", picks: Map<str, Pick> = Map.new() }
+
+/// A command-line program that answers.
+@derive(Eq, Show)
+pub struct Cli { pub engine: Engine, pub program: str }
+
+/// One question for it.
+@derive(Eq)
+struct Errand {
+    text: str
+    /// Its own session to go on in, without Blood Type's mark.
+    session: Option<str> = .None
+    model: Option<str> = .None
+    /// Files asked with it, by their paths.
+    files: Vec<Attachment> = []
+    /// The file of instructions; empty for a question outside the chats.
+    rules: str = ""
+    /// The text may be someone else's: no tools.
+    bare: bool = false
+}
+
+/// What Antigravity may never do. It has no switch for reading only, and without these it writes unasked.
+priv const NEVER: [str; 4] = ["command(*)", "write_file(*)", "execute_url(*)", "mcp(*)"]
+
+/// What Codex may do that its sandbox doesn't hold: the user's plugins bring MCP servers with them, even
+/// without the user's settings.
+priv const NO_FEATURES: [str; 7] = ["plugins", "apps", "browser_use", "browser_use_external", "computer_use", "image_generation", "multi_agent_v2"]
+
+/// Its arguments. The question isn't among them: other programs can read a command line.
+fn Cli.args(c: Cli, q: Errand) -> Vec<str> { match c.engine { .OpenCode => [], .Claude => q.claude(), .Codex => q.codex(), .Agy => q.agy() } }
+
+priv fn Errand.claude(q: Errand) -> Vec<str> {
+    // `--setting-sources ""`: the user's hooks and MCP servers are for their coding.
+    let out: Vec<str> = [a.clone() for a in ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--tools", if q.bare { "" } else { "Read,WebSearch,WebFetch" }]]
+    if !q.bare { out.push("--allowedTools"); out.push("WebSearch,WebFetch") }
+    for dir in q.folders() { flagged(mut out, "--add-dir", .Some(dir.clone())) }
+    flagged(mut out, "--append-system-prompt-file", if q.rules.is_empty() { .None } else { .Some(q.rules.clone()) })
+    flagged(mut out, "--model", q.model)
+    flagged(mut out, "--resume", q.session)
+    out
+}
+
+priv fn Errand.codex(q: Errand) -> Vec<str> {
+    let out: Vec<str> = ["exec"]
+    flagged(mut out, "resume", q.session)
+    for a in q.files { if a.is_image() { out.push("--image=${a.path}") } }
+    for a in ["--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"", "--web-search", if q.bare { "disabled" } else { "live" }] { out.push(a.clone()) }
+    for f in NO_FEATURES { flagged(mut out, "--disable", .Some(f.clone())) }
+    if q.bare { for f in ["shell_tool", "unified_exec"] { flagged(mut out, "--disable", .Some(f.clone())) } }
+    flagged(mut out, "--model", q.model)
+    out.push("-")
+    out
+}
+
+priv fn Errand.agy(q: Errand) -> Vec<str> {
+    let never: Vec<str> = [n.clone() for n in NEVER]
+    if q.bare { never.push("read_file(*)"); never.push("read_url(*)") }
+    let settings = json_object([("permissions", json_object([("deny", json_texts(never))]))])
+    let out: Vec<str> = [a.clone() for a in ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands", "--settings", settings.encode()]]
+    for dir in q.folders() { flagged(mut out, "--add-dir", .Some(dir.clone())) }
+    flagged(mut out, "--model", q.model)
+    flagged(mut out, "--conversation", q.session)
+    // It would take the next word for the question.
+    out.push("--print=")
+    out
+}
+
+/// Adds `flag` and its value, if it has one.
+priv fn flagged(mut out: Vec<str>, flag: str, value: Option<str>) { if value is .Some(v) { out.push(flag.clone()); out.push(v.clone()) } }
+
+/// The folders its files are in, which it may read.
+priv fn Errand.folders(q: Errand) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in q.files { let dir = std.path.parent(a.path) ?? continue; if !out.contains(dir) { out.push(dir.clone()) } }
+    out
+}
+
+/// What it reads on its input.
+fn Cli.input(c: Cli, q: Errand) -> str {
+    let text = q.text.clone()
+    if !q.files.is_empty() { text.push("\n\nFiles with this question:\n${std.text.join([("- ${a.name}: ${a.path}") for a in q.files], "\n")}") }
+    if !(c.engine is .Agy) { return text }
+    let message = json_object([("role", .Str("user")), ("content", .Str(text))])
+    "${json_object([("event", .Str("user")), ("message", message)]).encode()}\n"
+}
+
+/// What a line of its output says.
+@derive(Eq)
+enum Reported { Session { id: str }, Did { did: Did } }
+
+/// Reads its output. It keeps which tools run, as Antigravity reports each more than once.
+struct Reader { engine: Engine, running: Vec<str> = [], said: bool = false, trouble: str = "" }
+
+fn Reader.heard(mut r: Reader, line: str) -> Vec<Reported> {
+    let v = std.json.Value.parse(line) ?? .Null
+    match r.engine { .OpenCode => [], .Claude => r.claude(v), .Codex => r.codex(v), .Agy => r.agy(v) }
+}
+
+priv fn did(move what: Did) -> Vec<Reported> { [.Did { did: move what }] }
+
+priv fn failed_with(why: Option<str>) -> Vec<Reported> {
+    let said = (why ?? "").trim().clone()
+    did(.Finished { how: .Failed { why: if said.is_empty() { "the run failed" } else { first_chars(said, 400) } } })
+}
+
+priv fn Reader.started(mut r: Reader, call: str, name: str) -> Vec<Reported> {
+    if r.running.contains(call) { return [] }
+    r.running.push(call.clone())
+    did(.ToolStarted { call: call.clone(), name: name.clone() })
+}
+
+priv fn Reader.ended(mut r: Reader, call: str, failed: bool) -> Vec<Reported> {
+    if !r.running.contains(call) { return [] }
+    r.running.retain { c => c != call }
+    did(.ToolEnded { call: call.clone(), failed })
+}
+
+priv fn Reader.claude(mut r: Reader, v: std.json.Value) -> Vec<Reported> {
+    // A helper of its own at work: only what it is told of that counts.
+    if text_at(v, "parent_tool_use_id").is_some() { return [] }
+    match text_at(v, "type") ?? "" {
+        "system" if text_at(v, "subtype") == .Some("init") => if text_at(v, "session_id") is .Some(id) { [.Session { id }] } else { [] }
+        "stream_event" => match text_at(v, "event/type") ?? "" {
+            "content_block_start" => match text_at(v, "event/content_block/type") ?? "" {
+                "thinking" => did(.Thinking)
+                "tool_use" | "server_tool_use" => r.started(text_at(v, "event/content_block/id") ?? "", text_at(v, "event/content_block/name") ?? "")
+                "text" => { let first = !r.said; r.said = true; if first { [] } else { did(.Text { delta: "\n\n" }) } }
+                _ => []
+            }
+            "content_block_delta" => if text_at(v, "event/delta/type") == .Some("text_delta") { did(.Text { delta: text_at(v, "event/delta/text") ?? "" }) } else { [] }
+            _ => []
+        }
+        "user" => {
+            let out: Vec<Reported> = []
+            for c in list_at(v, "message/content") { if text_at(c, "type") == .Some("tool_result") { out.append_move(r.ended(text_at(c, "tool_use_id") ?? "", at(c, "is_error").as_bool() ?? false)) } }
+            out
+        }
+        "result" => if at(v, "is_error").as_bool() ?? false { failed_with(.Some(text_at(v, "result") ?? text_at(v, "subtype") ?? "")) } else { did(.Finished { how: .Succeeded }) }
+        _ => []
+    }
+}
+
+priv fn Reader.codex(mut r: Reader, v: std.json.Value) -> Vec<Reported> {
+    let kind = text_at(v, "type") ?? ""
+    let id = text_at(v, "item/id") ?? ""
+    match kind {
+        "thread.started" => if text_at(v, "thread_id") is .Some(id) { [.Session { id }] } else { [] }
+        "item.started" | "item.completed" => match text_at(v, "item/type") ?? "" {
+            "agent_message" if kind == "item.completed" => {
+                let gap = if r.said { "\n\n" } else { "" }
+                r.said = true
+                did(.Text { delta: "${gap}${text_at(v, "item/text") ?? ""}" })
+            }
+            "reasoning" => did(.Thinking)
+            "command_execution" | "mcp_tool_call" | "web_search" => {
+                let name = match text_at(v, "item/type") ?? "" { "command_execution" => "shell", "web_search" => "web_search", _ => text_at(v, "item/tool") ?? "mcp" }
+                let out = r.started(id, name)
+                let code = at(v, "item/exit_code").as_i64() ?? 0
+                if kind == "item.completed" { out.append_move(r.ended(id, code != 0 || text_at(v, "item/status") == .Some("failed"))) }
+                out
+            }
+            _ => []
+        }
+        // It tries again by itself after one of these; the last is why it gave up.
+        "error" => { r.trouble = text_at(v, "message") ?? ""; [] }
+        "turn.failed" => failed_with(.Some(text_at(v, "error/message") ?? r.trouble.clone()))
+        "turn.completed" => did(.Finished { how: .Succeeded })
+        _ => []
+    }
+}
+
+priv fn Reader.agy(mut r: Reader, v: std.json.Value) -> Vec<Reported> {
+    match text_at(v, "event") ?? "" {
+        "init" => if text_at(v, "conversation_id") is .Some(id) { [.Session { id }] } else { [] }
+        "step_update" => {
+            let state = text_at(v, "step_update/state") ?? ""
+            match text_at(v, "step_update/step_type") ?? "" {
+                "agent_response" => if text_at(v, "step_update/text_delta") is .Some(delta) { did(.Text { delta }) } else { [] }
+                "tool" => {
+                    let call = "${at(v, "step_update/step_index").as_u64() ?? 0}"
+                    let out = if state == "ACTIVE" || r.running.contains(call) { r.started(call, text_at(v, "step_update/tool_name") ?? "") } else { [] }
+                    if state != "ACTIVE" { out.append_move(r.ended(call, state != "DONE")) }
+                    out
+                }
+                _ => []
+            }
+        }
+        "result" => if text_at(v, "result/status") == .Some("SUCCESS") { did(.Finished { how: .Succeeded }) } else { failed_with(text_at(v, "result/error")) }
+        _ => []
+    }
+}
+
+/// Claude Code's own names for its newest models, which it keeps up to date itself.
+priv const CLAUDE_MODELS: [(str, str); 4] = [("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+
+fn Engine.catalog(e: Engine, models: [(str, str)]) -> Catalog {
+    let out: Vec<Model> = []
+    for m in models { out.push(Model { model: ModelRef { provider: e.mark(), id: m.0.clone() }, name: m.1.clone(), provider_name: e.title() }) }
+    Catalog { models: move out }
+}
+
+/// The list Codex keeps of what the user's account may use.
+priv fn codex_models(json: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for m in list_at(std.json.Value.parse(json) ?? .Null, "models") {
+        if text_at(m, "visibility") == .Some("list") && text_at(m, "slug") is .Some(id) { out.push((id.clone(), text_at(m, "display_name") ?? id)) }
+    }
+    out
+}
+
+/// What `agy models` prints: an id, a tab and a name on each line.
+priv fn agy_models(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in text.split("\n") {
+        let cells = line.split("\t")
+        if cells.len() == 2 && !cells[0].trim().is_empty() { out.push((cells[0].trim().clone(), cells[1].trim().clone())) }
+    }
+    out
+}
+
+/// The longest history handed to a program that wasn't there for it.
+priv const MOST_HISTORY: u64 = 60_000
+
+/// `turns` as a program reads them that has no session of its own for this chat: it was begun with another, or branched.
+priv fn history_of(turns: [Turn]) -> str {
+    let parts: Vec<str> = []
+    let size: u64 = 0
+    for i in 0..turns.len() {
+        let t = turns[turns.len() - 1 - i]
+        // One that failed or was stopped at once said nothing to go on from.
+        if t.reply.text().trim().is_empty() { continue }
+        let part = "User: ${t.prompt.trim()}\n\nYou: ${t.reply.text().trim()}"
+        size += part.len()
+        if size > MOST_HISTORY { break }
+        parts.push(part)
+    }
+    if parts.is_empty() { return "" }
+    parts.reverse()
+    "This chat so far:\n\n${std.text.join(parts, "\n\n")}"
+}

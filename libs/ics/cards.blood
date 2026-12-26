@@ -1,0 +1,92 @@
+/// Contact cards (vCard, RFC 6350 and the 3.0 Apple writes), which share the lines of calendar files.
+namespace bloodtype.ics
+
+/// One of a person's numbers, addresses or links, and what they call it ("work").
+@derive(Eq, Show)
+pub struct Entered { pub label: str, pub value: str }
+
+@derive(Eq, Show)
+pub struct Card {
+    pub uid: str
+    /// As its owner writes it; the company, for a company.
+    pub name: str
+    pub nickname: str = ""
+    pub company: str = ""
+    pub job: str = ""
+    pub phones: Vec<Entered> = []
+    pub emails: Vec<Entered> = []
+    pub urls: Vec<Entered> = []
+    /// Lines and all.
+    pub addresses: Vec<Entered> = []
+}
+
+/// The people in `text`. Groups are left out.
+pub fn cards(text: str) -> Vec<Card> {
+    let out: Vec<Card> = []
+    for c in components(text) {
+        if c.kind != "VCARD" || (c.first(["X-ADDRESSBOOKSERVER-KIND", "KIND"]) ?? "").lower() == "group" { continue }
+        let card = Card { uid: c.text("UID") ?? "", name: "" }
+        for p in c.properties { card.take(p, c) }
+        if card.name.is_empty() || (c.text("X-ABSHOWAS") ?? "").upper() == "COMPANY" && !card.company.is_empty() { card.name = card.company.clone() }
+        if !card.name.is_empty() { out.push(card) }
+    }
+    out
+}
+
+priv fn Card.take(mut card: Card, p: Property, of: Component) {
+    // `item1.TEL` belongs with `item1.X-ABLABEL`.
+    let dot: Option<u64> = try p.name.find(".")
+    let kind = if dot is .Some(at) { p.name[at + 1..].clone() } else { p.name.clone() }
+    let value = plain(p.value).trim().clone()
+    if value.is_empty() { return }
+    match kind {
+        "FN" => card.name = value
+        "N" => if card.name.is_empty() { let n = parts(p.value); card.name = words([part(n, 3), part(n, 1), part(n, 2), part(n, 0), part(n, 4)], " ") }
+        "NICKNAME" => card.nickname = value
+        "ORG" => card.company = part(parts(p.value), 0)
+        "TITLE" => card.job = value
+        "TEL" => card.phones.push(Entered { label: label(p, dot, of), value: if value.starts_with("tel:") { value[4..].clone() } else { value } })
+        "EMAIL" => card.emails.push(Entered { label: label(p, dot, of), value })
+        "URL" => card.urls.push(Entered { label: label(p, dot, of), value })
+        "ADR" => {
+            let a = parts(p.value)
+            let lines = words([part(a, 0), part(a, 1), part(a, 2), words([part(a, 3), words([part(a, 4), part(a, 5)], " ")], ", "), part(a, 6)], "\n")
+            if !lines.is_empty() { card.addresses.push(Entered { label: label(p, dot, of), value: lines }) }
+        }
+        _ => {}
+    }
+}
+
+/// What its owner calls an entry: their own word for it, else its first type that says something.
+priv fn label(p: Property, dot: Option<u64>, of: Component) -> str {
+    if dot is .Some(at) {
+        if of.text("${p.name[0..at]}.X-ABLABEL") is .Some(own) { return own.replace("_$$!<", "").replace(">!$$_", "").trim().lower().replace("fax", " fax").replace("  ", " ") }
+    }
+    for x in p.params {
+        if x.0 != "TYPE" { continue }
+        for one in x.1.lower().split(",") {
+            if one == "cell" { return "mobile" }
+            if !["pref", "voice", "internet", "x-internet", ""].any({ dull => dull == one }) { return one.clone() }
+        }
+    }
+    ""
+}
+
+/// The parts of a value between the `;`s that aren't escaped, as text.
+priv fn parts(value: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '\\' { i += 2; continue }
+        if value.byte(i) == ';' { out.push(plain(value[from..i].clone()).trim().clone()); from = i + 1 }
+        i += 1
+    }
+    out.push(plain(value[from..].clone()).trim().clone())
+    out
+}
+
+priv fn part(all: [str], i: u64) -> str { if i < all.len() { all[i].clone() } else { "" } }
+
+/// Those of `all` that aren't empty.
+priv fn words(all: [str], between: str) -> str { std.text.join([w.clone() for w in all if !w.is_empty()], between) }

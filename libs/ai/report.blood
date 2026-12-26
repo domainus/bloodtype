@@ -48,7 +48,7 @@ pub fn Ai.report(ai: Ai) -> bloodtype.control.AiReport {
         for l in ai.background { if l.standing() == want { background.push(chat_info(l.chat, .Some(state_of(ai.service, l)))) } }
     }
     bloodtype.control.AiReport {
-        state: ai.state(), message, service, bridge: ai.bridge, model, turns: [], permission, question
+        state: ai.state(), engine: ai.via.id(), message, service, bridge: ai.bridge, model, turns: [], permission, question
         chat: .Some(chat_info(ai.live.chat, .None)), background
         waiting: []
     }
@@ -102,7 +102,7 @@ priv fn models_reply(ai: Ai) -> bloodtype.control.Reply {
             .Models { models, picked_default: ai.pick is .Default }
         }
         .Failed { why } => .Error { code: .Failed, message: why.clone() }
-        .Unknown | .Loading => .Error { code: .Busy, message: "asking OpenCode for its models: try again in a moment" }
+        .Unknown | .Loading => .Error { code: .Busy, message: "asking ${ai.via.title()} for its models: try again in a moment" }
     }
 }
 

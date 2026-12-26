@@ -17,6 +17,9 @@ export function browserHome(home: string, mac: boolean) {
     put(`${chrome}/Default/Bookmarks`, JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [url("Blood Language", "https://github.com/anomalyco/blood"), { type: "folder", name: "Docs", children: [{ type: "folder", name: "Web", children: [url("MDN Web Docs", "https://developer.mozilla.org/")] }, url("Bookmarklet", "javascript:alert(1)")] }] }, other: { type: "folder", name: "Other", children: [url("It's 100% \"fine\"", "https://example.com/a_b")] } } }));
     sql(`${chrome}/Default/History`, history([["Release notes", "https://example.com/release", "2026-12-23T10:00:00Z"], ["100% done; it's", "https://example.com/done", "2026-12-20T10:00:00Z"]]));
     put(`${chrome}/Profile 1/Bookmarks`, JSON.stringify({ roots: { bookmark_bar: { type: "folder", children: [url("Recipes", "https://cooking.example/")] } } }));
+    const ardia = mac ? "Library/Application Support/com.ardia.browser" : ".local/share/ardia-gpui";
+    put(`${mac ? `${ardia}/Chromium` : ".config/ardia"}/Default/Bookmarks`, JSON.stringify({ roots: { other: { type: "folder", children: [] } } }));
+    put(`${ardia}/bookmarks-cache.json`, JSON.stringify({ version: 1, trees: { Default: [{ kind: "folder", title: "Kept", children: [{ kind: "url", title: "Ardia page", url: "https://ardia.example/" }, { kind: "url", title: "Not a page", url: "javascript:1" }] }], Other: [{ kind: "url", title: "Another profile's", url: "https://no.example/" }] } }));
     put(`${chrome}/System Profile/Bookmarks`, "{}");
     if (!mac) put(".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/Default/Bookmarks", JSON.stringify({ roots: { other: { type: "folder", children: [url("Flatpak page", "https://flathub.org/")] } } }));
     const firefox = mac ? "Library/Application Support/Firefox/Profiles" : ".mozilla/firefox";

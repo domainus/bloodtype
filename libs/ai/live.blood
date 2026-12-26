@@ -50,9 +50,15 @@ fn Live.numbered(mut l: Live, ask: u64, message: str) {
 pub fn Live.send(mut l: Live, core: Core, move question: Question, mut out: Out) {
     let .Some(server) = core.server else { l.run = .Queued { question: move question }; return }
     l.run = .Sending
-    // A chat from history, or one that began before the pick changed, is switched first.
-    let model: Option<ModelRef> = if l.chat.model == core.wanted { .None } else { core.wanted.clone() }
+    let engine = server.engine()
+    // Begun with another program: this one starts a session of its own, with what was said so far.
+    if l.elsewhere(engine) { l.leave_session() }
+    // A chat from history, or one that began before the pick changed, is switched first. A program is told
+    // each time.
+    let model: Option<ModelRef> = if l.chat.model == core.wanted && engine is .OpenCode { .None } else { core.wanted.clone() }
     if model is .Some(m) { l.chat.model = .Some(m.clone()) }
+    let fork = l.forking(engine)
+    let begins = l.chat.session.is_none() && fork.is_none()
     out.work(.Send { server: server.clone(), out: Outgoing {
         chat: l.chat.id.clone()
         ask: l.ask
@@ -61,18 +67,32 @@ pub fn Live.send(mut l: Live, core: Core, move question: Question, mut out: Out)
         model
         scope: l.chat.scope.clone()
         question: move question
-        fork: l.forking()
-        context: if l.chat.session.is_none() && l.chat.fork.is_none() { core.context.clone() } else { .None }
+        fork
+        context: if begins { core.context.clone() } else { .None }
+        history: if begins { history_of(l.chat.turns[..l.chat.turns.len() - 1]) } else { "" }
     } })
 }
 
 /// What the chat's session is forked from, when it is to be.
-priv fn Live.forking(l: Live) -> Option<Fork> {
+priv fn Live.forking(l: Live, engine: Engine) -> Option<Fork> {
     if l.chat.session.is_some() { return .None }
     let from = l.chat.fork?
+    // Only OpenCode forks, and only its own.
+    if !(engine is .OpenCode) || !engine.owns(from) { return .None }
     let turns = l.chat.turns.clone()
     turns.truncate(turns.len() - 1)
     .Some(Fork { session: from.clone(), kept: turns.map { t => Kept { message: t.message.clone(), text: t.prompt.clone() } } })
+}
+
+/// Whether its session is another program's than `engine`.
+priv fn Live.elsewhere(l: Live, engine: Engine) -> bool { l.chat.session is .Some(id) && !engine.owns(id) }
+
+/// Its next question begins a new session.
+priv fn Live.leave_session(mut l: Live) {
+    l.chat.fork = l.chat.session.clone()
+    l.chat.session = .None
+    l.chat.model = .None
+    l.stream = .Whole
 }
 
 /// Sends what was asked before the service was found.
@@ -95,7 +115,11 @@ pub fn Live.session_created(mut l: Live, ask: u64, session: str, mut out: Out) {
 pub fn Live.sent(mut l: Live, core: Core, ask: u64, session: Option<str>, result: Result<(), str>, mut out: Out) {
     if l.ask == ask && l.run is .Sending {
         match result {
-            .Err(why) => l.over(core, .Failed { why: why.clone() }, mut out)
+            .Err(why) => {
+                // A program may have dropped its session: the next question doesn't count on it.
+                if l.elsewhere(.OpenCode) { l.leave_session() }
+                l.over(core, .Failed { why: why.clone() }, mut out)
+            }
             .Ok(_) => {
                 l.run = .Answering
                 // Something came in on the stream before this: it may have been this answer's.

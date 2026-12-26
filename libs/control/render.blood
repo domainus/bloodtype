@@ -39,11 +39,8 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
         .Ai { report } => ai_text(report)
         .Chats { chats } => ["${c.id}  ${start("${c.turns}", 3)} turns  ${c.title}${if c.state is .Some(s) { "  (${word<AiState>(s)})" } else { "" }}" for c in chats]
         .Tools { tools } => ["${end(t.name, 16)} ${end(word<Policy>(t.policy), 5)} ${t.description}" for t in tools]
-        .Models { models, picked_default } => {
-            let out: Vec<str> = if picked_default { ["asking with OpenCode's default (bloodtype ai model MODEL picks another)"] } else { [] }
-            for m in models { out.push("${star(m.picked)} ${end(m.id, 40)} ${m.name}  [${m.provider}]${if m.default { "  (default)" } else { "" }}") }
-            out
-        }
+        .Engines { engines } => engine_list(engines)
+        .Models { models, picked_default } => model_list(models, picked_default)
         .Servers { servers, error } => {
             let out: Vec<str> = if servers.is_empty() { ["no MCP servers from OpenCode yet (set them up in OpenCode; open Quick AI to refresh)"] } else { [] }
             for x in servers { out.push("@${end(x.name, 20)} ${end(x.title, 24)} ${x.status}") }
@@ -200,7 +197,7 @@ priv fn task_list(tasks: [TaskInfo]) -> Vec<str> {
 priv fn ai_text(a: AiReport) -> Vec<str> {
     let out: Vec<str> = ["quick ai: ${word<AiState>(a.state)}"]
     if a.message is .Some(m) { out.push("  ${m}") }
-    if a.service is .Some(s) { out.push("opencode: ${s} (tools ${if a.bridge is .Attached { "attached" } else { "not attached" }})") }
+    if a.service is .Some(s) { out.push("${a.engine}: ${s}${if a.engine != "opencode" { "" } else if a.bridge is .Attached { " (tools attached)" } else { " (tools not attached)" }}") }
     if a.permission is .Some(p) { out.push("asking: ${p}") }
     if a.question is .Some(q) { out.push("question: ${q}\n  (answer with `bloodtype ai answer TEXT`, or `bloodtype ai dismiss`)") }
     if a.model is .Some(m) { out.push("model: ${m}") }
@@ -232,5 +229,13 @@ priv fn calc_text(r: CalcReport) -> Vec<str> {
     out.push(if r.answer is .Some(a) { a.clone() } else if r.silence is .Some(why) { "no answer row: ${why}" } else { "no answer row" })
     for note in r.as_of { out.push("  ${note}") }
     out.push("(${millis(r.micros)} ms)")
+    out
+}
+
+priv fn engine_list(engines: [EngineInfo]) -> Vec<str> { ["${star(e.picked)} ${end(e.id, 10)} ${e.name}${if e.installed { "" } else { "  (not installed)" }}" for e in engines] }
+
+priv fn model_list(models: [ModelInfo], picked_default: bool) -> Vec<str> {
+    let out: Vec<str> = if picked_default { ["asking with its default (bloodtype ai model MODEL picks another)"] } else { [] }
+    for m in models { out.push("${star(m.picked)} ${end(m.id, 40)} ${m.name}  [${m.provider}]${if m.default { "  (default)" } else { "" }}") }
     out
 }

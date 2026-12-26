@@ -307,11 +307,15 @@ pub enum AiCommand {
     @std.Json(rename: "ai.delete") Delete { @std.Json(omit_empty: true) chat: Option<str> = .None }
     @std.Json(rename: "ai.status") Status
     @std.Json(rename: "ai.tools") Tools
-    /// The models OpenCode offers, and the one Quick AI asks with.
+    /// The models its program offers (OpenCode unless another was picked), and the one Quick AI asks with.
     @std.Json(rename: "ai.models") Models
     /// Ask with `model` (`provider/model`, or its name) from the next question on; `default`
-    /// follows OpenCode's own default.
+    /// follows the program's own default.
     @std.Json(rename: "ai.model") Model { model: str }
+    /// The programs on this computer that can answer, and the one Quick AI asks with.
+    @std.Json(rename: "ai.engines") Engines
+    /// Ask with program `engine` (`opencode`, `claude`, `codex` or `agy`) from now on.
+    @std.Json(rename: "ai.engine") Engine { engine: str }
     /// Show Quick AI with these files (absolute paths) in the composer, sent with the next
     /// question.
     @std.Json(rename: "ai.attach") Attach { files: Vec<str> }

@@ -1,0 +1,196 @@
+/// iCloud's calendars and contacts on Linux, over CalDAV and CardDAV, read and never written. Connect
+/// iCloud (`plugins/icloud`) says which account and keeps its password in the keyring. Calendars are kept
+/// in that plugin's folder, contacts nowhere.
+namespace bloodtype
+
+priv const ICLOUD: str = "icloud"
+priv const DAY_NS: i64 = 86_400_000_000_000
+/// The stretch of time events are asked for, in days before and after today.
+priv const PAST_DAYS: i64 = 60
+priv const COMING_DAYS: i64 = 400
+/// A calendar that hasn't changed is still read again after this many days, as that stretch moves on.
+priv const FRESH_DAYS: i64 = 7
+/// How many cards or events are asked for by address at once.
+priv const BATCH: u64 = 100
+
+/// What the plugin keeps of the account, under `account` in its store.
+@derive(Eq, Show, std.Json)
+struct ICloudAccount {
+    user: str
+    calendars: bool = true
+    contacts: bool = true
+    /// When it was connected, in milliseconds: what was read before is another account's, or a failure.
+    since: i64 = 0
+    /// Another server in iCloud's place, for trying this out without an Apple ID.
+    server: str = ""
+}
+
+/// A calendar read from iCloud. Its events are in `file`.
+@derive(Eq, Show, std.Json)
+struct ICloudCalendar { url: str, name: str, color: str = "", version: str = "", read_day: i64 = 0, file: str }
+
+/// What is kept between reads, in `index.json`.
+@derive(Eq, Show, std.Json)
+struct ICloudIndex {
+    user: str = ""
+    /// When this was last asked for, in milliseconds.
+    at: i64 = 0
+    /// Where the account's calendars are.
+    home: str = ""
+    /// The addresses invitations reach the user by.
+    owners: Vec<str> = []
+    calendars: Vec<ICloudCalendar> = []
+    /// Why the last read failed.
+    problem: str = ""
+}
+
+/// The file that says which account is connected, unless the plugin is off or there is no use for it.
+fn icloud_store(s: State) -> std.json.Value {
+    if std.os.macos() || s.plugins.get(ICLOUD) is .None { .Null } else { .Str("${data_folder(s)}/${ICLOUD}/store.json") }
+}
+
+fn icloud_account(store: str) -> Option<ICloudAccount> needs { std.sys.Fs } {
+    if store.is_empty() { return .None }
+    let all = try { std.json.decode<std.json.Value>(std.sys.Fs.read_text(store)?)? } catch { _ => return .None }
+    let .Some(kept) = all.get_view("account") else { return .None }
+    try { .Some(std.json.decode<ICloudAccount>(kept.encode())?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// An account and the password that goes with it.
+priv struct ICloudLink { account: ICloudAccount, sign: str }
+
+priv fn icloud_link(a: ICloudAccount) -> ICloudLink needs { bloodtype.os.Secrets } fails { bloodtype.os.Refused } {
+    let .Some(password) = bloodtype.os.Secrets.read(secret_key(ICLOUD, "secret", "password"))? else { fail bloodtype.os.Refused { why: "Your iCloud password isn't in the keyring. Connect iCloud again" } }
+    ICloudLink { account: a.clone(), sign: "Basic ${std.enc.base64_str("${a.user}:${password}", .Standard)}" }
+}
+
+/// Whether the password may go to `url`: iCloud's own servers, or the one named in their place.
+fn icloud_trusts(a: ICloudAccount, url: str) -> bool {
+    let .Some(host) = bloodtype.os.host_of(url) else { return false }
+    if !a.server.is_empty() { return url.starts_with("${a.server}/") }
+    url.starts_with("https://") && host.ends_with(".icloud.com")
+}
+
+/// Asks `url`, and gives what it answers for each address.
+priv fn ICloudLink.ask(l: ICloudLink, method: str, url: str, depth: str, body: str) -> Vec<bloodtype.dav.Answer> needs { std.sys.Process } fails { bloodtype.os.Refused } {
+    if !icloud_trusts(l.account, url) { fail bloodtype.os.Refused { why: "iCloud named a server that isn't its own" } }
+    let r = try {
+        bloodtype.os.fetch(bloodtype.os.Request { url: url.clone(), method: method.clone(), headers: [("Authorization", l.sign.clone()), ("Depth", depth.clone()), ("Content-Type", "application/xml; charset=utf-8")], body: .Some(body.clone()) })?
+    } catch { bloodtype.os.Refused { .. } => fail bloodtype.os.Refused { why: "iCloud can't be reached" } }
+    if r.status == 401 || r.status == 403 { fail bloodtype.os.Refused { why: "iCloud refused the password. Connect iCloud again" } }
+    if r.status != 207 { fail bloodtype.os.Refused { why: "iCloud answered ${r.status}" } }
+    bloodtype.dav.answers(r.body)
+}
+
+/// The folder of the account's calendars or address books, and what else is known of the user there.
+priv fn ICloudLink.home(l: ICloudLink, server: str, property: str) -> (str, bloodtype.dav.Element) needs { std.sys.Process } fails { bloodtype.os.Refused } {
+    let start = if l.account.server.is_empty() { "https://${server}.icloud.com/" } else { "${l.account.server}/" }
+    let who: Option<str> = .None
+    for a in l.ask("PROPFIND", start, "0", bloodtype.dav.propfind(["d:current-user-principal"]))? { if who is .None { who = a.has.said(["current-user-principal", "href"]) } }
+    let .Some(principal) = who else { fail bloodtype.os.Refused { why: "iCloud didn't say whose account this is" } }
+    let at = bloodtype.dav.resolve(start, principal)
+    for a in l.ask("PROPFIND", at, "0", bloodtype.dav.propfind([property.clone(), "c:calendar-user-address-set"]))? {
+        if a.has.said([local_name(property), "href"]) is .Some(home) { return (bloodtype.dav.resolve(at, home), a.has.clone()) }
+    }
+    fail bloodtype.os.Refused { why: "This account has none of these in iCloud" }
+}
+
+priv fn local_name(name: str) -> str { let parts = name.split(":"); parts[parts.len() - 1].clone() }
+
+/// Adds the account's calendars to `out`, asked for again once they are old. What can't be renewed is shown
+/// as it was, with why.
+fn icloud_shelves(mut out: Vec<Shelf>, a: ICloudAccount, kept: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, bloodtype.os.Secrets } {
+    let now = std.sys.Clock.wall().ns
+    let file = "${kept}/index.json"
+    let index = try { std.json.decode<ICloudIndex>(std.sys.Fs.read_text(file)?)? } catch { _ => ICloudIndex {} }
+    if index.user != a.user { index = ICloudIndex { user: a.user.clone() } }
+    if index.at < a.since || now / 1_000_000 - index.at >= KEEPS_NS / 1_000_000 {
+        try { index = icloud_link(a)?.renewed(index, kept, now)? } catch {
+            bloodtype.os.Refused { why } => index.problem = why
+            std.sys.IoError { .. } => index.problem = "Calendars can't be saved here"
+        }
+        // After a failure too, or each look would wait for the network again.
+        index.at = now / 1_000_000
+        try { std.sys.Fs.make_dir_all(kept)?; std.sys.Fs.write_atomic(file, std.json.encode(index))? } catch { std.sys.IoError { .. } => {} }
+    }
+    let source = if index.problem.is_empty() { "iCloud" } else { "iCloud: ${index.problem}" }
+    for c in index.calendars {
+        let info = shelf_info(c.url, c.name, source, out.len())
+        if c.color.len() >= 7 && c.color.starts_with("#") { info.color = c.color[0..7].clone() }
+        let books: Vec<bloodtype.ics.Book> = []
+        if read_book("${kept}/${c.file}") is .Some(b) { books.push(b) }
+        out.push(Shelf { info, books: move books, owners: index.owners.clone() })
+    }
+    // It stays on the list, so that the user finds out.
+    if index.calendars.is_empty() && !index.problem.is_empty() { out.push(Shelf { info: shelf_info(ICLOUD, "iCloud", index.problem, out.len()), books: [], owners: [] }) }
+}
+
+/// `old` as iCloud has it now, with the events of what changed read into `kept`.
+priv fn ICloudLink.renewed(l: ICloudLink, old: ICloudIndex, kept: str, now: i64) -> ICloudIndex needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { bloodtype.os.Refused, std.sys.IoError } {
+    let index = ICloudIndex { user: old.user.clone(), home: old.home.clone(), owners: old.owners.clone() }
+    if index.home.is_empty() || old.at < l.account.since || !old.problem.is_empty() {
+        let (home, user) = l.home("caldav", "c:calendar-home-set")?
+        index.home = home
+        index.owners = [l.account.user.lower()]
+        if user.at(["calendar-user-address-set"]) is .Some(all) { for h in all.inside { let one = h.text.trim().lower(); if one.starts_with("mailto:") { index.owners.push(one[7..].clone()) } } }
+    }
+    std.sys.Fs.make_dir_all(kept)?
+    let today = now / DAY_NS
+    for a in l.ask("PROPFIND", index.home, "1", bloodtype.dav.propfind(["d:displayname", "d:resourcetype", "c:supported-calendar-component-set", "a:calendar-color", "s:getctag"]))? {
+        if !a.has.holds_events() { continue }
+        let url = bloodtype.dav.resolve(index.home, a.href)
+        let c = ICloudCalendar { url: url.clone(), name: a.has.said(["displayname"]) ?? "Calendar", color: a.has.said(["calendar-color"]) ?? "", version: a.has.said(["getctag"]) ?? "", read_day: today, file: "${std.hash.xxh64(url, 0)}.ics" }
+        let same = false
+        for o in old.calendars { if o.url == c.url && !c.version.is_empty() && o.version == c.version && today - o.read_day < FRESH_DAYS { same = true; c.read_day = o.read_day } }
+        if !same || !std.sys.Fs.exists("${kept}/${c.file}")? { std.sys.Fs.write_atomic("${kept}/${c.file}", l.events(url, today)?)? }
+        index.calendars.push(move c)
+    }
+    for e in std.sys.Fs.list(kept)? { if e.name.ends_with(".ics") && !index.calendars.any({ c => c.file == e.name }) { std.sys.Fs.remove("${kept}/${e.name}")? } }
+    index
+}
+
+/// The events around today of the calendar at `url`: one calendar file after another.
+priv fn ICloudLink.events(l: ICloudLink, url: str, today: i64) -> str needs { std.sys.Process } fails { bloodtype.os.Refused } {
+    let out = ""
+    // Some answers name an event without giving it.
+    let left: Vec<str> = []
+    for a in l.ask("REPORT", url, "1", bloodtype.dav.events_between(dav_day(today - PAST_DAYS), dav_day(today + COMING_DAYS)))? {
+        if a.has.said(["calendar-data"]) is .Some(text) { out.push("${text}\n") } else if a.has.at(["getetag"]) is .Some(_) { left.push(a.href.clone()) }
+    }
+    for from in 0..(left.len() + BATCH - 1) / BATCH {
+        let some = left[from * BATCH..std.num.min((from + 1) * BATCH, left.len())]
+        for a in l.ask("REPORT", url, "1", bloodtype.dav.events_at(some))? { if a.has.said(["calendar-data"]) is .Some(text) { out.push("${text}\n") } }
+    }
+    out
+}
+
+/// Midnight UTC, as a server is told it.
+fn dav_day(day: i64) -> str { "${"${std.time.civil_from_days(day)}".replace("-", "")}T000000Z" }
+
+/// Everyone in the account's address books, by name.
+fn icloud_contacts(a: ICloudAccount) -> Vec<bloodtype.os.Contact> needs { std.sys.Process, bloodtype.os.Secrets } fails { bloodtype.os.Refused } {
+    let l = icloud_link(a)?
+    let (home, _) = l.home("contacts", "k:addressbook-home-set")?
+    let out: Vec<bloodtype.os.Contact> = []
+    for b in l.ask("PROPFIND", home, "1", bloodtype.dav.propfind(["d:resourcetype"]))? {
+        if b.has.at(["resourcetype", "addressbook"]) is .None { continue }
+        let url = bloodtype.dav.resolve(home, b.href)
+        let cards: Vec<str> = []
+        for one in l.ask("PROPFIND", url, "1", bloodtype.dav.propfind(["d:getetag", "d:resourcetype"]))? { if one.has.at(["resourcetype", "collection"]) is .None { cards.push(one.href.clone()) } }
+        for from in 0..(cards.len() + BATCH - 1) / BATCH {
+            let some = cards[from * BATCH..std.num.min((from + 1) * BATCH, cards.len())]
+            for one in l.ask("REPORT", url, "1", bloodtype.dav.cards_at(some))? {
+                if one.has.said(["address-data"]) is .Some(text) { for c in bloodtype.ics.cards(text) { out.push(contact_of(c)) } }
+            }
+        }
+    }
+    out.sort_by_key { c => c.name.lower() }
+    out
+}
+
+/// A card in the shape Contacts gives. Its id is never one of Contacts' own, which plugins make links of.
+fn contact_of(c: bloodtype.ics.Card) -> bloodtype.os.Contact {
+    bloodtype.os.Contact { id: "icloud/${c.uid}", name: c.name.clone(), nickname: c.nickname.clone(), company: c.company.clone(), job: c.job.clone(), phones: entered(c.phones), emails: entered(c.emails), urls: entered(c.urls), addresses: entered(c.addresses) }
+}
+
+priv fn entered(all: [bloodtype.ics.Entered]) -> Vec<bloodtype.os.Labelled> { [bloodtype.os.Labelled { label: e.label.clone(), value: e.value.clone() } for e in all] }

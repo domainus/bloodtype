@@ -1,0 +1,54 @@
+/// iCloud's calendars and contacts, without its servers: the account, what was kept, and where the
+/// password may go.
+namespace bloodtype
+
+/// A keyring with one password in it.
+layer Secrets.OnePassword: bloodtype.os.Secrets {
+    fn read(key: str) -> Option<str> fails { bloodtype.os.Refused } { if key == "bloodtype/icloud/secret/password" { .Some("abcd") } else { .None } }
+    fn write(_key: str, _name: str, _value: str) fails { bloodtype.os.Refused } { fail bloodtype.os.Refused { why: "read only" } }
+    fn delete(_key: str) fails { bloodtype.os.Refused } { fail bloodtype.os.Refused { why: "read only" } }
+}
+
+test "the password goes to iCloud's own servers only" {
+    let a = ICloudAccount { user: "ada@example.com" }
+    for good in ["https://caldav.icloud.com/", "https://p42-caldav.icloud.com:443/1/calendars/"] { assert(icloud_trusts(a, good)) }
+    for bad in ["http://caldav.icloud.com/", "https://icloud.com.example.org/", "https://evil-icloud.com/", "https://x.org/.icloud.com", "https://caldav.icloud.com@x.org/", "file:///etc"] { assert(!icloud_trusts(a, bad)) }
+    let b = ICloudAccount { user: "ada", server: "http://127.0.0.1:5232" }
+    assert(icloud_trusts(b, "http://127.0.0.1:5232/ada/") && !icloud_trusts(b, "http://127.0.0.1:52321/") && !icloud_trusts(b, "https://caldav.icloud.com/"))
+}
+
+test "a day as a server is told it" { assert(dav_day(0) == "19700101T000000Z" && dav_day(20_457) == "20260104T000000Z") }
+
+test "calendars from before still show when iCloud can't be reached, saying so" {
+    provide { std.sys.Host } { provide { std.sys.MemFs, std.sys.Clock.Fixed, Secrets.OnePassword } {
+        std.sys.Fs.make_dir_all("/i/support/calendars")?
+        assert(icloud_account("/i/store.json") is .None && icloud_account("") is .None)
+        // Nothing listens there.
+        std.sys.Fs.write_atomic("/i/store.json", "{\"account\":{\"user\":\"ada\",\"calendars\":true,\"contacts\":false,\"since\":5,\"server\":\"http://127.0.0.1:1\"}}")?
+        let a = icloud_account("/i/store.json") ?? ICloudAccount { user: "" }
+        assert(a.user == "ada" && !a.contacts)
+        let first: Vec<Shelf> = []
+        icloud_shelves(mut first, a, "/i/support/calendars")
+        assert([(s.info.title.clone(), s.info.source.clone()) for s in first] == [("iCloud", "iCloud can't be reached")])
+
+        let kept = ICloudIndex { user: "ada", owners: ["me@x.org"], calendars: [ICloudCalendar { url: "https://x/1/", name: "Home", color: "#112233FF", file: "1.ics" }] }
+        std.sys.Fs.write_atomic("/i/support/calendars/index.json", std.json.encode(kept))?
+        std.sys.Fs.write_atomic("/i/support/calendars/1.ics", an_event("a", ""))?
+        let out: Vec<Shelf> = []
+        icloud_shelves(mut out, a, "/i/support/calendars")
+        assert([(s.info.title.clone(), s.info.color.clone(), s.info.source.clone(), s.books.len()) for s in out] == [("Home", "#112233", "iCloud: iCloud can't be reached", 1)])
+        // The account's address says which guest is the user.
+        let all = occurrences(.None, out, 0, 2_000_000_000_000)
+        assert([e.0.status for e in all] == [bloodtype.os.Attendance.Pending])
+
+        // Another account's are not shown.
+        let other: Vec<Shelf> = []
+        icloud_shelves(mut other, ICloudAccount { user: "tim", since: 5, server: "http://127.0.0.1:1" }, "/i/support/calendars")
+        assert([s.info.title.clone() for s in other] == ["iCloud"])
+    } }
+}
+
+test "a contact's id is never one to make a link of" {
+    let c = contact_of(bloodtype.ics.Card { uid: "ab-1", name: "Ada", phones: [bloodtype.ics.Entered { label: "mobile", value: "1" }] })
+    assert(c.id == "icloud/ab-1" && c.phones == [bloodtype.os.Labelled { label: "mobile", value: "1" }])
+}

@@ -3,5 +3,5 @@ id = "contacts"
 name = "Contacts"
 version = "0.1.0"
 contract = "0.4"
-description = "Finds the people in your contacts to call, message or email them or copy their details, and adds new ones. Reads your contacts only while you look at them, and keeps nothing."
-permissions = ["contacts", "contacts.write"]
+description = "Finds the people in your contacts to call, message or email them or copy their details, and adds new ones. On Linux they are iCloud's, and only read. Reads your contacts only while you look at them, and keeps nothing."
+permissions = ["contacts", "contacts.write", "bloodtype"]

@@ -161,8 +161,9 @@ priv fn model_picks(s: State, project: Option<str>) -> Vec<ChatPick> {
     let e = s.ai.engine
     let own = e.project(project.clone())
     let now: Option<bloodtype.ai.ModelRef> = if own is .Some(p) { p.model.clone() } else if e.project_model(e.live.chat).is_some() { e.wanted() } else { match e.pick { .Model { model } => .Some(model.clone()), .Default => .None } }
-    let none = if project is .Some(_) { "Same as Other Chats" } else if e.project_model(e.live.chat).is_some() { "Project's Default" } else { "OpenCode's Default" }
+    let none = if project is .Some(_) { "Same as Other Chats" } else if e.project_model(e.live.chat).is_some() { "Project's Default" } else { "${e.via.title()}'s Default" }
     let out: Vec<ChatPick> = [ChatPick { title: none, ticked: now is .None, does: pick_does(own, .None) }]
+    if project is .None { for other in e.others() { out.push(ChatPick { title: "Ask with ${other.title()}", icon: "arrow-left-right", does: .Tell(.PickEngine { engine: other }) }) } }
     if e.models is .Loaded { catalog } { for m in catalog.models { out.push(ChatPick { title: "${m.name} · ${m.provider_name}", ticked: now == .Some(m.model.clone()), does: pick_does(own, .Some(m.model.clone())) }) } }
     out
 }

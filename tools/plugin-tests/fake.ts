@@ -12,6 +12,7 @@ export function load(id: string, services: Services, prefs: Record<string, unkno
     const all: Services = {
         Store: { Get: (k: string) => structuredClone(store.get(k)), Set: (k: string, v: unknown) => void store.set(k, structuredClone(v)) },
         Preferences: { Get: (k: string) => prefs[k] },
+        Environment: { Get: () => ({ platform: "macos" }) },
         Toast: { Show: () => {} },
         ...services,
     };

@@ -19,7 +19,7 @@ Blood Type takes a session for Wayland when `WAYLAND_DISPLAY` is set, and for X1
 
 Background tasks hear the computer sleep and wake, the screen lock and unlock (from logind), the power and the battery (UPower), and the network (NetworkManager), on every desktop that has those services. Apps opening, closing and coming to the front are reported on Plasma only, by a small script Blood Type keeps in KWin while a task needs it. A task on `sleep` has very little time: Blood Type doesn't hold the computer awake for it, so its work may end only after waking.
 
-Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Search Contacts, Toggle Stage Manager, Dismiss Notifications and Auto Quit.
+Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Toggle Stage Manager, Dismiss Notifications and Auto Quit.
 
 ## What it needs
 
@@ -130,9 +130,29 @@ systemctl --user daemon-reload && systemctl --user restart bloodtype
 
 Any program you run can then type for you. `ydotool` presses the key where V is on a US keyboard, so with a layout that has V elsewhere (Dvorak) it presses the wrong one.
 
-## Calendars
+## iCloud calendars and contacts
 
-Linux has no calendar store that every app shares, so My Schedule reads calendar files. In Settings → Extensions →
+**Connect iCloud** in the launcher shows your iCloud calendars in My Schedule and your iCloud contacts in Search
+Contacts, straight from Apple's servers. No Mac is needed.
+
+1. Open **Connect iCloud** and press ↵ on the first step. Apple's page opens in your browser. Sign in, choose
+   **App-Specific Passwords**, then **+**, and name it Blood Type. Your account needs two-factor authentication for this.
+2. Copy the password, open **Connect iCloud** again and paste it, with the email address of your Apple Account. Apple
+   refuses your own password here.
+
+It then shows how many calendars and contacts it found. ↵ opens them.
+
+- Both are only read. Nothing you do in Blood Type changes them.
+- The password is saved in the system's keyring (this needs `secret-tool`) and sent to Apple's `icloud.com` servers only.
+- Calendars are read again after 15 minutes, from 60 days ago to 400 days ahead. A copy stays in Blood Type's data folder,
+  so that My Schedule opens at once and works offline. **Disconnect iCloud** (⌃X) deletes it.
+- Contacts are read each time you open Search Contacts, and no copy is kept.
+- If Apple stops taking the password, **Choose Calendars** says so beside the calendars.
+- Calendars you only subscribe to on your Apple devices are not in iCloud's answer. Add their links to My Schedule instead.
+
+## Calendar files
+
+Linux has no calendar store that every app shares, so My Schedule also reads calendar files. In Settings → Extensions →
 My Schedule, name folders with `.ics` files (vdirsyncer's work), single files, or links (`https:` or `webcal:`), with
 commas between them. A change in a folder shows at once; a link is read again after 15 minutes. A private link is a
 password to that calendar, and it is saved in Blood Type's settings as plain text. Nothing is written to a calendar.

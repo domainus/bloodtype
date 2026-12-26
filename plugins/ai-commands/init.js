@@ -13,6 +13,8 @@ const BUILTIN = require("./builtin");
 
 const ICON = { symbol: "sparkles" };
 const DEFAULT_MODEL = "Quick AI's model";
+/** Where each program that answers comes from. */
+const SITES = { opencode: "https://opencode.ai", claude: "https://claude.com/product/claude-code", codex: "https://developers.openai.com/codex/cli", agy: "https://antigravity.google" };
 const OUTPUTS = { show: "Show the answer", paste: "Replace the selection" };
 
 module.exports = plugin.defineLauncher((ctx) => {
@@ -165,8 +167,8 @@ module.exports = plugin.defineLauncher((ctx) => {
                 return {
                     kind: "detail",
                     title: c.name,
-                    markdown: `### Quick AI Didn't Answer\n\n${why(e)}\n\nAI commands use Quick AI, which answers through OpenCode. Install OpenCode and sign in to a model there, then ask again.`,
-                    actions: [{ id: "again", title: "Ask Again", shortcut: "cmd+r" }],
+                    markdown: `### Quick AI Didn't Answer\n\n${why(e)}\n\nAI commands use Quick AI, which answers through a program on your computer: OpenCode, Claude Code, Codex or Antigravity. Install one and sign in there, or choose another.`,
+                    actions: [{ kind: "Push", view: "program", title: "Choose AI Program" }, { id: "again", title: "Ask Again", shortcut: "cmd+r" }],
                 };
             }
         },
@@ -271,6 +273,34 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
+    ctx.AddView({
+        id: "program",
+        title: "Choose AI Program",
+        subtitle: "Quick AI",
+        icon: ICON,
+        keywords: ["opencode", "claude code", "codex", "antigravity", "agy", "provider", "engine", "model"],
+        async render() {
+            const { engines } = await BloodType.Run("ai.engines");
+            return {
+                kind: "list",
+                placeholder: "Search programs",
+                header: { title: "What Answers for Quick AI", body: "Each uses your own sign-in to it. MCP servers and Blood Type's tools need OpenCode." },
+                items: engines.map((e) => ({
+                    id: e.id,
+                    title: e.name,
+                    icon: { symbol: e.picked ? "circle-check" : "circle", tint: e.picked ? "green" : "secondaryText" },
+                    accessories: [{ text: [e.picked && "In use", !e.installed && "Not installed"].filter(Boolean).join(" · ") }],
+                    actions: [!e.installed ? { kind: "Open", title: `Get ${e.name}`, target: SITES[e.id] } : e.picked ? { id: "ask", title: "Ask Quick AI" } : { id: "use", title: `Ask with ${e.name}` }],
+                })),
+            };
+        },
+        async onAction(action, id) {
+            if (action === "use" && id) await BloodType.Run("ai.engine", { engine: /** @type {BloodType.AiEngine} */ (id) });
+            else if (action === "ask") return void (await BloodType.Run("ai.open"));
+            return { reload: true };
+        },
+    });
+
     /** @param {AiCommand} c */
     function about(c) {
         const parts = [`### ${c.name}`, c.prompt.replace(/\{[^}]+\}/g, "`$&`")];
@@ -290,7 +320,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             const c = find(id || from);
             const shown = errors;
             errors = {};
-            // Without OpenCode there is no list; the command can still be saved.
+            // Without a program that answers there is no list; the command can still be saved.
             const models = await BloodType.Run("ai.models").then((r) => r.models.map((m) => m.id), () => []);
             if (c && c.model && !models.includes(c.model)) models.unshift(c.model);
             return {

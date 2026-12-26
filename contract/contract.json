@@ -2670,7 +2670,7 @@
     },
     {
       "name": "CalendarAccess",
-      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, none is set up in My Schedule's settings.",
+      "doc": "Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, iCloud isn't connected and none is set up in My Schedule's settings.",
       "alias": "\"granted\" | \"denied\" | \"notDetermined\" | \"unsupported\""
     },
     {
@@ -3498,7 +3498,7 @@
     },
     {
       "name": "Calendar",
-      "doc": "The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux the calendar files and links in My Schedule's settings, which are only read.",
+      "doc": "The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux iCloud's (Connect iCloud) and the calendar files and links in My Schedule's settings, which are only read.",
       "methods": [
         {
           "name": "Access",
@@ -3539,7 +3539,7 @@
           "name": "Save",
           "params": "event: CalendarDraft",
           "returns": "Promise<void>",
-          "doc": "Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendar files are read-only.",
+          "doc": "Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendars are only read.",
           "permission": "calendar.write"
         },
         {
@@ -3553,7 +3553,7 @@
     },
     {
       "name": "Contacts",
-      "doc": "The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.",
+      "doc": "The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there they are iCloud's, only read; until Connect iCloud has an account `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.",
       "methods": [
         {
           "name": "Access",

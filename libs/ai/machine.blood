@@ -59,6 +59,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .Read { ask, chat, found, markdown } => out.effects.push(.Settle { ask, reply: if markdown && found is .Some(c) { .Answer { text: c.markdown() } } else { read_reply(ai, chat, found) } })
         .Delete { chat, now_ms } => delete(mut ai, chat, now_ms, mut out)
         .PickModel { pick } => pick_model(mut ai, pick, mut out)
+        .PickEngine { .. } | .EnginesCame { .. } | .Found { .. } | .ModelsCame { .. } => engine_event(mut ai, event, mut out)
         .AskHeadless { ask, prompt, bare } => ask_headless(mut ai, ask, prompt, bare, mut out)
         .Connected { found } => connected(mut ai, found, mut out)
         .Lost => lost(mut ai, mut out)
@@ -73,7 +74,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
         .CallsBegan { caller, session } => calls_began(mut ai, caller, session, mut out)
         .CallEnded => call_ended(mut ai, mut out)
         .CallAsksCame { session, result } => call_asks_came(mut ai, session, result, mut out)
-        .Unanswered { session, why } => if calling_in(ai, session) is .Some(i) { ai.calling[i].untaken(ai.service, why, mut out) } else if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
+        .Unanswered { session, why } => if calling_in(ai, session) is .Some(i) { ai.calling[i].untaken(ai.mcp(), why, mut out) } else if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
             on_live(mut ai, at, mut out) { mut l, core, mut o => l.unanswered(core, why, mut o) }
         }
         .CaughtUp { whom, result } => match whom {
@@ -81,8 +82,7 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
             .Chat { chat, ask } => on_chat(mut ai, chat, mut out) { mut l, core, mut o => l.caught_up(core, ask, result, mut o) }
         }
         .Trouble { why } => out.toast(why)
-        .ModelsChanged => load_models(mut ai, mut out)
-        .ModelsCame { result } => models_came(mut ai, result, mut out)
+        .ModelsChanged => opencode_models_changed(mut ai, mut out)
         .ServersCame { result } => servers_came(mut ai, result, mut out)
         .ToolsCame { result } => tools_came(mut ai, result, mut out)
         .Bridge { state } => ai.bridge = state
@@ -95,15 +95,30 @@ priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
 
 // The service.
 
+/// What concerns the program that answers.
+priv fn engine_event(mut ai: Ai, event: Event, mut out: Out) {
+    match event {
+        .PickEngine { engine } => pick_engine(mut ai, engine, mut out)
+        .EnginesCame { found } => if ai.engines != found { ai.engines = found.clone(); out.effects.push(.ModelsChanged) }
+        .Found { engine, program } => found_program(mut ai, engine, program, mut out)
+        // Those of the program picked before come too late.
+        .ModelsCame { result, engine } => if engine == ai.via { models_came(mut ai, result, mut out) }
+        _ => {}
+    }
+}
+
+priv fn opencode_models_changed(mut ai: Ai, mut out: Out) { if ai.via is .OpenCode { load_models(mut ai, mut out) } }
+
 /// Looks for the service, unless it's known or being looked for.
 priv fn connect(mut ai: Ai, mut out: Out) {
     match ai.service {
         .Ready { .. } | .Connecting => {}
-        .Unknown | .Unavailable { .. } => { ai.service = .Connecting; out.work(.Connect) }
+        .Unknown | .Unavailable { .. } => { ai.service = .Connecting; out.work(if ai.via is .OpenCode { .Connect } else { .Find { engine: ai.via } }) }
     }
 }
 
 priv fn connected(mut ai: Ai, found: Result<Server, Unavailable>, mut out: Out) {
+    if !(ai.via is .OpenCode) { connected_aside(mut ai, found, mut out); return }
     match found {
         .Ok(server) => {
             ai.service = .Ready { server: server.clone() }
@@ -114,21 +129,29 @@ priv fn connected(mut ai: Ai, found: Result<Server, Unavailable>, mut out: Out) 
             tools_served(mut ai, mut out)
             // What Blood Type gives OpenCode was just written, perhaps from what was kept a moment ago.
             if ai.store.mode is .Keep { out.effects.push(.Store { task: .Teach }) }
-            send_queued_asks(mut ai, server, mut out)
-            each(mut ai, mut out) { mut l, core, mut o => l.send_queued(core, mut o) }
+            ask_waiting(mut ai, server, mut out)
         }
         // Only the search that is on can fail: a service found since stands.
-        .Err(why) => if ai.service is .Connecting {
-            ai.service = .Unavailable { why: why.clone() }
-            fail_asks(mut ai, why.message(), true, mut out)
-            each(mut ai, mut out) { mut l, _, mut o => l.unserved(why.message(), mut o) }
-        }
+        .Err(why) => if ai.service is .Connecting { unserved(mut ai, why, mut out) }
     }
 }
 
+/// Sends what waited for `server`.
+priv fn ask_waiting(mut ai: Ai, server: Server, mut out: Out) {
+    send_queued_asks(mut ai, server, mut out)
+    each(mut ai, mut out) { mut l, core, mut o => l.send_queued(core, mut o) }
+}
+
+priv fn unserved(mut ai: Ai, why: Unavailable, mut out: Out) {
+    ai.service = .Unavailable { why: why.clone() }
+    fail_asks(mut ai, why.message(), true, mut out)
+    each(mut ai, mut out) { mut l, _, mut o => l.unserved(why.message(), mut o) }
+}
+
 priv fn lost(mut ai: Ai, mut out: Out) {
-    if !(ai.service is .Ready { .. }) { return }
+    if !(ai.mcp() is .Ready { .. }) { return }
     let why = Unavailable.Stopped
+    if !(ai.via is .OpenCode) { ai.aside = .Unavailable { why }; calls_lost(mut ai, mut out); return }
     ai.service = .Unavailable { why: why.clone() }
     fail_asks(mut ai, why.message(), false, mut out)
     calls_lost(mut ai, mut out)
@@ -136,6 +159,7 @@ priv fn lost(mut ai: Ai, mut out: Out) {
 }
 
 priv fn resync(mut ai: Ai, mut out: Out) {
+    if !(ai.via is .OpenCode) { calls_resync(mut ai, mut out); return }
     let .Ready { server } = ai.service.clone() else { return }
     // What changed while the stream was closed wasn't announced.
     load_models(mut ai, mut out)
@@ -162,7 +186,7 @@ priv fn models_came(mut ai: Ai, result: Result<Catalog, str>, mut out: Out) {
 
 /// Asks for the MCP servers, unless they are being asked for.
 priv fn load_servers(mut ai: Ai, mut out: Out) {
-    let .Ready { server } = ai.service.clone() else { return }
+    let .Ready { server } = ai.mcp() else { return }
     if ai.servers.state is .Loading { return }
     ai.servers.state = .Loading
     out.work(.LoadServers { server })
@@ -244,11 +268,14 @@ pub fn Ai.wanted(ai: Ai) -> Option<ModelRef> { ai.wanted_in(ai.live.chat) }
 
 /// The model `chat` asks with: its own pick in a project that has a model, then the project's.
 priv fn Ai.wanted_in(ai: Ai, chat: Chat) -> Option<ModelRef> {
-    if ai.project_model(chat) is .Some(model) { return .Some(chat.own_model.clone() ?? model.clone()) }
+    if ai.project_model(chat) is .Some(model) { return .Some(ai.offered(chat.own_model) ?? model.clone()) }
     ai.picked()
 }
 
-pub fn Ai.project_model(ai: Ai, chat: Chat) -> Option<ModelRef> { if ai.project(chat.project) is .Some(p) { p.model.clone() } else { .None } }
+/// Its project's model, when the program that answers offers it.
+pub fn Ai.project_model(ai: Ai, chat: Chat) -> Option<ModelRef> { if ai.project(chat.project) is .Some(p) { ai.offered(p.model) } else { .None } }
+
+fn Ai.offered(ai: Ai, model: Option<ModelRef>) -> Option<ModelRef> { if model is .Some(m) && ai.via.offers(m) { model.clone() } else { .None } }
 
 /// In a project with a model of its own a pick is for the one chat, and holds everywhere else.
 priv fn pick_model(mut ai: Ai, pick: Pick, mut out: Out) {
@@ -257,7 +284,8 @@ priv fn pick_model(mut ai: Ai, pick: Pick, mut out: Out) {
         ai.live.save(mut out)
     } else if pick != ai.pick {
         ai.pick = pick.clone()
-        store(ai.store.save("model", ai.pick), mut out)
+        ai.picks.insert(ai.via.id().clone(), ai.pick.clone())
+        if ai.via is .OpenCode { store(ai.store.save("model", ai.pick), mut out) } else { save_engine(ai, mut out) }
     } else { return }
     out.effects.push(.ModelsChanged)
 }
@@ -270,7 +298,7 @@ pub fn Ai.picked(ai: Ai) -> Option<ModelRef> {
 }
 
 priv fn session_did(mut ai: Ai, session: str, did: Did, mut out: Out) {
-    if calling_in(ai, session) is .Some(i) { ai.calling[i].did(ai.service, did, mut out); return }
+    if calling_in(ai, session) is .Some(i) { ai.calling[i].did(ai.mcp(), did, mut out); return }
     if headless_of(ai, session) is .Some(i) { headless_did(mut ai, i, did, mut out); return }
     if place_of(ai, { l => l.chat.session is .Some(id) && id == session }) is .Some(at) {
         on_live(mut ai, at, mut out) { mut l, core, mut o => l.did(core, did, mut o) }
@@ -288,6 +316,7 @@ priv fn sent(mut ai: Ai, chat: str, ask: u64, session: Option<str>, result: Resu
 
 priv fn summon(mut ai: Ai, now_ms: u64, mut out: Out) {
     if !ai.live.chat.turns.is_empty() && on_summon(ai.last_ms, now_ms, ai.live.busy()) is .Fresh { let _ = fresh(mut ai, now_ms, mut out) }
+    out.work(.FindEngines)
     // Models come and go as the user sets providers up in OpenCode: ask again each time.
     match ai.service {
         .Unknown => connect(mut ai, mut out)

@@ -102,7 +102,7 @@ priv fn set_project(mut ai: Ai, project: str, key: str, value: str, mut effects:
             let want = value.trim().clone()
             if want.is_empty() || want == "default" { p.model = .None } else {
                 let found: Option<ModelRef> = if ai.models is .Loaded { catalog } { catalog.named(want) } else { ModelRef.parse(want) }
-                if found is .None { return bloodtype.control.Reply.error(.NotFound, "OpenCode offers no model `${want}` (bloodtype ai models lists them)") }
+                if found is .None { return bloodtype.control.Reply.error(.NotFound, no_model(ai, want)) }
                 p.model = found
             }
         }

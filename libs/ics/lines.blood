@@ -86,7 +86,7 @@ fn Property.param(p: Property, name: str) -> Option<str> {
 }
 
 /// `\n`, `\,`, `\;` and `\\` as what they stand for.
-priv fn plain(value: str) -> str {
+fn plain(value: str) -> str {
     if !value.contains("\\") { return value.clone() }
     let out = ""
     let from: u64 = 0

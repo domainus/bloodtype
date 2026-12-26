@@ -1,7 +1,7 @@
 /// The calendar files' places, over a file system in memory.
 namespace bloodtype
 
-priv fn an_event(uid: str, more: str) -> str { "BEGIN:VCALENDAR\n${more}BEGIN:VEVENT\nUID:${uid}\nSUMMARY:${uid}\nDTSTART:20260105T090000Z\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@x.org\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@x.org\nEND:VEVENT\nEND:VCALENDAR\n" }
+fn an_event(uid: str, more: str) -> str { "BEGIN:VCALENDAR\n${more}BEGIN:VEVENT\nUID:${uid}\nSUMMARY:${uid}\nDTSTART:20260105T090000Z\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@x.org\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@x.org\nEND:VEVENT\nEND:VCALENDAR\n" }
 
 test "folders, vdirsyncer's folders and single files are calendars" {
     provide { std.sys.Host } { provide { std.sys.MemFs, std.sys.Clock.Fixed } {

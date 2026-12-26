@@ -1,0 +1,27 @@
+/// Answers as iCloud and Radicale write them.
+namespace bloodtype.dav
+
+test "what a server has at an address, whatever its prefixes" {
+    let all = answers("<?xml version='1.0'?><multistatus xmlns='DAV:'><response><href>/1/calendars/home/</href><propstat><prop><displayname>Home &amp; Garden</displayname><resourcetype><collection/><C:calendar xmlns:C='urn:ietf:params:xml:ns:caldav'/></resourcetype><C:supported-calendar-component-set xmlns:C='x'><C:comp name='VEVENT'/></C:supported-calendar-component-set></prop><status>HTTP/1.1 200 OK</status></propstat><propstat><prop><getctag>no</getctag></prop><status>HTTP/1.1 404 Not Found</status></propstat></response><response><href>/1/calendars/tasks/</href><propstat><prop><resourcetype><calendar/></resourcetype><supported-calendar-component-set><comp name='VTODO'/></supported-calendar-component-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>")
+    assert([a.href.clone() for a in all] == ["/1/calendars/home/", "/1/calendars/tasks/"])
+    assert(all[0].has.said(["displayname"]) == .Some("Home & Garden") && all[0].has.at(["getctag"]) is .None)
+    assert(all[0].has.holds_events() && !all[1].has.holds_events())
+}
+
+test "text in CDATA and text cut short" {
+    assert(read("<a><b><![CDATA[BEGIN:VCARD\nN:<x>]]></b></a>").said(["a", "b"]) == .Some("BEGIN:VCARD\nN:<x>"))
+    assert(read("<a><b>one</b><c>tw").said(["a", "b"]) == .Some("one"))
+    assert(answers("not xml") == [] && answers("") == [])
+}
+
+test "an address is completed from where it was read" {
+    let base = "https://p42-caldav.icloud.com:443/1/calendars/"
+    assert(resolve(base, "/1/principal/") == "https://p42-caldav.icloud.com:443/1/principal/")
+    assert(resolve(base, "https://p7-contacts.icloud.com/1/") == "https://p7-contacts.icloud.com/1/")
+    assert(resolve(base, "home/") == "${base}home/" && resolve("https://a.b", "c") == "https://a.b/c")
+}
+
+test "addresses can't break out of a question" {
+    assert(read(events_at(["/a&b<c>/"])).said(["calendar-multiget", "href"]) == .Some("/a&b<c>/"))
+    assert(read(propfind(["d:displayname"])).at(["propfind", "prop", "displayname"]) is .Some(_))
+}

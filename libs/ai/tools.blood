@@ -131,7 +131,8 @@ pub enum ToolsState {
 
 priv fn want_tools(mut ai: Ai, mut out: Out) {
     if ai.tools.state is .Loading { return }
-    if ai.service is .Ready { .. } { ai.tools.state = .Loading; out.effects.push(.LoadTools) } else { ai.tools.state = .Waiting }
+    // Read for another program than OpenCode, they find its service themselves (`Link.reach`).
+    if ai.service is .Ready { .. } || !(ai.via is .OpenCode) { ai.tools.state = .Loading; out.effects.push(.LoadTools) } else { ai.tools.state = .Waiting }
 }
 
 /// A service was found: what waited for one is read, and what another one was asked is asked of it.

@@ -65,6 +65,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     // Only this task may read the environment.
     let places = bloodtype.ai.Places { dir: "${paths.data}/ai", opencode: "${start.resources}/opencode", lookout: bloodtype.ai.Lookout.resolve() }
     let chat = bloodtype.ai.Link.new()
+    state.ai.engine.engines = places.lookout.engines()
     let line = asked.sink()
     let tell = done.sink()
     state.native.hotkeys.session = .Some(session.clone())
@@ -108,10 +109,13 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         // Two, so stopping an answer isn't kept waiting by finding the service.
         let asking = fork { work_ai(ai, tell, chat, places, session) }
         let more = fork { work_ai(ai, tell, chat, places, session) }
-        // MCP tools called with no model: each waits for as long as its tool takes, or the user.
+        // MCP tools called with no model, and answers of command-line programs: each waits for as long
+        // as its tool or answer takes, or the user.
         let call1 = fork { work_ai(calls, tell, chat, places, session) }
         let call2 = fork { work_ai(calls, tell, chat, places, session) }
         let call3 = fork { work_ai(calls, tell, chat, places, session) }
+        let call4 = fork { work_ai(calls, tell, chat, places, session) }
+        let call5 = fork { work_ai(calls, tell, chat, places, session) }
         let events = fork { follow_ai(chat, places, tell) }
         // One that only draws must not take the tools' place from the Blood Type that is running.
         let tools = fork { if live { offer_ai(chat, places, line, tell) } }
@@ -146,6 +150,8 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
         call1.cancel()
         call2.cancel()
         call3.cancel()
+        call4.cancel()
+        call5.cancel()
         ask.close()
         done.close()
         stop_hyper(state.settings.hyper, done)

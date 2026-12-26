@@ -1,0 +1,126 @@
+/// The XML of a calendar or contacts server.
+namespace bloodtype.dav
+
+/// An XML element. `name` is without its namespace's prefix, which each server picks for itself.
+@derive(Eq, Show)
+pub struct Element {
+    pub name: str
+    /// Its `name="…"`, as `<comp name="VEVENT"/>` has.
+    pub called: str = ""
+    pub text: str = ""
+    pub inside: Vec<Element> = []
+}
+
+/// What a server says of one address: the properties it has there.
+@derive(Eq, Show)
+pub struct Answer { pub href: str, pub has: Element }
+
+/// The whole of `text` as an element without a name. XML that breaks off is kept as far as it goes.
+pub fn read(text: str) -> Element {
+    let s = xml.Scanner.new()
+    s.push(text)
+    s.finish()
+    // The last is the one being read.
+    let open: Vec<Element> = [Element { name: "" }]
+    loop {
+        let step = try { s.next()? } catch { _ => break }
+        let .Token(token) = step else { break }
+        let buf = s.buffer()
+        let last = open.len() - 1
+        match token.kind {
+            .Text => open[last].text.push(xml.decode(token.content(buf)))
+            .Cdata => open[last].text.push(std.text.from_utf8_lossy(token.content(buf)))
+            .StartTag | .EmptyTag => {
+                let called = if token.attr(buf, "name") is .Some(a) { xml.decode(buf[a.value_start..a.value_end]) } else { "" }
+                open.push(Element { name: std.text.from_utf8_lossy(token.local(buf)), called })
+                if token.kind is .EmptyTag { close_last(mut open) }
+            }
+            .EndTag => if last > 0 { close_last(mut open) }
+            _ => {}
+        }
+    }
+    while open.len() > 1 { close_last(mut open) }
+    open[0].clone()
+}
+
+priv fn close_last(mut open: Vec<Element>) {
+    let .Some(done) = move open.try_remove(open.len() - 1) else { return }
+    open[open.len() - 1].inside.push(move done)
+}
+
+/// The first element down `path`, one name for each level.
+pub fn Element.at(e: Element, path: [str]) -> Option<Element> {
+    if path.len() == 0 { return .Some(e.clone()) }
+    for x in e.inside { if x.name == path[0] { if x.at(path[1..]) is .Some(found) { return .Some(found) } } }
+    .None
+}
+
+/// The text down `path`, or nothing where it is empty.
+pub fn Element.said(e: Element, path: [str]) -> Option<str> {
+    let .Some(found) = e.at(path) else { return .None }
+    let text = found.text.trim().clone()
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+/// The answers of a `multistatus`. What a server says it doesn't have, or won't show, is left out.
+pub fn answers(text: str) -> Vec<Answer> {
+    let out: Vec<Answer> = []
+    let .Some(all) = read(text).at(["multistatus"]) else { return out }
+    for r in all.inside {
+        if r.name != "response" { continue }
+        let has = Element { name: "prop" }
+        for part in r.inside {
+            if part.name != "propstat" || !(part.said(["status"]) ?? " 200").contains(" 200") { continue }
+            if part.at(["prop"]) is .Some(p) { for one in p.inside { has.inside.push(one.clone()) } }
+        }
+        out.push(Answer { href: r.said(["href"]) ?? "", has })
+    }
+    out
+}
+
+/// Whether the properties hold a calendar of events, and not one of tasks or a folder.
+pub fn Element.holds_events(e: Element) -> bool {
+    if e.at(["resourcetype", "calendar"]) is .None { return false }
+    // Without the list a calendar takes everything.
+    let .Some(kinds) = e.at(["supported-calendar-component-set"]) else { return true }
+    kinds.inside.any({ k => k.called.upper() == "VEVENT" })
+}
+
+/// The full address of `href`, as the answer from `base` gave it.
+pub fn resolve(base: str, href: str) -> str {
+    if href.contains("://") { return href.clone() }
+    let start = (base.find("://") ?? 0) + 3
+    let root = start
+    while root < base.len() && base.byte(root) != '/' { root += 1 }
+    if href.starts_with("/") { return "${base[0..root]}${href}" }
+    let end = base.len()
+    while end > root && base.byte(end - 1) != '/' { end -= 1 }
+    "${base[0..end]}${if end == root { "/" } else { "" }}${href}"
+}
+
+priv const HEAD: str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+priv const NAMES: str = "xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:k=\"urn:ietf:params:xml:ns:carddav\" xmlns:s=\"http://calendarserver.org/ns/\" xmlns:a=\"http://apple.com/ns/ical/\""
+
+/// Asks for properties, by names such as `d:displayname`: `d` is DAV, `c` CalDAV, `k` CardDAV, `s`
+/// Calendar Server and `a` Apple.
+pub fn propfind(names: [str]) -> str {
+    let all = ""
+    for n in names { all.push("<${n}/>") }
+    "${HEAD}<d:propfind ${NAMES}><d:prop>${all}</d:prop></d:propfind>"
+}
+
+/// Asks for the events between two times such as `20260105T000000Z`, whole: a repeating one with its rule.
+pub fn events_between(from: str, to: str) -> str {
+    let range = "<c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range start=\"${from}\" end=\"${to}\"/></c:comp-filter></c:comp-filter></c:filter>"
+    "${HEAD}<c:calendar-query ${NAMES}><d:prop><d:getetag/><c:calendar-data/></d:prop>${range}</c:calendar-query>"
+}
+
+pub fn events_at(hrefs: [str]) -> str { "${HEAD}<c:calendar-multiget ${NAMES}><d:prop><d:getetag/><c:calendar-data/></d:prop>${listed(hrefs)}</c:calendar-multiget>" }
+
+pub fn cards_at(hrefs: [str]) -> str { "${HEAD}<k:addressbook-multiget ${NAMES}><d:prop><d:getetag/><k:address-data/></d:prop>${listed(hrefs)}</k:addressbook-multiget>" }
+
+priv fn listed(hrefs: [str]) -> str {
+    let out = ""
+    for h in hrefs { out.push("<d:href>${h.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</d:href>") }
+    out
+}

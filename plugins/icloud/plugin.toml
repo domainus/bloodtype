@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "icloud"
+name = "iCloud"
+version = "0.1.0"
+contract = "0.4"
+description = "Shows your iCloud calendars in My Schedule and your iCloud contacts in Search Contacts, on Linux. They are only read. Your password stays in the system's keyring."
+permissions = ["net:caldav.icloud.com", "process", "calendar", "contacts", "bloodtype"]

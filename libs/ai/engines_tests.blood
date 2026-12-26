@@ -1,0 +1,228 @@
+/// The command-line programs that answer: what they are told, how what they print is read, and runs of
+/// small stand-ins for them.
+namespace bloodtype.ai
+
+priv fn a_cli(engine: Engine, program: str) -> Server { Server { port: 0, cli: .Some(Cli { engine, program: program.clone() }) } }
+
+/// What `lines` say, one after another.
+priv fn reading(engine: Engine, lines: [str]) -> Vec<str> {
+    let r = Reader { engine }
+    let out: Vec<str> = []
+    for line in lines { for say in r.heard(line) { out.push(said_by(say)) } }
+    out
+}
+
+priv fn said_by(say: Reported) -> str {
+    match say {
+        .Session { id } => "session ${id}"
+        .Did { did } => did_line(did)
+    }
+}
+
+priv fn did_line(did: Did) -> str {
+    match did {
+        .Started => "started"
+        .Thinking => "thinking"
+        .Text { delta } => "text ${delta}"
+        .ToolStarted { name, .. } => "tool ${name}"
+        .ToolEnded { failed, .. } => if failed { "tool failed" } else { "tool done" }
+        .Finished { how } => "${how}"
+        _ => "?"
+    }
+}
+
+test "Claude Code's lines" {
+    assert(reading(.Claude, [
+        "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"u1\"}"
+        "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"thinking\"}}}"
+        "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"WebSearch\"}}}"
+        "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]}}"
+        "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\"}}}"
+        "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Paris\"}}}"
+        "{\"type\":\"stream_event\",\"parent_tool_use_id\":\"t9\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"a helper's\"}}}"
+        "not json"
+        "{\"type\":\"result\",\"is_error\":false,\"result\":\"Paris\"}"
+    ]) == ["session u1", "thinking", "tool WebSearch", "tool done", "text Paris", "${Outcome.Succeeded}"])
+    assert(reading(.Claude, ["{\"type\":\"result\",\"is_error\":true,\"result\":\"Not logged in\"}"]) == ["${Outcome.Failed { why: "Not logged in" }}"])
+}
+
+test "Codex's lines" {
+    assert(reading(.Codex, [
+        "{\"type\":\"thread.started\",\"thread_id\":\"t1\"}"
+        "{\"type\":\"turn.started\"}"
+        "{\"type\":\"item.started\",\"item\":{\"id\":\"i0\",\"type\":\"web_search\"}}"
+        "{\"type\":\"item.completed\",\"item\":{\"id\":\"i0\",\"type\":\"web_search\"}}"
+        "{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"command_execution\",\"exit_code\":1}}"
+        "{\"type\":\"item.completed\",\"item\":{\"id\":\"i2\",\"type\":\"agent_message\",\"text\":\"One\"}}"
+        "{\"type\":\"item.completed\",\"item\":{\"id\":\"i3\",\"type\":\"agent_message\",\"text\":\"Two\"}}"
+        "{\"type\":\"turn.completed\"}"
+    ]) == ["session t1", "tool web_search", "tool done", "tool shell", "tool failed", "text One", "text \n\nTwo", "${Outcome.Succeeded}"])
+    // What it retried isn't the end; what the turn failed of is.
+    assert(reading(.Codex, ["{\"type\":\"error\",\"message\":\"offline\"}", "{\"type\":\"turn.failed\"}"]) == ["${Outcome.Failed { why: "offline" }}"])
+}
+
+test "Antigravity's lines" {
+    assert(reading(.Agy, [
+        "{\"event\":\"init\",\"conversation_id\":\"a1\"}"
+        "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"step_type\":\"tool\",\"state\":\"ACTIVE\",\"tool_name\":\"search_web\"}}"
+        "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"step_type\":\"tool\",\"state\":\"ACTIVE\",\"tool_name\":\"search_web\"}}"
+        "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"step_type\":\"tool\",\"state\":\"DONE\",\"tool_name\":\"search_web\"}}"
+        "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"state\":\"ACTIVE\",\"text_delta\":\"Hi\"}}"
+        "{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"error\":\"quota\"}}"
+    ]) == ["session a1", "tool search_web", "tool done", "text Hi", "${Outcome.Failed { why: "quota" }}"])
+}
+
+test "no program may change anything, and the question isn't on its command line" {
+    for engine in [Engine.Claude, .Codex, .Agy] {
+        for bare in [false, true] {
+            let c = Cli { engine, program: "x" }
+            let q = Errand { text: "my secret question", session: .Some("s9"), model: .Some("m1"), bare }
+            let line = std.text.join(c.args(q), " ")
+            assert(!line.contains("secret") && line.contains("s9") && line.contains("m1"))
+            assert(c.input(q).contains("my secret question"))
+            match engine {
+                .Claude => assert(line.contains(if bare { "--tools " } else { "--tools Read,WebSearch,WebFetch" }) && !line.contains("Write") && !line.contains("Bash"))
+                .Codex => assert(line.contains("sandbox_mode=\"read-only\"") && line.contains("approval_policy=\"never\"") && line.contains("shell_tool") == bare)
+                .Agy => { for n in NEVER { assert(line.contains(n)) }; assert(line.contains("read_file(*)") == bare) }
+                .OpenCode => {}
+            }
+        }
+    }
+}
+
+test "the lists of models" {
+    assert(codex_models("{\"models\":[{\"slug\":\"a\",\"display_name\":\"A\",\"visibility\":\"list\"},{\"slug\":\"b\",\"visibility\":\"hide\"}]}") == [("a", "A")])
+    assert(agy_models("Fetching available models...\nfast\tFast One\n") == [("fast", "Fast One")])
+    assert(Engine.Claude.catalog([("opus", "Opus")]).models[0].model.text() == "claude-cli/opus")
+}
+
+/// Runs `jobs` for a program that is the shell script `script`, one after another.
+priv fn with_program(engine: Engine, script: str, use_it: |Link, Places, Server, mut Vec<str>| -> ()) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let places = own_places()
+    defer places.wipe()
+    std.sys.Fs.make_dir_all(places.dir)?
+    let program = "${places.dir}/${engine.id()}"
+    std.sys.Fs.write_atomic(program, "#!/bin/sh\n${script}")?
+    executable(program)?
+    places.lookout.folders = [places.dir.clone()]
+    assert(places.lookout.engines() == [engine])
+    let link = Link.new()
+    let notes: Vec<str> = []
+    use_it(link, places, a_cli(engine, program), mut notes)
+    link.close()
+    notes
+}
+
+priv fn note(e: Event) -> str { if e is .Session { session, did } { "${session}: ${did_line(did)}" } else { told(e) } }
+
+test "a chat's question and the next one in its session" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        // It answers with what it was given: its session to go on in, and the question.
+        let script = "q=$$(cat | tr '\\n' ' ')\necho '{\"type\":\"thread.started\",\"thread_id\":\"t1\"}'\nprintf '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"%s %s: %s\"}}\\n' \"$$1\" \"$$2\" \"$$q\"\necho '{\"type\":\"turn.completed\"}'\n"
+        let notes = with_program(.Codex, script) { link, places, server, mut notes =>
+            let out = asked(.None, [], [])
+            out.history = "This chat so far:"
+            link.perform_cli(.Send { server: server.clone(), out: out.clone() }, places, { e => notes.push(note(e)) })
+            out.session = .Some("codex-cli/t1")
+            link.perform_cli(.Send { server: server.clone(), out }, places, { e => notes.push(note(e)) })
+            assert((std.sys.Fs.read_text("${places.dir}/cli/AGENTS.md") ?? "").starts_with("# Quick AI"))
+        }?
+        assert(notes == [
+            "created c1 1 code", "sent c1 1 ok", "codex-cli/t1: started", "codex-cli/t1: text exec --json: This chat so far:  The user's next message:  Hi", "codex-cli/t1: ${Outcome.Succeeded}"
+            "sent c1 1 ok", "codex-cli/t1: started", "codex-cli/t1: text exec resume: Hi", "codex-cli/t1: ${Outcome.Succeeded}"
+        ])
+    }
+}
+
+test "a program that fails says why, and one that breaks off fails the answer" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let notes = with_program(.Claude, "echo 'Run claude to sign in' >&2; exit 1\n") { link, places, server, mut notes =>
+            link.perform_cli(.Send { server: server.clone(), out: asked(.None, [], []) }, places, { e => notes.push(note(e)) })
+            link.perform_cli(.SendHeadless { server: server.clone(), ask: 4, model: .None, prompt: "Hi", bare: true }, places, { e => notes.push(note(e)) })
+            // Its servers are OpenCode's.
+            link.perform_cli(.Send { server: server.clone(), out: asked(.None, ["linear"], []) }, places, { e => notes.push(note(e)) })
+        }?
+        assert(notes == ["sent c1 1 Claude Code: Run claude to sign in", "headless 4 failed: Claude Code: Run claude to sign in", "sent c1 1 Claude Code can't use OpenCode's MCP servers. Press ⌘P to ask with OpenCode"])
+        let cut_off = with_program(.Claude, "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"u1\"}'\n") { link, places, server, mut notes =>
+            link.perform_cli(.SendHeadless { server: server.clone(), ask: 4, model: .None, prompt: "Hi", bare: true }, places, { e => notes.push(note(e)) })
+        }?
+        assert(cut_off == ["headless 4", "claude-cli/u1: started", "claude-cli/u1: ${Outcome.Failed { why: "Claude Code ended without an answer" }}"])
+    }
+}
+
+test "stopping an answer ends its program, and the next question waits for that" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        // Ends by itself only after far longer than the test takes.
+        let script = "echo '{\"event\":\"init\",\"conversation_id\":\"a1\"}'\ncase \"$$*\" in *--conversation*) echo '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\"}}';; *) sleep 60;; esac\n"
+        let began = std.sys.Clock.now()
+        let notes = with_program(.Agy, script) { link, places, server, mut notes =>
+            let heard = std.sync.Mutex.new([])
+            scope {
+                let first = fork { link.perform_cli(.Send { server: server.clone(), out: asked(.None, [], []) }, places, { e => keep_line(heard, note(e)) }) }
+                while (heard.with { mut h => h.len() }) < 3 { nap() }
+                link.perform_cli(.Interrupt { server: server.clone(), session: "agy-cli/a1" }, places, { e => keep_line(heard, note(e)) })
+                link.perform_cli(.Send { server: server.clone(), out: asked(.Some("agy-cli/a1"), [], []) }, places, { e => keep_line(heard, note(e)) })
+                std.tasks.Task.join_ok(move first)
+            }
+            for line in std.sync.Mutex.into_inner(move heard) { notes.push(line.clone()) }
+        }?
+        assert(notes == ["created c1 1 agy-", "sent c1 1 ok", "agy-cli/a1: started", "sent c1 1 ok", "agy-cli/a1: started", "agy-cli/a1: ${Outcome.Succeeded}"])
+        assert(std.sys.Clock.now() - began < 30_000_000_000)
+    }
+}
+
+/// The question a step sends.
+priv fn sending(effects: Vec<Effect>) -> Option<Outgoing> {
+    for j in jobs(effects) { if j is .Send { out, .. } { return .Some(out.clone()) } }
+    .None
+}
+
+test "a chat goes on with another program, which gets what was said" {
+    let ai = answering()
+    ai.engines = [.OpenCode, .Claude]
+    ai.pick = .Model { model: ModelRef { provider: "anthropic", id: "x" } }
+    ai.picks.insert("opencode", ai.pick.clone())
+    // Not in the middle of an answer.
+    assert(toasts(step(mut ai, .PickEngine { engine: .Claude })).len() == 1 && ai.via is .OpenCode)
+    let _ = heard(mut ai, .Text { delta: "Because." })
+    let _ = heard(mut ai, .Finished { how: .Succeeded })
+    assert(jobs(step(mut ai, .PickEngine { engine: .Claude })) == [Job.Find { engine: .Claude }])
+    let asked_it = step(mut ai, .Ask { text: "and then?", now_ms: NOW })
+    assert(sending(asked_it) is .None)
+    // OpenCode's news is no longer the chats'.
+    let _ = step(mut ai, .Lost)
+    let _ = step(mut ai, .ModelsCame { result: .Ok(Catalog { models: [] }) })
+    assert(ai.live.run is .Queued { .. } && !(ai.models is .Loaded { .. }))
+    let out = sending(step(mut ai, .Found { engine: .Claude, program: .Some("/bin/claude") })) ?? fail std.NotFound {}
+    assert(out.session is .None && out.fork is .None && out.model is .None)
+    assert(out.history == "This chat so far:\n\nUser: why?\n\nYou: Because.")
+    let _ = step(mut ai, .SessionCreated { chat: out.chat.clone(), ask: out.ask, session: "claude-cli/u1" })
+    let _ = step(mut ai, .Sent { chat: out.chat.clone(), ask: out.ask, session: .Some("claude-cli/u1"), result: .Ok(()) })
+    let _ = step(mut ai, .Session { session: "claude-cli/u1", did: .Finished { how: .Succeeded } })
+    assert(ai.live.run is .Idle && ai.live.chat.session == .Some("claude-cli/u1"))
+    // Its own session next time, and the model asked for each time.
+    let _ = step(mut ai, .PickModel { pick: .Model { model: ModelRef { provider: "claude-cli", id: "opus" } } })
+    let next = sending(step(mut ai, .Ask { text: "more", now_ms: NOW })) ?? fail std.NotFound {}
+    assert(next.session == .Some("claude-cli/u1") && next.history.is_empty() && next.model == .Some(ModelRef { provider: "claude-cli", id: "opus" }))
+    let _ = step(mut ai, .Stop { chat: .None })
+    // Each program keeps its own model.
+    let _ = step(mut ai, .PickEngine { engine: .OpenCode })
+    assert(ai.pick == .Model { model: ModelRef { provider: "anthropic", id: "x" } })
+    let _ = step(mut ai, .PickEngine { engine: .Claude })
+    assert(ai.pick == .Model { model: ModelRef { provider: "claude-cli", id: "opus" } })
+}
+
+test "a program that isn't there says so, and a session it lost isn't asked for again" {
+    let ai = empty()
+    let _ = step(mut ai, .PickEngine { engine: .Codex })
+    let _ = step(mut ai, .Ask { text: "hi", now_ms: NOW })
+    let _ = step(mut ai, .Found { engine: .Codex, program: .None })
+    assert(ai.live.last_end() == .Failed { why: Unavailable.NoProgram { engine: .Codex }.message() })
+    let _ = step(mut ai, .Retry)
+    let _ = step(mut ai, .Found { engine: .Codex, program: .Some("/bin/codex") })
+    ai.live.chat.session = .Some("codex-cli/gone")
+    let _ = step(mut ai, .Ask { text: "still there?", now_ms: NOW })
+    let _ = step(mut ai, .Sent { chat: ai.live.chat.id.clone(), ask: ai.live.ask, session: .Some("codex-cli/gone"), result: .Err("no such session") })
+    assert(ai.live.run is .Idle && ai.live.chat.session is .None)
+}

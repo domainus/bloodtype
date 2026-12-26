@@ -29,6 +29,8 @@ const FOCUS = `function run(argv) {
   }
   if (!found) return "gone";
   if (safari) found[0].currentTab = found[0].tabs[found[1]];
+  // Its windows' order can't be set.
+  else if (argv[1] === "Ardia") { app.focus(found[0].tabs[found[1]]); app.activate(); return "ok"; }
   else if (argv[1] === "Arc") found[0].tabs[found[1]].select();
   else found[0].activeTabIndex = found[1] + 1;
   found[0].index = 1;

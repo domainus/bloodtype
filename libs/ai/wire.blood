@@ -38,13 +38,16 @@ priv fn said(body: str) -> str {
     first_chars(body.trim(), 200)
 }
 
-/// A service on this machine, and how to sign in to it.
+/// What answers: a service on this machine and how to sign in to it, or a program (`cli`).
 @derive(Eq)
 pub struct Server {
     priv port: u16
     /// The `Authorization` header's value; empty for a service without a password.
     priv auth: str = ""
+    pub cli: Option<Cli> = .None
 }
+
+pub fn Server.engine(s: Server) -> Engine { if s.cli is .Some(c) { c.engine } else { .OpenCode } }
 
 impl std.Show for Server {
     fn show(x: Self, mut s: str) { s.push(x.base()) }
@@ -71,8 +74,8 @@ pub fn Server.local(base: str, password: Option<str>) -> Option<Server> {
     .Some(Server { port: port.to_u16(), auth })
 }
 
-/// `http://127.0.0.1:4096`.
-pub fn Server.base(s: Server) -> str { "http://127.0.0.1:${s.port}" }
+/// `http://127.0.0.1:4096`, or where the program is.
+pub fn Server.base(s: Server) -> str { if s.cli is .Some(c) { c.program.clone() } else { "http://127.0.0.1:${s.port}" } }
 
 /// `text` without `prefix`, or nothing when it doesn't begin with it.
 priv fn after(text: str, prefix: str) -> Option<str> {

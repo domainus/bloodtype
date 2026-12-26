@@ -339,10 +339,18 @@ priv fn ai(w: [str], f: Flags) -> Command needs { std.sys.Env } fails { Usage } 
             let from: u64 = if turn.is_some() { 3 } else { 2 }
             .Ai(.Save { turn, title: if n > from { .Some(rest(w, from)) } else { .None }, answer: f.answer })
         }
-        "model" if n > 2 => .Ai(.Model { model: rest(w, 2) })
+        "model" | "engines" | "engine" => answering(w)?
         "attach" if n > 2 => .Ai(.Attach { files: [absolute(file) for file in w[2..n]] })
         _ => chats(w, f)?
     }
+}
+
+/// Which model and program answer.
+priv fn answering(w: [str]) -> Command fails { Usage } {
+    if w[1] == "model" && w.len() > 2 { return .Ai(.Model { model: rest(w, 2) }) }
+    if w[1] == "engines" && w.len() == 2 { return .Ai(.Engines) }
+    if w[1] == "engine" && w.len() == 3 { return .Ai(.Engine { engine: w[2].clone() }) }
+    unknown(w)?
 }
 
 priv fn switch(w: [str]) -> Switch fails { Usage } {

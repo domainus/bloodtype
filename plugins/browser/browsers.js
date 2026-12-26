@@ -2,31 +2,62 @@
 // Nothing here is ever written to: files are read, and databases from a copy (history.js).
 
 /** @typedef {"chromium" | "firefox" | "safari"} Family */
-/** @typedef {{ id: string, name: string, family: Family, mac: string[], linux: string[], names?: string[] }} Browser
- * `mac` and `linux` are folders under home; `names` are other names its app goes by. */
+/** @typedef {{ id: string, name: string, family: Family, mac: string[], linux: string[], names?: string[], marks?: string[] }} Browser
+ * `mac` and `linux` are folders under home; `names` are other names its app goes by, and `marks` files
+ * under home with more bookmarks than its profiles hold. */
 /** One profile of one browser. @typedef {{ id: string, browser: Browser, root: string, profile: string, dir: string, title: string, bookmarks: string[], history: string | undefined }} Source */
 
 const LIBRARY = "Library/Application Support";
 
+/** Where Chromium's kin keep their data: below Application Support, below `.config`, and what their
+ * Flatpaks are called, whose own `config` folder holds the same path.
+ * @param {string} id @param {string} name @param {string} mac @param {string} [linux] @param {string[]} [flatpaks] @param {{ names?: string[], marks?: string[] }} [more] @returns {Browser} */
+const chromium = (id, name, mac, linux, flatpaks = [], more = {}) => ({
+    id,
+    name,
+    family: "chromium",
+    mac: mac ? [`${LIBRARY}/${mac}`] : [],
+    linux: linux ? [`.config/${linux}`, ...flatpaks.map((f) => `.var/app/${f}/config/${linux}`)] : [],
+    ...more,
+});
+/** @param {string} id @param {string} name @param {string} mac @param {string[]} linux @param {string[]} [names] @returns {Browser} */
+const firefox = (id, name, mac, linux, names) => ({ id, name, family: "firefox", mac: [`${LIBRARY}/${mac}/Profiles`], linux, names });
+
+const CHROMIUM = chromium("chromium", "Chromium", "Chromium", "chromium", ["org.chromium.Chromium", "io.github.ungoogled_software.ungoogled_chromium"], { names: ["Chromium Web Browser", "Ungoogled Chromium"] });
+
 /** @type {Browser[]} */
 const BROWSERS = [
-    { id: "chrome", name: "Google Chrome", family: "chromium", mac: [`${LIBRARY}/Google/Chrome`], linux: [".config/google-chrome", ".var/app/com.google.Chrome/config/google-chrome"] },
-    {
-        id: "chromium",
-        name: "Chromium",
-        family: "chromium",
-        mac: [`${LIBRARY}/Chromium`],
-        linux: [".config/chromium", ".var/app/org.chromium.Chromium/config/chromium", ".var/app/io.github.ungoogled_software.ungoogled_chromium/config/chromium", "snap/chromium/common/chromium"],
-        names: ["Chromium Web Browser", "Ungoogled Chromium"],
-    },
-    { id: "brave", name: "Brave Browser", family: "chromium", mac: [`${LIBRARY}/BraveSoftware/Brave-Browser`], linux: [".config/BraveSoftware/Brave-Browser", ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser"], names: ["Brave", "Brave Web Browser"] },
-    { id: "edge", name: "Microsoft Edge", family: "chromium", mac: [`${LIBRARY}/Microsoft Edge`], linux: [".config/microsoft-edge", ".var/app/com.microsoft.Edge/config/microsoft-edge"] },
-    { id: "vivaldi", name: "Vivaldi", family: "chromium", mac: [`${LIBRARY}/Vivaldi`], linux: [".config/vivaldi", ".var/app/com.vivaldi.Vivaldi/config/vivaldi"] },
-    { id: "arc", name: "Arc", family: "chromium", mac: [`${LIBRARY}/Arc/User Data`], linux: [] },
-    { id: "helium", name: "Helium", family: "chromium", mac: [`${LIBRARY}/net.imput.helium`], linux: [".config/net.imput.helium", ".var/app/net.imput.helium/config/net.imput.helium"] },
-    { id: "firefox", name: "Firefox", family: "firefox", mac: [`${LIBRARY}/Firefox/Profiles`], linux: [".mozilla/firefox", ".config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", ".var/app/org.mozilla.firefox/config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox"], names: ["Firefox Web Browser"] },
-    { id: "zen", name: "Zen", family: "firefox", mac: [`${LIBRARY}/zen/Profiles`], linux: [".zen", ".config/zen", ".var/app/app.zen_browser.zen/.zen", ".var/app/app.zen_browser.zen/config/zen"], names: ["Zen Browser"] },
-    { id: "librewolf", name: "LibreWolf", family: "firefox", mac: [`${LIBRARY}/librewolf/Profiles`], linux: [".librewolf", ".config/librewolf/librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf"] },
+    // Its bookmarks are in a file of its own beside Chromium's (`fromArdia`).
+    { ...chromium("ardia", "Ardia", "com.ardia.browser/Chromium", "ardia"), marks: [`${LIBRARY}/com.ardia.browser/bookmarks-cache.json`, ".local/share/ardia-gpui/bookmarks-cache.json"] },
+    chromium("chrome", "Google Chrome", "Google/Chrome", "google-chrome", ["com.google.Chrome"]),
+    chromium("chrome-beta", "Google Chrome Beta", "Google/Chrome Beta", "google-chrome-beta"),
+    chromium("chrome-dev", "Google Chrome Dev", "Google/Chrome Dev", "google-chrome-unstable", ["com.google.ChromeDev"]),
+    chromium("chrome-canary", "Google Chrome Canary", "Google/Chrome Canary", "google-chrome-canary"),
+    { ...CHROMIUM, linux: [...CHROMIUM.linux, "snap/chromium/common/chromium"] },
+    chromium("brave", "Brave Browser", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser", ["com.brave.Browser"], { names: ["Brave", "Brave Web Browser"] }),
+    chromium("brave-beta", "Brave Browser Beta", "BraveSoftware/Brave-Browser-Beta", "BraveSoftware/Brave-Browser-Beta"),
+    chromium("brave-nightly", "Brave Browser Nightly", "BraveSoftware/Brave-Browser-Nightly", "BraveSoftware/Brave-Browser-Nightly"),
+    chromium("edge", "Microsoft Edge", "Microsoft Edge", "microsoft-edge", ["com.microsoft.Edge"]),
+    chromium("edge-beta", "Microsoft Edge Beta", "Microsoft Edge Beta", "microsoft-edge-beta"),
+    chromium("edge-dev", "Microsoft Edge Dev", "Microsoft Edge Dev", "microsoft-edge-dev", ["com.microsoft.EdgeDev"]),
+    chromium("edge-canary", "Microsoft Edge Canary", "Microsoft Edge Canary"),
+    chromium("vivaldi", "Vivaldi", "Vivaldi", "vivaldi", ["com.vivaldi.Vivaldi"]),
+    chromium("vivaldi-snapshot", "Vivaldi Snapshot", "Vivaldi Snapshot", "vivaldi-snapshot"),
+    chromium("opera", "Opera", "com.operasoftware.Opera", "opera", ["com.opera.Opera"]),
+    chromium("opera-gx", "Opera GX", "com.operasoftware.OperaGX", "opera-gx"),
+    chromium("opera-air", "Opera Air", "com.operasoftware.OperaAir"),
+    chromium("ask", "Ask", "AskBrowser"),
+    chromium("arc", "Arc", "Arc/User Data"),
+    chromium("dia", "Dia", "Dia/User Data"),
+    chromium("comet", "Comet", "Comet"),
+    chromium("helium", "Helium", "net.imput.helium", "net.imput.helium", ["net.imput.helium"]),
+    chromium("thorium", "Thorium", "Thorium", "thorium", [], { names: ["Thorium Browser"] }),
+    chromium("yandex", "Yandex", "Yandex/YandexBrowser", "yandex-browser", ["ru.yandex.Browser"], { names: ["Yandex Browser"] }),
+    firefox("firefox", "Firefox", "Firefox", [".mozilla/firefox", ".config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", ".var/app/org.mozilla.firefox/config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox"], ["Firefox Web Browser", "Firefox Developer Edition", "Firefox Nightly"]),
+    firefox("zen", "Zen", "zen", [".zen", ".config/zen", ".var/app/app.zen_browser.zen/.zen", ".var/app/app.zen_browser.zen/config/zen"], ["Zen Browser"]),
+    firefox("librewolf", "LibreWolf", "librewolf", [".librewolf", ".config/librewolf/librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf"]),
+    firefox("waterfox", "Waterfox", "Waterfox", [".waterfox", ".var/app/net.waterfox.waterfox/.waterfox"]),
+    firefox("floorp", "Floorp", "Floorp", [".floorp", ".var/app/one.ablaze.floorp/.floorp"]),
     { id: "safari", name: "Safari", family: "safari", mac: ["Library/Safari"], linux: [] },
 ];
 
@@ -48,11 +79,13 @@ function sources(out, home, mac) {
     for (const path of out.split("\n")) {
         const at = known.find((r) => path.startsWith(`${r.root}/`));
         if (!at) continue;
-        const [dir, file, more] = path.slice(at.root.length + 1).split("/");
-        if (!file || more || (at.browser.family === "firefox") !== (file === "places.sqlite")) continue;
+        const parts = path.slice(at.root.length + 1).split("/");
+        // Opera may keep its one profile in the folder itself.
+        const [dir, file, more] = parts.length === 1 ? ["", ...parts] : parts;
+        if (more || (at.browser.family === "firefox") !== (file === "places.sqlite")) continue;
         // What Chromium shows before anyone signs in.
         if (dir === "System Profile" || dir === "Guest Profile") continue;
-        const id = `${at.root}/${dir}`;
+        const id = dir ? `${at.root}/${dir}` : at.root;
         const s = found.get(id) || { id, browser: at.browser, root: at.root, profile: dir, dir: id, title: at.browser.name, bookmarks: [], history: undefined };
         if (file !== "History") s.bookmarks.push(path);
         if (file === "History" || file === "places.sqlite") s.history = path;

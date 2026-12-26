@@ -1,6 +1,7 @@
 /// The user's address book: on macOS the Contacts framework, with every account set up in Contacts. Read
 /// only when a plugin that may asks, all at once, and never kept. Every call can wait: call them on a
-/// worker. Linux has no address book that every desktop keeps in one place, so there it says so.
+/// worker. Linux has no address book that every desktop keeps in one place, so there it says so, and the app reads
+/// iCloud's instead.
 namespace bloodtype.os
 
 @derive(Copy, Eq, Show)

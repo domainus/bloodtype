@@ -26,6 +26,22 @@ function fromChromium(json) {
     return out;
 }
 
+/** Ardia's own lists, one for each profile. @param {string} json @param {string} profile @returns {Bookmark[]} */
+function fromArdia(json, profile) {
+    /** @type {Bookmark[]} */
+    const out = [];
+    const walk = (/** @type {any[]} */ nodes, /** @type {string[]} */ path) => {
+        for (const n of nodes) {
+            if (!n || typeof n !== "object") continue;
+            if (Array.isArray(n.children)) walk(n.children, n.title ? [...path, String(n.title)] : path);
+            else if (opens(String(n.url))) out.push({ title: String(n.title || n.url), url: n.url, folder: path.join(" / ") });
+        }
+    };
+    const list = ((json.trim() ? JSON.parse(json) : {}).trees || {})[profile];
+    walk(Array.isArray(list) ? list : [], []);
+    return out;
+}
+
 /** What asks a Firefox `places.sqlite`. Tags are kept as folders there, so they are left out. */
 const FIREFOX = `SELECT b.title AS title, p.url AS url, CASE WHEN f.guid LIKE '%\\_\\_\\_\\_' ESCAPE '\\' THEN '' ELSE f.title END AS folder
 FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk LEFT JOIN moz_bookmarks f ON f.id = b.parent
@@ -111,4 +127,4 @@ function search(all, query, most) {
     return found.sort((x, y) => x.score - y.score || x.at - y.at).slice(0, most).map((f) => f.b);
 }
 
-module.exports = { FIREFOX, fromChromium, fromFirefox, fromSafari, plist, rows, search };
+module.exports = { FIREFOX, fromChromium, fromArdia, fromFirefox, fromSafari, plist, rows, search };

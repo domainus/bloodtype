@@ -97,8 +97,10 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype ai delete CHAT\|all` | delete a chat, or every chat |
 | `bloodtype ai status` | the OpenCode service, the tool bridge and the current chat |
 | `bloodtype ai tools` | the tools Quick AI offers OpenCode |
-| `bloodtype ai models` | the models OpenCode offers Quick AI, the one it asks with marked |
-| `bloodtype ai model MODEL\|default` | ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's |
+| `bloodtype ai models` | the models Quick AI can ask, by the program it asks with, the one it asks marked |
+| `bloodtype ai model MODEL\|default` | ask with MODEL (provider/model, its id or its name) from the next question on; default follows the program's own |
+| `bloodtype ai engines` | the programs that can answer for Quick AI, the one it asks with marked |
+| `bloodtype ai engine opencode\|claude\|codex\|agy` | have Quick AI ask with OpenCode, Claude Code, Codex or Antigravity, if it's installed |
 | `bloodtype ai attach FILE...` | show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does |
 | `bloodtype ai servers` | the MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with |
 | `bloodtype ai save [N] [TITLE...] [--answer]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned |

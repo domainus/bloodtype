@@ -158,7 +158,7 @@ A small alert in the middle of the screen, over every app, that never takes focu
 
 ### Calendar
 
-The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux the calendar files and links in My Schedule's settings, which are only read.
+The user's calendars and events: on macOS every account set up in Calendar.app (EventKit), on Linux iCloud's (Connect iCloud) and the calendar files and links in My Schedule's settings, which are only read.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -167,12 +167,12 @@ The user's calendars and events: on macOS every account set up in Calendar.app (
 | `Calendar.Calendars()` | `Promise<CalendarInfo[]>` | `calendar` | Every calendar. Rejects without access. |
 | `Calendar.Events(start: number, end: number)` | `Promise<CalendarEvent[]>` | `calendar` | The occurrences overlapping `start`..`end` (milliseconds since 1970), recurring ones expanded, in start order. Rejects without access. |
 | `Calendar.Attendees(id: string)` | `Promise<CalendarAttendee[]>` | `calendar` | Who is invited to the occurrence `id`, the organizer first. Read for one event at a time, so lists stay light. |
-| `Calendar.Save(event: CalendarDraft)` | `Promise<void>` | `calendar.write` | Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendar files are read-only. |
+| `Calendar.Save(event: CalendarDraft)` | `Promise<void>` | `calendar.write` | Adds an event, or changes the one whose `id` is given. People can't be invited this way: macOS lets only Calendar do that. Rejects on Linux, whose calendars are only read. |
 | `Calendar.Delete(id: string)` | `Promise<void>` | `calendar.write` | Deletes the occurrence `id`; the others of a repeating event stay. |
 
 ### Contacts
 
-The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.
+The user's contacts: on macOS every account set up in Contacts.app. Linux has no address book every desktop shares, so there they are iCloud's, only read; until Connect iCloud has an account `Access` is `unsupported` and the rest rejects. What a view with this permission shows stays out of `bloodtype launcher` and Quick AI.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
@@ -442,8 +442,10 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `ai.delete` | `bloodtype` | `done`, `unchanged` | Delete a chat, or every chat. |
 | `ai.status` | nothing | `ai` | The OpenCode service, the tool bridge and the current chat. |
 | `ai.tools` | nothing | `tools` | The tools Quick AI offers OpenCode. |
-| `ai.models` | nothing | `models` | The models OpenCode offers Quick AI, the one it asks with marked. |
-| `ai.model` | `bloodtype` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's. |
+| `ai.models` | nothing | `models` | The models Quick AI can ask, by the program it asks with, the one it asks marked. |
+| `ai.model` | `bloodtype` | `done`, `unchanged` | Ask with MODEL (provider/model, its id or its name) from the next question on; default follows the program's own. |
+| `ai.engines` | nothing | `engines` | The programs that can answer for Quick AI, the one it asks with marked. |
+| `ai.engine` | `bloodtype` | `done`, `unchanged` | Have Quick AI ask with OpenCode, Claude Code, Codex or Antigravity, if it's installed. |
 | `ai.attach` | `bloodtype` | `done`, `unchanged` | Show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does. |
 | `ai.servers` | nothing | `servers` | The MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with. |
 | `widgets.list` | nothing | `widgets` | Every widget the plugins offer, and which show over root search. |
@@ -1375,7 +1377,7 @@ A finished program.
 
 ### CalendarAccess
 
-Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, none is set up in My Schedule's settings.
+Whether Blood Type may read the user's calendars. `notDetermined`: the user hasn't been asked (`Calendar.RequestAccess` asks). `unsupported`: there is no calendar to read; on Linux, iCloud isn't connected and none is set up in My Schedule's settings.
 
 ```ts
 type CalendarAccess = "granted" | "denied" | "notDetermined" | "unsupported";

@@ -2,7 +2,17 @@
 /// that asked and nowhere else; `shows_contacts` is what keeps it from the command line and Quick AI.
 namespace bloodtype
 
-fn contacts_call(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { bloodtype.os.Contacts } fails { bloodtype.os.Refused } {
+fn contacts_call(m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { std.sys.Fs, std.sys.Process, bloodtype.os.Contacts, bloodtype.os.Secrets } fails { bloodtype.os.Refused } {
+    // Linux has no address book its apps share: there they are iCloud's.
+    if !std.os.macos() {
+        let account = icloud_account(text_arg(call, 1))
+        if account is .Some(a) { if !a.contacts { account = .None } }
+        if m is .ContactsCreate { fail bloodtype.os.Refused { why: "Contacts are only read on Linux" } }
+        let access: bloodtype.os.ContactsAccess = if account is .None { .Unsupported } else { .Granted }
+        if m is .ContactsAccess | .ContactsRequestAccess { return .Str(access.name()) }
+        let .Some(a) = account else { fail bloodtype.os.Refused { why: "Connect iCloud to see its contacts" } }
+        return listed([contact_json(c) for c in icloud_contacts(a)?])
+    }
     match m {
         .ContactsAccess => .Str(bloodtype.os.Contacts.access().name())
         .ContactsRequestAccess => .Str(bloodtype.os.Contacts.request().name())

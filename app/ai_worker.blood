@@ -3,7 +3,7 @@
 namespace bloodtype
 
 pub enum AiWork {
-    /// A request to OpenCode.
+    /// A request to OpenCode, or to the program picked instead.
     Work { job: bloodtype.ai.Job }
     /// A read or write of the chats' files in `dir`: these go to the disk worker, in order.
     Store { task: bloodtype.ai.Disk, dir: str, mode: bloodtype.store.Mode }
@@ -38,8 +38,8 @@ pub enum AiWork {
     Watch { sync: bloodtype.ai.Sync }
 }
 
-/// Whether it may wait on a tool, and so goes to the workers kept for that.
-pub fn AiWork.calls(w: AiWork) -> bool { w is .Call { .. } | .Tools { .. } | .LoadTools }
+/// Whether it may wait on a tool or a whole answer, and so goes to the workers kept for that.
+pub fn AiWork.calls(w: AiWork) -> bool { if w is .Work { job } { job.lasts() } else { w is .Call { .. } | .Tools { .. } | .LoadTools } }
 
 pub enum AiLanded {
     Did { event: bloodtype.ai.Event }
@@ -69,7 +69,7 @@ pub fn work_ai(jobs: std.sync.Channel<AiWork>, done: std.sync.Sink<Landed>, link
                 let result: Result<Vec<bloodtype.ai.McpTool>, str> = try { .Ok(link.tools(places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })?) } catch { bloodtype.ai.CantCall { why } => .Err(why.clone()) }
                 land_ai(done, .Ai(.Did { event: .ToolsCame { result } }))
             }
-            .Work { job } => bloodtype.ai.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
+            .Work { job } => link.perform(job, places, { e => land_ai(done, .Ai(.Did { event: e.clone() })) })
             .Store { .. } => {}
             .Point { server } => link.point(server)
             .Clip { window } => if read_clip(session, places.dir, window) is .Some(found) { land_ai(done, .Ai(found)) }

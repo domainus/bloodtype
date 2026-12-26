@@ -59,7 +59,7 @@ test("nothing is asked until a command opens, and nothing read without access", 
   expect((await s.added.search.render()).emptyView.title).toBe("Can't Read Your Contacts");
   expect((await s.added.create.render()).emptyView.title).toBe("Can't Read Your Contacts");
   expect(s.asked).toEqual(["access", "access"]);
-  expect((await service("unsupported").added.search.render()).emptyView.title).toBe("Not on Linux");
+  expect((await service("unsupported").added.search.render()).emptyView.title).toBe("Connect iCloud");
   expect((await service("granted").added.search.render()).items.map((i: any) => i.title)).toEqual(["Ada Lovelace"]);
 });
 

@@ -3,7 +3,8 @@
 Blood Type can list your browser's tabs, read a page and use one for you. It does this through its own
 browser extension. Nothing can touch a page until you turn this on, and every use asks you first.
 
-It works with Chromium browsers (Chrome, Chromium, Brave, Edge, Vivaldi, Arc, Helium) and with Firefox. Safari is left out:
+It works with Chromium browsers (Ardia, Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Arc, Dia, Ask, Comet, Helium, Thorium)
+and with Firefox, LibreWolf and, on macOS, Zen. Safari is left out:
 its extensions must be part of a signed app made with Xcode.
 
 ## Connect a browser

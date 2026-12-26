@@ -385,13 +385,23 @@ fn plugin_rows() -> Vec<Def> {
         }
         Def {
             name: "ai.models", usage: "ai models", example: "ai models"
-            about: "the models OpenCode offers Quick AI, the one it asks with marked"
+            about: "the models Quick AI can ask, by the program it asks with, the one it asks marked"
             plugin: .Read, reply: "models"
         }
         Def {
             name: "ai.model", usage: "ai model MODEL|default", example: "ai model anthropic/claude-sonnet-4-5"
-            about: "ask with MODEL (provider/model, its id or its name) from the next question on; default follows OpenCode's"
+            about: "ask with MODEL (provider/model, its id or its name) from the next question on; default follows the program's own"
             plugin: .Act, args: "{\"model\":\"anthropic/claude-sonnet-4-5\"}"
+        }
+        Def {
+            name: "ai.engines", usage: "ai engines", example: "ai engines"
+            about: "the programs that can answer for Quick AI, the one it asks with marked"
+            plugin: .Read, reply: "engines"
+        }
+        Def {
+            name: "ai.engine", usage: "ai engine opencode|claude|codex|agy", example: "ai engine claude"
+            about: "have Quick AI ask with OpenCode, Claude Code, Codex or Antigravity, if it's installed"
+            plugin: .Act, args: "{\"engine\":\"claude\"}"
         }
         Def {
             name: "ai.attach", usage: "ai attach FILE...", example: "ai attach /tmp/shot.png"

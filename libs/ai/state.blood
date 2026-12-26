@@ -151,6 +151,8 @@ pub struct Outgoing {
     /// For a chat with no session: what its own is forked from, or what a new one begins with.
     pub fork: Option<Fork> = .None
     pub context: Option<Context> = .None
+    /// What was said in it before, for a new session that can't be forked from the one it was said in.
+    pub history: str = ""
 }
 
 /// Everything that can happen to Quick AI.
@@ -219,6 +221,8 @@ pub enum Event {
     /// Delete one chat, or all of them.
     Delete { chat: Option<str>, now_ms: u64 }
     PickModel { pick: Pick }
+    /// Ask with another program from now on.
+    PickEngine { engine: Engine }
     /// The plugin that `Ai.save_command` made is written: keep its program.
     SavedCommand { program: Program }
     /// A headless question, with no tools when it's `bare`. The caller numbers it, and `Effect.Settle` answers under that number.
@@ -253,7 +257,11 @@ pub enum Event {
     Trouble { why: str }
     Prepared { id: u64, result: Result<Attachment, str> }
     ModelsChanged
-    ModelsCame { result: Result<Catalog, str> }
+    ModelsCame { result: Result<Catalog, str>, engine: Engine = .OpenCode }
+    /// The programs on this computer that can answer.
+    EnginesCame { found: Vec<Engine> }
+    /// Where the program picked instead of OpenCode is, if it's there.
+    Found { engine: Engine, program: Option<str> }
     ServersCame { result: Result<Vec<McpServer>, str> }
     ToolsCame { result: Result<Vec<McpTool>, str> }
     Bridge { state: bloodtype.control.AiBridge }
@@ -297,6 +305,10 @@ pub enum Effect {
 pub enum Job {
     /// Find the service, or start it.
     Connect
+    /// Look for the program picked instead of it.
+    Find { engine: Engine }
+    /// Look which programs there are.
+    FindEngines
     Send { server: Server, out: Outgoing }
     SendHeadless { server: Server, ask: u64, model: Option<ModelRef>, prompt: str, bare: bool }
     Interrupt { server: Server, session: str }
@@ -360,7 +372,15 @@ pub fn short_title(title: str) -> str {
 
 /// Everything Quick AI holds.
 pub struct Ai {
+    /// What answers: OpenCode's service, or the program picked instead (`via`).
     pub service: Service = .Unknown
+    pub via: Engine = .OpenCode
+    /// The ones on this computer.
+    pub engines: Vec<Engine> = []
+    /// OpenCode's service while another program answers: MCP servers are still its.
+    priv aside: Service = .Unknown
+    /// The model picked in each program.
+    priv picks: Map<str, Pick> = Map.new()
     /// The chat showing.
     pub live: Live
     /// Chats that keep answering while another shows, oldest first. One that ended stays until

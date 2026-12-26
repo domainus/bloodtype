@@ -1,0 +1,6 @@
+/// `bloodtype.dav`: what a calendar or contacts server (CalDAV, RFC 4791; CardDAV, RFC 6352) is asked and
+/// what it answers. Pure: the app sends the text.
+Package {
+    name: "bloodtype.dav"
+    deps: [Dep { name: "xml" }]
+}

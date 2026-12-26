@@ -10,10 +10,21 @@ const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy
 module.exports = plugin.defineLauncher((ctx) => {
     const Contacts = ctx.GetService("Contacts");
     const Toast = ctx.GetService("Toast");
+    const BloodType = ctx.GetService("BloodType");
+    // Elsewhere they are iCloud's, which are only read (`plugins/icloud`).
+    const mac = ctx.GetService("Environment").Get().platform === "macos";
 
     /** What shows without access. @param {ContactsAccess} access @returns {ViewData} */
     function closed(access) {
-        if (access === "unsupported") return { kind: "list", emptyView: { icon: { symbol: "contact" }, title: "Not on Linux", description: "Linux desktops share no address book Blood Type could read." } };
+        if (access === "unsupported") {
+            return {
+                kind: "list",
+                emptyView: {
+                    icon: { symbol: "contact" }, title: "Connect iCloud", description: "Linux desktops share no address book, so Blood Type reads the one in iCloud.",
+                    actions: [{ id: "icloud", title: "Connect iCloud" }],
+                },
+            };
+        }
         return {
             kind: "list",
             emptyView: {
@@ -47,11 +58,16 @@ module.exports = plugin.defineLauncher((ctx) => {
                     metadata: people.facts(c),
                     actions: people.actions(c),
                 })),
-                actions: [{ kind: "Push", view: "create", title: "Create Contact", shortcut: "cmd+n" }],
-                emptyView: { icon: { symbol: "contact" }, title: "No Contacts", actions: [{ kind: "Push", view: "create", title: "Create Contact" }] },
+                actions: mac ? [{ kind: "Push", view: "create", title: "Create Contact", shortcut: "cmd+n" }] : [],
+                emptyView: { icon: { symbol: "contact" }, title: "No Contacts", actions: mac ? [{ kind: "Push", view: "create", title: "Create Contact" }] : [] },
             };
         },
+        async onAction(action) {
+            if (action === "icloud") await BloodType.Run("run", { action: "plugin:icloud.connect" });
+        },
     });
+
+    if (!mac) return;
 
     /** What the form showed last. */
     const NEW = { phone: 1, email: 1, url: 1 };
