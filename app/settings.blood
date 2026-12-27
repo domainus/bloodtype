@@ -66,6 +66,10 @@ pub struct Settings {
     pub picker: Picker = .Closed
     pub menu: SettingsMenu = .Shut
     pub uninstall: Uninstall = .Idle
+    /// Currently opened extension id in Settings → Extensions (`.None` = list view).
+    pub extension: Option<str> = .None
+    /// Filter field on the Extensions list.
+    pub ext_filter: ui.TextField = ui.TextField {}
     pub edits: Vec<Edit> = []
     pub reach: Reach = .Nowhere
     /// Asked for while it is open: its window comes to the front at its next turn.
@@ -179,7 +183,9 @@ pub fn open_settings(mut s: State, tab: Tab) {
     s.settings.notice = .None
     s.settings.back = []
     s.settings.forward = []
+    s.settings.extension = .None
     s.settings.search.set("")
+    s.settings.ext_filter.set("")
 }
 
 /// "Set Hotkey…": Settings → Hotkeys, listening for `action`'s chord.
@@ -196,11 +202,18 @@ fn show_tab(mut s: State, tab: Tab) {
         s.settings.forward = []
         s.settings.tab = tab
     }
+    if tab is .Extensions { s.settings.extension = .None }
     s.settings.notice = .None
 }
 
 /// Through the tabs visited: `s.settings.back`, or forward again.
 priv fn travel(mut s: State, back: bool) {
+    if back && s.settings.tab is .Extensions && s.settings.extension.is_some() {
+        s.settings.extension = .None
+        s.settings.menu = .Shut
+        s.settings.notice = .None
+        return
+    }
     let now = s.settings.tab
     let to = try { if back { s.settings.back.pop()? } else { s.settings.forward.pop()? } } catch { std.NotFound { .. } => return }
     if back { s.settings.forward.push(now) } else { s.settings.back.push(now) }

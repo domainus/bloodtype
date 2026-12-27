@@ -3,6 +3,10 @@ namespace bloodtype
 
 /// What the user says about a plugin, from its card or from the command line.
 pub enum PluginEdit {
+    /// Open one extension's settings page (`.Some(id)`), or return to the Extensions list (`.None`).
+    Select { plugin: Option<str> }
+    /// Filter field on the Extensions list.
+    Filter { change: ui.FieldChange }
     Enable { plugin: str, on: bool }
     /// "Uninstall…" was pressed; it asks again in place.
     AskUninstall { plugin: str }
@@ -21,26 +25,42 @@ pub enum PluginEdit {
 
 pub fn edit_plugin(mut s: State, move does: PluginEdit) {
     match move does {
-        .Enable { plugin, on } => s.settings.notice = .Some(words_of(enable_plugin(mut s, plugin, on)))
+        .Select(plugin) => {
+            s.settings.extension = plugin
+            s.settings.menu = .Shut
+            s.settings.uninstall = .Idle
+            s.settings.notice = .None
+        }
+        .Filter(change) => { let _ = s.settings.ext_filter.apply_change(change) }
+        .Enable { plugin, on } => {
+            if !on && s.settings.extension == .Some(plugin.clone()) { s.settings.extension = .None }
+            s.settings.notice = .Some(words_of(enable_plugin(mut s, plugin, on)))
+        }
         .AskUninstall(plugin) => s.settings.uninstall = .Confirming(plugin)
         .KeepIt => s.settings.uninstall = .Idle
-        .Uninstall(plugin) => { s.settings.uninstall = .Idle; s.settings.notice = .Some(words_of(uninstall_plugin(mut s, plugin))) }
+        .Uninstall(plugin) => {
+            s.settings.uninstall = .Idle
+            if s.settings.extension == .Some(plugin.clone()) { s.settings.extension = .None }
+            s.settings.notice = .Some(words_of(uninstall_plugin(mut s, plugin)))
+        }
         .Grant { plugin, permission, allow } => { let _ = set_consent(mut s, plugin, permission, allow) }
         .Pref { plugin, id, value } => set_pref(mut s, plugin, id, value)
-        .Typed { plugin, id, change } => {
-            let text: Option<str> = .None
-            for i in 0..s.settings.edits.len() {
-                if s.settings.edits[i].plugin == plugin && s.settings.edits[i].id == id {
-                    if is_secret(s, plugin, id) { let _ = s.settings.edits[i].secret.apply(change) }
-                    else if s.settings.edits[i].typed.apply_change(change) is .Changed { text = .Some(s.settings.edits[i].typed.value.clone()) }
-                }
-            }
-            if text is .Some(now) { set_pref(mut s, plugin, id, .Str(now)) }
-        }
+        .Typed { plugin, id, change } => type_pref(mut s, plugin, id, change)
         .KeepSecret { plugin, id } => keep_secret(mut s, plugin, id)
         .RunTask(key) => if run_task(mut s, key, .None) is .Err(why) { s.settings.notice = .Some(why) }
         .SwitchTask { key, on } => if switch_task(mut s, key, on) is .Err(why) { s.settings.notice = .Some(why) }
     }
+}
+
+priv fn type_pref(mut s: State, plugin: str, id: str, change: ui.FieldChange) {
+    let text: Option<str> = .None
+    for i in 0..s.settings.edits.len() {
+        if s.settings.edits[i].plugin == plugin && s.settings.edits[i].id == id {
+            if is_secret(s, plugin, id) { let _ = s.settings.edits[i].secret.apply(change) }
+            else if s.settings.edits[i].typed.apply_change(change) is .Changed { text = .Some(s.settings.edits[i].typed.value.clone()) }
+        }
+    }
+    if text is .Some(now) { set_pref(mut s, plugin, id, .Str(now)) }
 }
 
 /// A reply's words, for the notice line.
