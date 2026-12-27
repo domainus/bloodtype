@@ -11,7 +11,7 @@ const RUNTIME = join(TOOL, "runtime"), BUN = join(TOOL, "bun");
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /** Module → shim, whoever imports it. */
-const OWN: Record<string, string> = { "@raycast/api": "api", "@raycast/utils": "utils", react: "react", "react/jsx-runtime": "jsx-runtime", "react/jsx-dev-runtime": "jsx-runtime" };
+const OWN: Record<string, string> = { "@raycast/api": "api", "@vicinae/api": "api", "@raycast/utils": "utils", react: "react", "react/jsx-runtime": "jsx-runtime", "react/jsx-dev-runtime": "jsx-runtime" };
 const SHIMS: Record<string, string> = { ...OWN, "node-fetch": "node-fetch", "cross-fetch": "node-fetch" };
 const NODE = ["path", "fs", "fs/promises", "os", "crypto", "child_process", "util", "url", "buffer", "events", "process", "querystring", "string_decoder", "timers", "timers/promises"];
 const NODE_OTHERS = [

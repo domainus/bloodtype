@@ -85,6 +85,12 @@ export async function clearSearchBar(): Promise<void> { host.navigate({ clearSea
 
 export async function open(target: string, app?: any): Promise<void> { return openTarget(String(target), appOf(app)); }
 export async function showInFinder(path: string): Promise<void> { return host.call("Files", "Reveal", String(path)); }
+/** `@vicinae/api` only: runs a program in a new terminal window, and waits for neither. */
+export async function runInTerminal(args: string[], options: { workingDirectory?: string; hold?: boolean } = {}): Promise<void> {
+  const held = options.hold ? ["sh", "-c", '"$@"; printf "\\n[Enter closes this window] "; read -r _', "sh"] : [];
+  const ran = await host.call("Process", "Run", "sh", ["-c", 'command -v xdg-terminal-exec >/dev/null || exit 1; setsid xdg-terminal-exec "$@" >/dev/null 2>&1 </dev/null &', "sh", ...held, ...args.map(String)], options.workingDirectory ? { cwd: options.workingDirectory } : {});
+  if (ran.status !== 0) throw new Error("runInTerminal needs xdg-terminal-exec, which Linux desktops have.");
+}
 export async function trash(path: any): Promise<void> { return host.call("Files", "Trash", Array.isArray(path) ? path.map(String) : String(path)); }
 
 export const Clipboard = {

@@ -45,6 +45,7 @@ On an image-based system Blood Type also keeps the index `plocate` reads, in `~/
 | Show Desktop | `gdbus`, and KWin's own shortcut | Plasma only. |
 | Lock, sleep, restart, shut down, log out | `loginctl`, `systemctl` | |
 | Screen saver | `xdg-screensaver` | |
+| Caffeinate | `systemd-inhibit`, on GNOME `gnome-session-inhibit` too | While it is on, a laptop stays awake with its lid closed, and Sleep is refused. |
 | Trash | `gio` | |
 | Volume | `wpctl` (WirePlumber) | |
 | File search | `plocate` or `locate` | As fresh as its last `updatedb`. Set Up Linux Tools installs it. |

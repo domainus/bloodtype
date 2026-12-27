@@ -12,7 +12,7 @@ const USES: [string, RegExp][] = [
   ["browser", /\bBrowserExtension\b/],
   ["menubar", /\bMenuBarExtra\b/],
   ["selection", /\bgetSelected(Text|FinderItems)\b/],
-  ["process", /["'](node:)?(child_process|fs|fs\/promises)["']|\brunAppleScript\b|\buseExec\b|\bprocess\.kill\b/],
+  ["process", /["'](node:)?(child_process|fs|fs\/promises)["']|\brunAppleScript\b|\buseExec\b|\brunInTerminal\b|\bprocess\.kill\b/],
   ["bloodtype", /\blaunchCommand\b|\bopen(Extension|Command)Preferences\b|\bAI\.ask\b/],
 ];
 const FETCHES = /\bfetch\s*\(|\buse(Fetch|StreamJSON)\b|["'](node-fetch|cross-fetch)["']/;

@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "caffeinate"
+name = "Caffeinate"
+version = "0.1.0"
+contract = "0.4"
+description = "Keeps the computer awake: until you turn it off, for a while, or while an app runs."
+permissions = ["process", "bloodtype", "apps", "menubar"]

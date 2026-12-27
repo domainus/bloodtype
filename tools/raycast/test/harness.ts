@@ -1,6 +1,6 @@
 // Runs a built plugin under Blood Type's own runtime.js, as the app does, but in Bun's engine.
 // libs/plugins/raycast_generated_tests.blood runs the fixture in Psychoscript itself.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { build, write, type Built, type Way } from "../src/build";
@@ -129,7 +129,8 @@ export function startWritten(dir: string, world: World = {}, programs = new Prog
 /** One of Blood Type's own plugins, from its folder. */
 export function startFolder(dir: string, world: World = {}): Promise<Running> {
   const manifest = Bun.TOML.parse(readFileSync(join(dir, "plugin.toml"), "utf8")) as any;
-  return run(manifest.id, manifest.permissions || [], Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(join(dir, f), "utf8")])), world);
+  const scripts = (folder: string, prefix = "") => (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".js")).map((f) => [prefix + f, readFileSync(join(folder, f), "utf8")]);
+  return run(manifest.id, manifest.permissions || [], Object.fromEntries([...scripts(dir), ...scripts(join(dir, "../shared"), "../shared/")]), world);
 }
 
 async function run(id: string, permissions: string[], modules: Record<string, string>, world: World): Promise<Running> {

@@ -101,6 +101,13 @@ Blood Type sees the new folder and starts the plugin. `bloodtype plugins reload`
 `bloodtype plugins save ID DIR` works too, but it sends only `.js`, `.toml`, `.json` and `.md` files.
 The images in `assets/` are left out, so use it only for an extension that has none.
 
+## Vicinae's extensions
+
+[Vicinae](https://vicinae.com) has the same API under the name `@vicinae/api`, and most of its extensions build the same way
+from their source folder. For one of which only the built form is there (`~/.local/share/vicinae/extensions/<name>`),
+make a folder with its `package.json` and `assets/`, and put its `.js` files into `src/`. `runInTerminal` works on Linux with
+`xdg-terminal-exec`.
+
 ## The manifest
 
 | `package.json` | In Blood Type |

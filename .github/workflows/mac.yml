@@ -57,10 +57,10 @@ jobs:
           path: .blood
           key: blood-0.0.22-mac-${{ github.sha }}
 
-  # Only when no Mac came: a real failure stays one.
+  # Only when no Mac came: a real failure stays one. GitHub calls such a job cancelled, not failed.
   again:
     needs: mac
-    if: failure() && github.run_attempt < 5
+    if: always() && needs.mac.result != 'success' && github.run_attempt < 5
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -69,6 +69,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
+          REF: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          # A newer push took this run's place.
+          [ "$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)" = "$SHA" ] || exit 0
           steps=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name == "mac") | .steps | length] | add')
           [ "$steps" != 0 ] || gh workflow run mac-again.yml -f run="$RUN"

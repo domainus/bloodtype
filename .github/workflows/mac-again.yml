@@ -23,4 +23,4 @@ jobs:
     steps:
       - run: |
           gh run watch "$RUN" --interval 10 > /dev/null || true
-          gh run rerun "$RUN" --failed
+          gh run rerun "$RUN"

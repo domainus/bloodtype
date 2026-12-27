@@ -24,6 +24,7 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [Translate](https://manual.raycast.com/translate) | New: through Quick AI or a LibreTranslate server of yours | Yes |
 | [Widgets](https://manual.raycast.com/widgets) | New: next event, now playing, weather, focus | Yes |
 | [Auto Quit](https://manual.raycast.com/auto-quit) | New: 5 minutes to 8 hours for each app, set from the app's row too. It waits while the app plays or records (macOS 14.2) | No |
+| Coffee, an extension | Built in as Caffeinate: until you turn it off, for a time, until a time, or while an app runs | Yes, by `systemd-inhibit` |
 | Deeplinks | New: `bloodtype://`, which asks before it runs anything | While Blood Type is running |
 | [Browser](https://manual.raycast.com/browser-extension) | Bookmarks, history and tabs without an extension. New: an extension ([browser.md](browser.md)) to read a page and, off until you turn it on, to use one: asked for each site and task, and again before it sends, buys, posts or deletes. Chromium browsers; Firefox forgets it on quitting; no Safari | Yes; Flatpak browsers need a permission you give |
 | [AI Commands](https://manual.raycast.com/ai/ai-commands), [presets](https://manual.raycast.com/ai/presets) | New: twelve ready-made ones and your own, each with its instructions and model | Yes |

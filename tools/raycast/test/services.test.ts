@@ -139,6 +139,13 @@ test("path, crypto and the globals Psychoscript lacks", async () => {
   expect(said[5]).toEqual([true, "object", "object", "darwin"]);
 });
 
+test("Vicinae's extensions import the same API by its own name", async () => {
+  const { p } = await run(`import { runInTerminal } from "@vicinae/api";`, `await runInTerminal(["htop", "-d", "5"], { workingDirectory: "/tmp" }); await runInTerminal(["ls"], { hold: true });`, { answer: (m) => (m === "Process.Run" ? { status: 0, stdout: "", stderr: "" } : null) });
+  const [plain, held] = p.called("Process.Run");
+  expect([plain[1].slice(2), plain[2]]).toEqual([["sh", "htop", "-d", "5"], { cwd: "/tmp" }]);
+  expect([held[1][3], held[1].at(-1)]).toEqual(["sh", "ls"]);
+});
+
 test("the rest of the API", async () => {
   const { p, said, nav } = await run(`import { AI, environment, getApplications, getFrontmostApplication, getSelectedText, launchCommand, LaunchType, open, trash } from "@raycast/api";`, `
     say([await getSelectedText(), (await getFrontmostApplication()).name, await getApplications(), await AI.ask("hm")]);
