@@ -122,7 +122,8 @@ priv fn search_row(s: State, side: f32, mut look: kit.Look, mut v: ui.View<Msg>)
             if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if !page.shows.is_form() && !page.shows.has_rows() { return } } }
             let typed = s.query.value.clone()
             let hint = if s.stack.is_empty() { ROOT_HINT } else { view_hint(s, s.stack[s.stack.len() - 1]) }
-            kit.label(look, mut v, "still", if typed.is_empty() { hint } else { typed }, st.types.search, if typed.is_empty() { .TertiaryText } else { .Text }, .Fill)
+            // Where a field has its hint: clear of its caret.
+            v.row("still", ui.Box { w: .Fill, pad: ui.Insets { left: if typed.is_empty() { 2.0 } else { 0.0 }, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => kit.label(look, mut v, "text", if typed.is_empty() { hint } else { typed }, st.types.search, if typed.is_empty() { .TertiaryText } else { .Text }, .Fill) }
             return
         }
         if !s.stack.is_empty() && !(s.phase is .Arguments(_)) { view_bar(s, s.stack[s.stack.len() - 1], mut look, mut v); return }
@@ -185,7 +186,7 @@ priv fn page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     match frame.content {
         // The sweep under the search field says it's loading; the body stays calm.
         .Loading => {}
-        .Failed(why) => kit.empty_mark(mut look, mut v, "bloodtype-cross", true, "${frame.title} Couldn't Open", why)
+        .Failed(why) => kit.empty_mark(mut look, mut v, "bloodtype-cross", true, "${frame.title} Couldn't Open", bloodtype.views.plain(why))
         .Ready(page) => if page.shows.kind is .Detail { markdown, metadata } { detail(s, markdown, metadata, mut look, mut v) } else if page.shows.is_form() { form(s, page, mut look, mut v) } else if s.rows.is_empty() { empty(s, page.shows, mut look, mut v) } else if splits(s) { split(s, mut look, mut v) } else { rows(s, mut look, mut v, look.style.list_inset) }
     }
 }
@@ -237,13 +238,13 @@ priv fn foot(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             // The action bar's hard shadow falls into the band's margin.
             let drop = std.num.min(st.drop(kit.BAR_DROP), st.bar_inset)
             let edge = st.bar_inset - drop
-            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset + 8.0, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
+            v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: st.bar_inset, top: 0.0, right: edge, bottom: edge, specified: true } }) { mut v =>
                 v.row("pill", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: drop, specified: true } }) { mut v =>
                     if s.host.toasts.now is .Some(t) { draw_toast(s, t, mut look, mut v) }
                     else if !s.stack.is_empty() { command_pill(s, mut look, mut v) }
                 }
                 v.spacer("space", .Fill, .Fixed(1.0))
-                kit.action_bar(mut look, mut v, hints(s), { i => .ClickHint(i) })
+                kit.action_bar(mut look, mut v, hints(s), { i => .ClickHint(i) }, s.phase is .Actions { .. })
             }
         }
     }
@@ -351,7 +352,7 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
                                     }) }
                                 }
                                 .Heading(n) => v.col_at("line", i, ui.Box { style }) { mut v => kit.menu_heading(look, mut v, s.actions[n].heading.clone() ?? "", "section") }
-                                _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
+                                _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.menu_rule(look, mut v, "rule") }
                             }
                         }
                     }
@@ -360,7 +361,7 @@ priv fn menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: u64) {
             }
             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ScrollMenu(dy)), _ => .Pass } }
             v.spacer("below", .Fill, .Fixed(kit.MENU_PAD))
-            kit.rule(look, mut v, "rule", raised)
+            kit.menu_rule(look, mut v, "rule")
             v.row("find-row", ui.Box { h: .Fixed(kit.MENU_FIND_H), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 kit.field(look, mut v, "find", if sub is .Some(_) { "Search…" } else { "Search for actions…" }, s.find, look.style.types.body, { move change => .Found(change) })
             }

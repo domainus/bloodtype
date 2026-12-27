@@ -49,11 +49,11 @@ priv const SWATCH_W: f32 = 100.0
 
 priv fn themes_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.section(mut look, mut v, "Appearance") { mut look, mut v =>
-        kit.setting(mut look, mut v, "mode", kit.Words { title: "Appearance", about: "Follow the system, or always use light or dark.", first: true }) { mut look, mut v =>
+        kit.setting(mut look, mut v, "mode", kit.Words { title: "Appearance", about: "Follow the system, or pick one.", first: true }) { mut look, mut v =>
             let now: u64 = match s.theme.themes.choice.mode { .System => 0, .Light => 1, .Dark => 2 }
             kit.segments(mut look, mut v, "modes", ["System", "Light", "Dark"], now, { i => .Settings(.Mode(match i { 0 => .System, 1 => .Light, _ => .Dark })) })
         }
-        kit.setting(mut look, mut v, "motion", kit.Words { title: "Motion", about: "Follow the system's Reduce Motion, or choose. Less keeps fades and stops things travelling." }) { mut look, mut v =>
+        kit.setting(mut look, mut v, "motion", kit.Words { title: "Motion", about: "Less keeps fades and stops things travelling." }) { mut look, mut v =>
             let now: u64 = match s.theme.themes.choice.motion { .System => 0, .Full => 1, .Less => 2, .Off => 3 }
             kit.segments(mut look, mut v, "motions", ["System", "Full", "Less", "Off"], now, { i => .Settings(.Motion(match i { 0 => .System, 1 => .Full, 2 => .Less, _ => .Off })) })
         }

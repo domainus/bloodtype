@@ -54,8 +54,7 @@ priv fn extensions_index(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         kit.section(mut look, mut v, "Disabled") { mut look, mut v =>
             for k in 0..off_ids.len() {
                 let m = s.plugins.off[off_ids[k]]
-                let builtin = s.plugins.builtin.contains(m.id)
-                kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: origin(builtin), first: k == 0 }) { mut look, mut v => manage(s, m.id, builtin, false, look, mut v, kit.card_ground(look)) }
+                kit.plain_row(mut look, mut v, "off-${m.id}", k == 0, { mut look, mut v => off_line(s, m.id, m.name, mut look, mut v) }, UNDER)
             }
         }
     }
@@ -87,16 +86,51 @@ priv fn matches_filter(id: str, name: str, desc: str, q: str) -> bool {
     std.text.lower(name).contains(needle) || std.text.lower(id).contains(needle) || std.text.lower(desc).contains(needle)
 }
 
-/// One scannable row on the Extensions index; clicking "Settings ›" opens that extension's page.
+/// How far the lines between extensions stand in from their card's edge: under the names.
+priv const UNDER: f32 = 40.0
+
+/// One scannable row on the Extensions index; a click opens that extension's page.
 priv fn extension_row(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
     let id = p.manifest.id.clone()
+    kit.plain_row(mut look, mut v, "ext-${id}", first, { mut look, mut v => extension_line(s, p, tasks, mut look, mut v) }, UNDER)
+}
+
+priv fn extension_line(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>) {
+    let id = p.manifest.id.clone()
     let ground = kit.card_ground(look)
+    let caption = look.style.types.caption
     let pending = pending_permissions(s, p)
-    let about = extension_summary(p, tasks)
-    let state = if pending == 0 { "" } else if pending == 1 { "1 permission asks first" } else { "${pending} permissions ask first" }
-    kit.setting(mut look, mut v, "ext-${id}", kit.Words { title: p.manifest.name.clone(), about, state, ink: .Orange, first }) { mut look, mut v =>
-        kit.switch(look, mut v, "switch", true, .Some(plugin_msg(.Enable { plugin: id.clone(), on: false })), ground)
-        kit.push(look, mut v, "open", "Settings ›", .Some(plugin_msg(.Select(.Some(id.clone())))), ground)
+    v.on_click(plugin_msg(.Select(.Some(id.clone()))))
+    extension_tile(s, id, mut look, mut v, ground)
+    v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+        kit.label(look, mut v, "name", p.manifest.name, look.style.types.body, .Text, .Fill)
+        kit.label(look, mut v, "about", extension_summary(p, tasks), caption, .SecondaryText, .Fill)
+        if pending > 0 { kit.label(look, mut v, "state", if pending == 1 { "1 permission asks first" } else { "${pending} permissions ask first" }, caption, .Orange, .Fill) }
+    }
+    kit.switch(look, mut v, "switch", true, .Some(plugin_msg(.Enable { plugin: id.clone(), on: false })), ground)
+    settings_tip(s, mut v, "Turn this plugin off")
+    look.icons.draw(mut v, "chevron", "bloodtype-settings-forward", 12.0, look.palette.rgba(.TertiaryText))
+}
+
+/// One that is off isn't loaded: all that is known of it is its name.
+priv fn off_line(s: State, id: str, name: str, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let (ground, builtin) = (kit.card_ground(look), s.plugins.builtin.contains(id))
+    extension_tile(s, id, mut look, mut v, ground)
+    v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+        kit.label(look, mut v, "name", name, look.style.types.body, .SecondaryText, .Fill)
+        kit.label(look, mut v, "about", origin(builtin), look.style.types.caption, .SecondaryText, .Fill)
+    }
+    manage(s, id, builtin, false, look, mut v, ground)
+}
+
+/// The extension's own mark on a tile, or a puzzle piece's.
+priv fn extension_tile(s: State, id: str, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
+    let tile = look.palette.over(ground, .Control)
+    let style = v.style(ui.Style { radius: std.num.min(look.style.icon_radius + 1.0, 14.0), corners: look.style.corners.shape(), bg: .Some(tile) })
+    let mark = plugin_mark(s, id)
+    v.row("tile", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+        if mark is .None { look.icons.draw(mut v, "mark", "bloodtype-settings-puzzle", 16.0, look.palette.rgba(.SecondaryText)) }
+        else { icon(s, mut look, mut v, "mark", mark, Slot.square(20.0, tile)) }
     }
 }
 
@@ -129,9 +163,11 @@ priv fn extension_detail(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View
     let mine = [i for i in 0..tasks.len() if tasks[i].plugin == id]
 
     v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-        kit.push(look, mut v, "back", "‹ Extensions", .Some(plugin_msg(.Select(.None))), ground)
-        kit.keys(mut look, mut v, [origin(p.builtin), "v${p.manifest.version}"], ground)
-        v.spacer("space", .Fill, .Fixed(1.0))
+        extension_tile(s, id, mut look, mut v, ground)
+        v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+            kit.label(look, mut v, "name", p.manifest.name, look.style.types.section, .Text, .Fill)
+            kit.label(look, mut v, "about", "${origin(p.builtin)} · Version ${p.manifest.version}", look.style.types.caption, .SecondaryText, .Fill)
+        }
         manage(s, id, p.builtin, true, look, mut v, ground)
     }
     if p.manifest.description is .Some(desc) {
@@ -166,7 +202,7 @@ priv fn extension_detail(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View
 }
 
 /// Where a plugin comes from.
-priv fn origin(builtin: bool) -> str { if builtin { "built-in" } else { "user" } }
+priv fn origin(builtin: bool) -> str { if builtin { "Built in" } else { "Added by you" } }
 
 /// A plugin's switch, and "Uninstall…" for the user's own.
 priv fn manage(s: State, id: str, builtin: bool, on: bool, look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
@@ -247,7 +283,7 @@ priv fn pref_control(s: State, plugin: str, p: bloodtype.plugins.Preference, mut
         _ => for one in s.settings.edits {
             if one.plugin != plugin || one.id != p.id { continue }
             let secret = p.kind == "secret"
-            kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, if secret { one.secret.shown } else { one.typed }, .Fixed(260.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
+            kit.boxed_field(look, mut v, "edit", if secret { "Stored in the system keychain" } else { "" }, if secret { one.secret.shown } else { one.typed }, .Fixed(210.0), { move change => plugin_msg(.Typed { plugin: plugin.clone(), id: p.id.clone(), change }) })
             if secret { v.on_key(.Enter, ui.Mods {}, plugin_msg(.KeepSecret { plugin: plugin.clone(), id: p.id.clone() })) }
         }
     }

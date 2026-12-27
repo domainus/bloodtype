@@ -188,9 +188,37 @@ priv fn compare(s: Shelf, i: u32, t: Shelf, j: u32) -> Ordering {
     let b = t.items[j]
     if a.priority != b.priority { return b.priority.cmp(a.priority) }
     if a.lead != b.lead { return a.lead.cmp(b.lead) }
-    let by_title = s.title(i).cmp(t.title(j))
+    let by_title = natural(s.title(i), t.title(j))
     if !(by_title is .Equal) { return by_title }
     a.key.cmp(b.key)
+}
+
+/// The order of two names, with a number in both at the same place by its size: 25% before 100%.
+priv fn natural(a: [u8], b: [u8]) -> Ordering {
+    let i: u64 = 0
+    while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
+    // Back to where the number they differ in starts.
+    let from = i
+    while from > 0 && is_digit(a[from - 1]) { from -= 1 }
+    let (x, y) = (digits(a, from), digits(b, from))
+    if x > 0 && y > 0 && x != y && a[from] != 0x30 && b[from] != 0x30 { return x.cmp(y) }
+    a.cmp(b)
+}
+
+@inline
+priv fn is_digit(c: u8) -> bool { c >= 0x30 && c <= 0x39 }
+
+/// How many digits stand at `from`.
+priv fn digits(t: [u8], from: u64) -> u64 {
+    let end = from
+    while end < t.len() && is_digit(t[end]) { end += 1 }
+    end - from
+}
+
+test "numbers in names sort by size" {
+    let titles = ["Set Volume to 100%", "Set Volume to 25%", "Set Volume to 0%", "Set Volume to 5%", "Set Volume"]
+    let s = Shelf.new([Entry { key: t.clone(), title: t.clone() } for t in titles])
+    assert [titles[i.to_u64()].clone() for i in s.sorted] == ["Set Volume", "Set Volume to 0%", "Set Volume to 5%", "Set Volume to 25%", "Set Volume to 100%"]
 }
 
 /// Sets, or clears, the alias of item `i`.

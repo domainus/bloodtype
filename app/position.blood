@@ -57,7 +57,7 @@ pub fn reset_position(mut s: State) {
 }
 
 /// The displays the launcher can open on, as Settings lists them.
-const SHOW_ON: [(bloodtype.control.ShowOn, str); 3] = [(.Mouse, "Screen with mouse"), (.Window, "Screen with active window"), (.Main, "Main screen")]
+const SHOW_ON: [(bloodtype.control.ShowOn, str); 3] = [(.Mouse, "Display with pointer"), (.Window, "Display with active window"), (.Main, "Main display")]
 
 fn show_on_title(on: bloodtype.control.ShowOn) -> str {
     for (which, title) in SHOW_ON { if which == on { return title.clone() } }

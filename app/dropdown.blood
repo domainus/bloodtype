@@ -82,7 +82,7 @@ pub fn layout_choices(mut s: State) {
     }
     let most = s.style.panel_h() - s.style.search_height - s.style.foot_height() - kit.MENU_FIND_H - 12.0
     let all = Lines.new(move lines, move heights, 0.0, 0.0)
-    let view = std.num.min(all.total(), most)
+    let view = all.peek(most)
     s.menu = Lines.new(std.mem.replace(mut all.lines, []), std.mem.replace(mut all.heights, []), view, 0.0)
 }
 
@@ -117,7 +117,7 @@ pub fn dropdown_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, picked: 
             v.row("find-row", ui.Box { h: .Fixed(kit.MENU_FIND_H), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 kit.field(look, mut v, "find", "Search…", s.find, look.style.types.body, { move change => .Found(change) })
             }
-            kit.rule(look, mut v, "rule", raised)
+            kit.menu_rule(look, mut v, "rule")
             v.spacer("above", .Fill, .Fixed(6.0))
             v.stack("wheel", ui.Box { w: .Fill, h: .Fixed(lines_h) }) { mut v =>
                 if empty {
@@ -173,6 +173,6 @@ priv fn choice_line(s: State, d: bloodtype.views.Dropdown, mut look: kit.Look, m
                 }
             }
         }
-        _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.rule(look, mut v, "rule", raised) }
+        _ => v.col_at("line", i, ui.Box { style, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => kit.menu_rule(look, mut v, "rule") }
     }
 }

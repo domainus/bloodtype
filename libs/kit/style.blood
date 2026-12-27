@@ -112,11 +112,11 @@ pub struct Types {
     /// A result row's title.
     pub row: Type = Type { size: 14.0 }
     /// A result row's subtitle.
-    pub row_detail: Type = Type { size: 14.0 }
+    pub row_detail: Type = Type { size: 13.0 }
     /// What a row is (Command, Application), at its right.
-    pub kind: Type = Type { size: 14.0 }
+    pub kind: Type = Type { size: 13.0 }
     /// Section headings over the launcher's rows.
-    pub heading: Type = Type { size: 12.5, weight: 450.0 }
+    pub heading: Type = Type { size: 12.0, weight: 600.0 }
     /// The calculator's question and answer.
     pub hero: Type = Type { size: 28.0, weight: 500.0 }
     /// Plain text: settings, menus, forms.
@@ -125,8 +125,8 @@ pub struct Types {
     pub label: Type = Type { size: 12.0, weight: 500.0 }
     /// Small titles (an empty list's).
     pub title: Type = Type { size: 13.0, weight: 600.0 }
-    /// Shortcut keycaps and chips.
-    pub cap: Type = Type { size: 12.0, weight: 450.0 }
+    /// Shortcuts and chips.
+    pub cap: Type = Type { size: 13.0 }
     /// The action bar's labels.
     pub bar: Type = Type { size: 12.5, weight: 450.0 }
     /// Settings' push buttons.
@@ -172,10 +172,11 @@ pub struct Style {
     pub card_height: f32 = 124.0
     pub control_radius: f32 = 13.0
     pub control_border: f32 = 0.0
+    pub keycaps: bool = false
     pub card_radius: f32 = 14.0
     pub card_fill: CardFill = .Wash
     pub card_edges: CardEdges = .Box
-    pub card_border: f32 = 1.0
+    pub card_border: f32 = 0.0
     pub card_dashed: bool = false
     pub card_shadow: Shadow = .None
     pub sidebar_tiles: Tiles = .Filled

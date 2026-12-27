@@ -67,11 +67,10 @@ priv const LESSON_H: f32 = 39.0
 
 pub fn welcome_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let p = look.palette
-    let ground = p.wash(p.ground(), p.of(.Accent), 0.06)
-    let edge = p.wash(p.ground(), p.of(.Accent), 0.25)
+    let ground = p.on_panel(.Control, 0.5)
     let side = look.style.list_inset + 8.0
     v.col("welcome", ui.Box { w: .Fill, h: .Fixed(WELCOME_H), pad: ui.Insets { left: side, right: side, top: 6.0, bottom: 4.0, specified: true } }) { mut v =>
-        let card = v.style(ui.Style { radius: look.style.card_radius, bg: .Some(ground), border_w: 1.0, border: .Some(edge) })
+        let card = v.style(ui.Style { radius: look.style.card_radius, corners: look.style.corners.shape(), bg: .Some(ground) })
         v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
             head(s, mut look, mut v, ground)
             v.row("first", ui.Box { w: .Fill, h: .Fixed(LESSON_H), gap: 24.0 }) { mut v => lesson(s, mut look, mut v, .Actions, ground); lesson(s, mut look, mut v, .Alias, ground) }
@@ -88,7 +87,7 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
     for l in all { if learned(s, l) { done += 1 } }
     v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
         look.icons.draw(mut v, "mark", "bloodtype-mark", 18.0, 0xffffffff)
-        kit.label(look, mut v, "title", if finished { "You know your way around Blood Type" } else { "Get to know Blood Type" }, t.body, .Text, .Fill)
+        kit.label(look, mut v, "title", if finished { "You’re ready to go" } else { "Get to know Blood Type" }, t.title, .Text, .Fill)
         kit.label(look, mut v, "count", if finished { "All done" } else { "${done} of 4" }, t.label, if finished { .Accent } else { .TertiaryText })
         let close = v.style(ui.Style { radius: 10.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(ground, .Control)) })
         v.row("close", ui.Box { style: close, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
@@ -102,17 +101,17 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
 priv fn lesson(s: State, mut look: kit.Look, mut v: ui.View<Msg>, lesson: Lesson, ground: ui.Color) {
     let t = look.style.types
     let (title, chord, then) = match lesson {
-        .Actions => ("Actions for any row", "cmd+k", "")
-        .Alias => ("Give an app an alias", "cmd+k", "then Set Alias…")
-        .Hotkey => ("Bind a global hotkey", "cmd+k", "then Set Hotkey…")
-        .QuickAi => ("Ask Quick AI anything", "tab", "")
+        .Actions => ("Open the Actions menu", "cmd+k", "")
+        .Alias => ("Create an alias", "cmd+k", "then Set Alias…")
+        .Hotkey => ("Set a global hotkey", "cmd+k", "then Set Hotkey…")
+        .QuickAi => ("Ask Quick AI", "tab", "")
     }
     let ok = learned(s, lesson)
     let keys: Vec<str> = ["⇥"]
     if chord != "tab" { keys = kit.caps(chord) }
     v.row(title, ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
         v.col("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(17.0), justify: .End }) { mut v =>
-            let look_of = if ok { ui.Style { radius: 8.0, bg: .Some(look.palette.of(.Accent)) } } else { ui.Style { radius: 8.0, border_w: 1.5, border: .Some(look.palette.over(ground, .TertiaryText)) } }
+            let look_of = if ok { ui.Style { radius: 8.0, bg: .Some(look.palette.of(.Accent)) } } else { ui.Style { radius: 8.0, border_w: 1.5, border: .Some(look.palette.over(ground, .SecondaryText, 0.8)) } }
             v.row("ring", ui.Box { style: v.style(look_of), w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }) { mut v => if ok { look.icons.draw(mut v, "tick", "bloodtype-tick", 12.0, 0xffffffff) } }
         }
         v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween }) { mut v =>

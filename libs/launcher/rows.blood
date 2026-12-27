@@ -167,7 +167,7 @@ priv fn item_row(catalog: bloodtype.catalog.Catalog, index: u64, group: Group) -
     .Some(Row {
         target: .Action(id)
         title: item.title.clone()
-        detail: item.subtitle.clone() ?? ""
+        detail: item.aside()
         icon: item.icon.clone()
         badge
         group

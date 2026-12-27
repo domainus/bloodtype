@@ -32,8 +32,8 @@ test "a theme sets colours, style and type over Blood Type's own" {
     assert(s.types.heading.tracking == 1.5)
     assert(s.types.heading.font is .Mono)
     // The parts it leaves out stay.
-    assert(s.types.heading.size == 12.5)
-    assert(s.types.heading.weight == 450.0)
+    assert(s.types.heading.size == Types {}.heading.size)
+    assert(s.types.heading.weight == Types {}.heading.weight)
     assert(t.names().font == "Space Grotesk")
     assert(t.names().mono_font == "ui-monospace")
 }

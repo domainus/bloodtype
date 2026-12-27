@@ -233,7 +233,7 @@ priv fn chat_menu(s: State, of: ChatMenu, spot: (f32, f32), on: u64, reader: f32
         v.col("menu", ui.Box { w: .Fixed(MENU_WIDE), h: .Fixed(h), style: kit.floating(look, mut v) }) { mut v =>
             if has_find(of) {
                 v.row("find", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.field(look, mut v, "field", "Search Models", s.chat.field, look.style.types.body, { move change => .Chat(.Field(change)) }) }
-                kit.rule(look, mut v, "line", look.palette.of(.Raised))
+                kit.menu_rule(look, mut v, "line")
             }
             v.col("wheel", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(kit.MENU_PAD) }) { mut v =>
                 v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - reader, sticky: .None, count: 1 }) { mut v =>

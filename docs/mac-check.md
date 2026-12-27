@@ -194,7 +194,7 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
   reach the right app and person. Create Contact makes a card Contacts shows.
 - An app's row, with an app that has nothing to lose: Hide, Quit, Force Quit, Restart (it comes back once
   it has quit), Show Package Contents, Copy Bundle Identifier. An app that asks to save stays, and Restart says so.
-- The hotkey of an app in front hides it, and shows it when pressed again; with "App hotkeys hide too" off
+- The hotkey of an app in front hides it, and shows it when pressed again; with "Hide active apps with hotkeys" off
   in Settings, General it stays.
 - Unhide All Hidden Apps, Toggle Stage Manager (at once, without logging out), Dismiss Notifications. Quit
   All Apps skips the ones named in System's settings.
@@ -221,8 +221,8 @@ These work only from the app bundle, whose `Info.plist` must have `NSCalendarsFu
 - With two displays, the panel opens on the one the mouse is on, a little above the middle, or where it was
   last dropped there; over full-screen apps too. It never shows on the other display first, and is sharp on both
   when one is Retina and the other isn't.
-- Settings → General → Show on: "Screen with active window" follows the window in front, wherever the mouse is, and
-  goes by the mouse with only the desktop in front; "Main screen" is the one with the menu bar in System Settings →
+- Settings → General → Open on display: "Display with active window" follows the window in front, wherever the mouse is, and
+  goes by the mouse with only the desktop in front; "Main display" is the one with the menu bar in System Settings →
   Displays. `sleep 3; /tmp/probe front-window` prints that window's place and how long finding it took.
 - Escape, a click elsewhere and the hotkey each close it, and typing goes on in the app it came from. The
   same the first time after opening Blood Type from Finder, when Blood Type itself is the app in front.

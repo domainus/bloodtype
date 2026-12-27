@@ -100,7 +100,7 @@ fn draw_note_menu(s: State, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, 
                     if m.pick < rows.len() { kit.pick_within(mut v, look.glides, note_row_top(m.pick, rows.len()) - kit.MENU_PAD, wide, kit.MENU_ROW_H) { mut v => kit.picked_choice(look, mut v, wide, kit.MENU_ROW_H) } }
                     v.col("choices", ui.Box {}) { mut v =>
                         for i in 0..rows.len() {
-                            if NOTE_BREAKS.any({ b => b == i }) { v.col_at("break", i, ui.Box { h: .Fixed(kit.MENU_RULE_H), justify: .Center }) { mut v => kit.rule(look, mut v, "line", look.palette.of(.Raised)) } }
+                            if NOTE_BREAKS.any({ b => b == i }) { v.col_at("break", i, ui.Box { h: .Fixed(kit.MENU_RULE_H), justify: .Center }) { mut v => kit.menu_rule(look, mut v, "line", 8.0) } }
                             let r = rows[i]
                             let item = kit.MenuItem { title: r.title.clone(), caps: if r.chord.is_empty() { [] } else { kit.caps(r.chord) } }
                             let ink = look.palette.rgba(item.quiet(i == m.pick))

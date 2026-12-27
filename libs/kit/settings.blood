@@ -13,7 +13,7 @@ pub const PAGE_MAX_W: f32 = 640.0
 /// A button's height.
 pub const PUSH_H: f32 = 28.0
 /// The words of a row never narrow past this, however wide its control.
-priv const WORDS_MIN_W: f32 = 220.0
+priv const WORDS_MIN_W: f32 = 200.0
 priv const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
 
 fn insets(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom, specified: true } }
@@ -36,7 +36,7 @@ pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui
     let (page, made_of) = (look.palette, look.glass)
     if !(look.side is .Solid) { look.palette = page.on_glass(look.side); look.glass = look.side }
     let ground = look.palette.ground()
-    let style = v.style(look.lifted(ui.Style {
+    let made = look.lifted(ui.Style {
         // Round the same centre as the window's own corner.
         radius: std.num.max(look.style.card_radius + 2.0, look.style.panel_radius - SIDEBAR_INSET)
         corners: look.style.corners.shape()
@@ -44,7 +44,10 @@ pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui
         border_w: look.style.card_border
         border: .Some(look.palette.over(ground, .Separator))
         pad: insets(10.0, 0.0, 10.0, 10.0)
-    }))
+    })
+    // It lies by the page, not over it: less of an edge than a menu's.
+    if made.vibrancy && look.palette.is_dark() { made.border = .Some(WHITE.with_alpha(0.018)) }
+    let style = v.style(made)
     v.col("sidebar-place", ui.Box { w: .Fixed(SIDEBAR_W + 2.0 * SIDEBAR_INSET), h: .Fill, pad: ui.Insets.xy(SIDEBAR_INSET, SIDEBAR_INSET) }) { mut v =>
         v.col("sidebar", ui.Box { style, w: .Fill, h: .Fill, gap: SIDE_GAP }) { mut v => body(mut look, mut v) }
     }
@@ -157,7 +160,7 @@ fn quiet_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.
 /// (a font's name).
 pub fn boxed_field<Msg>(look: Look, mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, w: ui.Sizing, send: |move ui.FieldChange| -> Msg, ringed: bool = false) {
     let ground = card_ground(look)
-    let box = outlined(look, ui.Style { radius: if ringed { look.style.rounder(28.0, 3.0) } else { 6.0 }, corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(8.0, 0.0) }, ground)
+    let box = outlined(look, ui.Style { radius: if ringed { look.style.rounder(28.0, 3.0) } else { std.num.min(look.style.control_radius, 8.0) }, corners: look.style.corners.shape(), bg: .Some(look.palette.over(ground, .Control)), pad: ui.Insets.xy(8.0, 0.0) }, ground)
     if ringed { box.border_w = 1.0; box.border = .Some(look.palette.over(ground, .Focus)) }
     v.row("${key}-box", ui.Box { style: v.style(box), w, h: .Fixed(if ringed { 28.0 } else { PUSH_H }), align: .Center }) { mut v => quiet_field(look, mut v, key, hint, f, if ringed { .TertiaryText } else { .SecondaryText }, send) }
 }
@@ -199,9 +202,9 @@ pub fn card<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, body: |mut Look,
     }
 }
 
-/// The line between two rows of a card.
-pub fn hairline<Msg>(look: Look, mut v: ui.View<Msg>, key: str) {
-    v.row("line-${key}", ui.Box { h: .Fixed(1.0), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+/// The line between two rows of a card, from where their words start.
+pub fn hairline<Msg>(look: Look, mut v: ui.View<Msg>, key: str, from: f32 = 12.0) {
+    v.row("line-${key}", ui.Box { h: .Fixed(1.0), pad: insets(from, 0.0, 12.0, 0.0) }) { mut v =>
         v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.over(card_ground(look), .Separator)) }) })
     }
 }
@@ -223,9 +226,9 @@ pub fn setting<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, w: Words, con
     }
 }
 
-/// A row of anything, padded as a setting is: hotkeys, aliases.
-pub fn plain_row<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, first: bool, body: |mut Look, mut ui.View<Msg>| -> ()) {
-    if !first { hairline(look, mut v, key) }
+/// A row of anything, padded as a setting is: hotkeys, aliases. `lead`: how wide the icon is that it starts with.
+pub fn plain_row<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, first: bool, body: |mut Look, mut ui.View<Msg>| -> (), lead: f32 = 0.0) {
+    if !first { hairline(look, mut v, key, 12.0 + lead) }
     v.row(key, ui.Box { min_h: 40.0, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 6.0) }) { mut v => body(mut look, mut v) }
 }
 
@@ -247,12 +250,14 @@ pub fn switch<Msg>(look: Look, mut v: ui.View<Msg>, key: str, on: bool, move pre
     let r = look.style.switch_radius
     // A style's opacity stops at its own box, so what lies on it is dimmed alike here.
     let k: f32 = if press is .None { 0.45 } else { 1.0 }
-    let fill = look.palette.wash(ground, if on { accent(look) } else { look.palette.over(ground, .Control, 2.0) }, k)
+    // A theme can use white controls on white cards. Tint the track with the text colour instead.
+    let p = look.palette
+    let fill = if on { p.wash(ground, accent(look), k) } else { p.over(ground, .Text, 0.22 * k) }
     let white = look.palette.wash(ground, WHITE, k)
-    let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill), pad: ui.Insets.xy(2.0, 2.0) }, ground)
-    v.row(key, ui.Box { style: v.style(slides(move style)), w: .Fixed(54.0), h: .Fixed(24.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
+    let style = outlined(look, ui.Style { radius: r, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(if on { p.wash(ground, accent(look), 0.8) } else { p.over(ground, .Text, 0.32) }), pad: ui.Insets.xy(2.0, 2.0) }, ground)
+    v.row(key, ui.Box { style: v.style(slides(move style)), w: .Fixed(44.0), h: .Fixed(24.0), align: .Center, justify: if on { .End } else { .Start } }) { mut v =>
         if move press is .Some(msg) { v.on_click(move msg); v.describe_switch(on) }
-        v.rect("knob", ui.Box { w: .Fixed(32.0), h: .Fixed(20.0), style: v.style(slides(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false })) })
+        v.rect("knob", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), style: v.style(slides(ui.Style { radius: std.num.max(r - 2.0, 0.0), bg: .Some(white), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 * k, blocks_input: false })) })
     }
 }
 
@@ -331,7 +336,7 @@ pub fn shortcut_field<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, caps: 
     let (p, ground) = (look.palette, card_ground(look))
     let style = ui.Style { radius: look.style.rounder(PUSH_H, 2.0), corners: look.style.corners.shape(), pad: ui.Insets.xy(6.0, 0.0) }
     if listening { style.bg = .Some(p.over(ground, .Accent, 0.14)); style.border_w = 1.5; style.border = .Some(p.over(ground, .Focus)) }
-    else { style.bg = .Some(p.over(ground, .Control, 0.5)); style.hover_bg = .Some(p.over(ground, .Control)); style.border_w = 1.0; style.border = .Some(p.over(ground, .Border)) }
+    else { style.bg = .Some(p.over(ground, .Control, 0.7)); style.hover_bg = .Some(p.over(ground, .Control, 1.4)); style = outlined(look, move style, ground) }
     v.row(key, ui.Box { style: v.style(style), w: .Fixed(150.0), h: .Fixed(PUSH_H), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         if listening { label(look, mut v, "text", "Press keys…", look.style.types.label, .Text) }

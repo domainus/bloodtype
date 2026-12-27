@@ -120,7 +120,7 @@ priv const PARTS: [(str, str); 6] = [
     ("Launcher", "panel_radius border_width panel_shadow shadow_offset glow search_height search_rule search_icon list_inset")
     ("Rows", "row_height row_radius row_rules icons icon_size icon_radius pick pick_width kinds kind_case")
     ("Headings", "section_height heading_case heading_prefix heading_suffix heading_accent")
-    ("Action Bar and Controls", "bar_height bar_inset pill_radius card_height control_radius control_border")
+    ("Action Bar and Controls", "bar_height bar_inset pill_radius card_height control_radius control_border keycaps")
     ("Settings Window", "card_radius card_fill card_edges card_border card_dashed card_shadow sidebar_tiles sidebar_accent switch_radius button_case button_shadow")
 ]
 
