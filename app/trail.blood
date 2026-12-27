@@ -29,16 +29,21 @@ fn recent(s: State) -> Vec<Moment> {
     [trail[i].clone() for i in from.saturating_sub(1)..trail.len()]
 }
 
+priv fn key_name(key: Key) -> str {
+    match key { .Up => "up", .Down => "down", .Left => "left", .Right => "right", .Enter => "enter", .Escape => "escape", .Actions => "actions", .Dropdown => "dropdown", .Backspace => "backspace", .PageUp => "pageup", .PageDown => "pagedown", .Peek => "peek" }
+}
+
 fn message_name(msg: Msg) -> str {
     match msg {
         .Typed(_) | .Found(_) => "typed"
-        .Key(key) => match key { .Up => "up", .Down => "down", .Left => "left", .Right => "right", .Enter => "enter", .Escape => "escape", .Actions => "actions", .Dropdown => "dropdown", .Backspace => "backspace", .PageUp => "pageup", .PageDown => "pagedown", .Peek => "peek" }
+        .Key(key) => key_name(key)
         .ClickRow(_) => "click row"
         .ClickAction(_) => "click action"
         .ClickHint(_) => "click hint"
         .ClickAway => "click away"
         .Shortcut(_) => "shortcut"
         .Field { .. } | .Toggle { .. } | .Choose { .. } => "form"
+        .Compose(_) => "compose"
         .Scroll(_) | .ScrollMenu(_) | .Read(_) => "wheel"
         .Follow(_) | .CopyCode(_) => "text"
         .Active(on) => if on { "active" } else { "inactive" }

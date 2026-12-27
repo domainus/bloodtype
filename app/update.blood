@@ -35,11 +35,11 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             dispatch(mut s, .Pick { index: at, count }, mut cmds)
             dispatch(mut s, .Submit(count), mut cmds)
         }
-        .ClickHint(at) if on_ai(s) && s.phase is .Open(_) => click_ai_hint(mut s, at, mut cmds)
-        .ClickHint(at) => { let all = hints(s); if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) } }
+        .ClickHint(at) => click_hint(mut s, at, mut cmds)
         .Widget(does) => widget_step(mut s, does, mut cmds)
         .Note(does) => note_step(mut s, does, mut cmds)
         .Chat(does) => chat_step(mut s, move does, mut cmds)
+        .Compose(does) => composer_step(mut s, move does, mut cmds)
         .Shortcut(at) => {
             let list = row_actions(s)
             if at < list.len() { take_action(mut s, list[at].does.clone(), at, mut cmds) }
@@ -109,20 +109,36 @@ priv fn stride(s: State) -> u64 {
 }
 
 /// What the keys of a clicked hint do.
+priv fn click_hint(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    if on_ai(s) && s.phase is .Open(_) { click_ai_hint(mut s, at, mut cmds); return }
+    let all = hints(s)
+    if at < all.len() { press_caps(mut s, all[at].caps, mut cmds) }
+}
+
 priv fn press_caps(mut s: State, caps: Vec<str>, mut cmds: ui.Cmds<Msg>) {
     let said = std.text.join(caps, "")
-    if said == "⇥" { step_argument(mut s, .Next, mut cmds); return }
+    if said == "⇥" {
+        if has_composer(s) { composer_step(mut s, .Toggle, mut cmds) } else { step_argument(mut s, .Next, mut cmds) }
+        return
+    }
     if said == "esc" { press(mut s, .Escape, mut cmds); return }
     if said.ends_with("↵") { press(mut s, .Enter, mut cmds); return }
     let known: [(str, Key)] = [("cmd+k", .Actions), ("cmd+p", .Dropdown), ("cmd+y", .Peek)]
     for k in known { if said == std.text.join(kit.caps(k.0), "") { press(mut s, k.1, mut cmds); return } }
 }
 
+priv fn intercept_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
+    if key is .Escape && cancel_drag(mut s) { return true }
+    if ai_press(mut s, key, mut cmds) { return true }
+    if composer_press(mut s, key, mut cmds) { return true }
+    if scroll_key(mut s, key) { return true }
+    widget_press(mut s, key, mut cmds)
+}
+
 fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     // A question takes only its answers: ↵ and the primary button say yes, esc no.
     if s.phase is .Asking(_) { if key is .Enter | .Escape { answer_question(mut s, if key is .Enter { .Yes } else { .No }, mut cmds) }; return }
-    if key is .Escape && cancel_drag(mut s) || ai_press(mut s, key, mut cmds) || scroll_key(mut s, key) { return }
-    if widget_press(mut s, key, mut cmds) { return }
+    if intercept_press(mut s, key, mut cmds) { return }
     let n = count(s)
     if s.phase is .Arguments(_) {
         match key {

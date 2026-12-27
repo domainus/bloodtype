@@ -131,17 +131,26 @@ pub fn still_picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, still: k
 /// `Detail.Metadata`). Both scroll on their own.
 pub fn detail(s: State, text: str, facts: [bloodtype.views.Meta], mut look: kit.Look, mut v: ui.View<Msg>) {
     let foot = look.style.foot_height() + 8.0
+    let comp = composer_of(s)
     let w = look.style.panel_w() - (if facts.is_empty() { 0.0 } else { META_W + 1.0 })
     let r = reading(s, look, "detail", text, w - 36.0, 16.0)
-    v.row("detail", ui.Box { h: .Fill }) { mut v =>
-        let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { pad: at_insets(18.0, 16.0, 18.0, foot) })
-        let h = draw_text(s, mut look, mut v, r)
-        port.close(s, look, mut v)
-        look.texts.tall = h + 16.0 + foot
-        if facts.is_empty() { return }
-        divider(look, mut v)
-        v.scroll("facts", ui.Box { w: .Fixed(META_W), h: .Fill }) { mut v =>
-            v.col("metadata", ui.Box { gap: 16.0, pad: at_insets(16.0, 14.0, 16.0, foot) }) { mut v => meta_lines(s, mut look, mut v, facts, META_W - 32.0) }
+    let pad_bot = if comp.is_some() { 16.0 } else { foot }
+    v.col("detail-wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("detail", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { pad: at_insets(18.0, 16.0, 18.0, pad_bot) })
+            let h = draw_text(s, mut look, mut v, r)
+            port.close(s, look, mut v)
+            look.texts.tall = h + 16.0 + pad_bot
+            if !facts.is_empty() {
+                divider(look, mut v)
+                v.scroll("facts", ui.Box { w: .Fixed(META_W), h: .Fill }) { mut v =>
+                    v.col("metadata", ui.Box { gap: 16.0, pad: at_insets(16.0, 14.0, 16.0, pad_bot) }) { mut v => meta_lines(s, mut look, mut v, facts, META_W - 32.0) }
+                }
+            }
+        }
+        if comp is .Some(spec) {
+            composer_bar(s, spec, mut look, mut v)
+            v.spacer("foot-gap", .Fill, .Fixed(look.style.foot_height()))
         }
     }
 }
@@ -170,16 +179,20 @@ pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             }
         }
         divider(look, mut v)
-        let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { gap: SPLIT_GAP, pad: ui.Insets.all(SPLIT_PAD) })
-        let h = draw_text(s, mut look, mut v, r)
-        if !facts.is_empty() {
-            kit.rule(look, mut v, "rule", look.palette.of(.Background))
-            meta_lines(s, mut look, mut v, facts, inner)
-            h += 1.0 + SPLIT_GAP
-            for m in facts { h += SPLIT_GAP + meta_height(s, mut look, mut v, m, inner) }
+        let comp = composer_of(s)
+        v.col("pane", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+            let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { gap: SPLIT_GAP, pad: ui.Insets.all(SPLIT_PAD) })
+            let h = draw_text(s, mut look, mut v, r)
+            if !facts.is_empty() {
+                kit.rule(look, mut v, "rule", look.palette.of(.Background))
+                meta_lines(s, mut look, mut v, facts, inner)
+                h += 1.0 + SPLIT_GAP
+                for m in facts { h += SPLIT_GAP + meta_height(s, mut look, mut v, m, inner) }
+            }
+            port.close(s, look, mut v)
+            look.texts.tall = h + 2.0 * SPLIT_PAD
+            if comp is .Some(spec) { composer_bar(s, spec, mut look, mut v) }
         }
-        port.close(s, look, mut v)
-        look.texts.tall = h + 2.0 * SPLIT_PAD
     }
 }
 

@@ -271,6 +271,15 @@ return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, meta
 ] };
 ```
 
+### Inline composer
+
+A `detail` view, or a `list` view whose rows show a `detail` side panel, can add an inline
+`composer: { placeholder, submitTitle, autoFocus }` under the transcript. In a split list, Tab (or
+clicking the bar) moves keyboard focus between the list and the composer while ↑/↓ keep switching
+rows; in a detail view, the composer focuses automatically unless `autoFocus: false`. Pressing ↵
+calls `onCompose(text, itemId, props)` (`itemId` is the picked row's id, or `null` in a detail
+view) and clears the field.
+
 ### Lists and grids
 
 - **Sections:** return `sections: [{ title, subtitle, items }]` instead of (or after) `items`.

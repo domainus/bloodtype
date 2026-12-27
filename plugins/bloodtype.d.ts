@@ -506,6 +506,16 @@ interface ListHeaderAside {
     body: string;
 }
 
+/** An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook. */
+interface ComposerSpec {
+    /** Hint shown while the composer is empty. */
+    placeholder?: string;
+    /** Label for the send button and Enter hint (default "Send"). */
+    submitTitle?: string;
+    /** Focus the composer when the view opens (default: true for detail views, false for list views). */
+    autoFocus?: boolean;
+}
+
 /** What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types. */
 interface ViewData {
     /** How to draw it. */
@@ -556,6 +566,8 @@ interface ViewData {
     pagination?: Pagination;
     /** Picks the row (or cell) with this id when the data lands. */
     selectedItemId?: string;
+    /** An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`. */
+    composer?: ComposerSpec;
 }
 
 /** A screen the host draws from data, with an action panel and a back stack. */
@@ -580,6 +592,8 @@ interface ViewSpec {
     render: (props: any, query: string, filter: string | null) => ViewData | Promise<ViewData>;
     /** Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). */
     onAction?: (actionId: string, itemId: string | null, props: any, date?: string) => void | Nav | Promise<void | Nav>;
+    /** Runs when the user submits the view's inline `composer`. `itemId` is the picked row in a list view, or null in a detail view. */
+    onCompose?: (text: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>;
     /** A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. */
     onSubmit?: (values: Record<string, string | boolean | string[] | null>, props: any) => void | Nav | Promise<void | Nav>;
     /** A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. */

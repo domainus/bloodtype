@@ -1,0 +1,32 @@
+/// Model tests for the inline composer's focus state machine.
+namespace bloodtype
+
+test "composer state machine transitions cleanly between Off, Ready and Active" {
+    assert(step_composing(.Off, .Landed { has: false, auto_focus: false }) == .Off)
+    assert(step_composing(.Off, .Landed { has: true, auto_focus: false }) == .Ready)
+    assert(step_composing(.Off, .Landed { has: true, auto_focus: true }) == .Active)
+
+    // Re-rendering keeps the user's current focus state.
+    assert(step_composing(.Active, .Landed { has: true, auto_focus: false }) == .Active)
+    assert(step_composing(.Ready, .Landed { has: true, auto_focus: true }) == .Ready)
+
+    // Removing the composer turns it off cleanly.
+    assert(step_composing(.Active, .Landed { has: false, auto_focus: false }) == .Off)
+
+    // Focus, Blur, and Toggle are no-ops while Off.
+    assert(step_composing(.Off, .Focus) == .Off)
+    assert(step_composing(.Off, .Toggle) == .Off)
+    assert(step_composing(.Ready, .Toggle) == .Active)
+    assert(step_composing(.Active, .Toggle) == .Ready)
+    assert(step_composing(.Active, .Blur) == .Ready)
+    assert(step_composing(.Ready, .Focus) == .Active)
+}
+
+test "detail views default to autoFocus true while list views default to false" {
+    let detail = bloodtype.views.View { kind: .Detail { markdown: "hi", metadata: [] }, composer: .Some(bloodtype.views.Composer {}) }
+    let list = bloodtype.views.View { kind: .List, composer: .Some(bloodtype.views.Composer {}) }
+    let explicit = bloodtype.views.View { kind: .List, composer: .Some(bloodtype.views.Composer { auto_focus: .Some(true) }) }
+    assert(composer_auto_focus(detail))
+    assert(!composer_auto_focus(list))
+    assert(composer_auto_focus(explicit))
+}

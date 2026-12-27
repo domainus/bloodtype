@@ -86,17 +86,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
     if s.phase is .Hidden { return .Error { code: .Busy, message: "the launcher is hidden (bloodtype open)" } }
     match command {
         // With ⌘K open, the text goes to the menu's search field, as typing does.
-        .Type { text } => {
-            if s.phase is .Actions { .. } {
-                s.find.set(text)
-                dispatch(mut s, .FindEdited, mut cmds)
-            } else if s.phase is .Open(_) | .Widget(_) {
-                type_query(mut s, text, mut cmds)
-            } else {
-                return .Error { code: .Busy, message: "a question is showing (submit or back)" }
-            }
-            .Done("${count(s)} rows")
-        }
+        .Type { text } => return answer_type(mut s, text, mut cmds)
         .Pick { row } => {
             let n = if s.phase is .Widget(_) { s.rows.len() } else { count(s) }
             if row >= n { return .Error { code: .NotFound, message: "row ${row} isn't showing (${n} rows)" } }
@@ -108,7 +98,7 @@ priv fn panel_answer(mut s: State, command: bloodtype.control.PanelCommand, from
             .Err(why) => .Error { code: .NotFound, message: why }
         }
         .Filter { value } => pick_choice(mut s, value, mut cmds)
-        .FormSet { field, value } => set_field(mut s, field, value)
+        .FormSet { field, value } => answer_form_set(mut s, field, value)
         .Submit => { press(mut s, .Enter, mut cmds); .Done("submitted; the launcher is ${phase_name(s.phase)}") }
         .Back => { press(mut s, .Escape, mut cmds); .Done("the launcher is ${phase_name(s.phase)}") }
         // ⌘Y, as the keyboard sends it.

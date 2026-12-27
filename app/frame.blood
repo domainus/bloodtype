@@ -51,6 +51,9 @@ pub struct Frame {
     pub searching: bool = false
     /// A step chained after this view (`run`'s `then`): its ↵.
     pub then: Option<bloodtype.control.Then> = .None
+    /// The inline composer's draft text and focus state (`composer.blood`).
+    pub composer: ui.TextField = ui.TextField {}
+    pub composing: ViewComposing = .Off
 }
 
 /// Whether the next page is on its way.
@@ -79,6 +82,10 @@ pub fn Frame.land(mut f: Frame, move shows: bloodtype.views.View, seeds: std.jso
         }
         _ => seed_fields(shows.fields, seeds)
     }
+    let has_c = shows.composer.is_some()
+    let auto_c = composer_auto_focus(shows)
+    f.composing = step_composing(f.composing, .Landed { has: has_c, auto_focus: auto_c })
+    if !has_c { f.composer.set("") }
     f.paging = .Idle
     f.content = .Ready(Page { shows: move shows, fields: move fields, index: move index })
 }
