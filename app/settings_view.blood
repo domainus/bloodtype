@@ -33,7 +33,8 @@ priv fn settings_panes(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn settings_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    v.scroll("page-${s.settings.tab.title()}", ui.Box { w: .Fill, h: .Fill, style: v.style(kit.turning(8.0)) }) { mut v =>
+    let page_key = if s.settings.tab is .Extensions { "page-Extensions-${s.settings.extension.clone() ?? ""}" } else { "page-${s.settings.tab.title()}" }
+    v.scroll(page_key, ui.Box { w: .Fill, h: .Fill, style: v.style(kit.turning(8.0)) }) { mut v =>
         v.row("center", ui.Box { justify: .Center }) { mut v =>
             v.col("page", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, gap: 22.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 4.0, bottom: 28.0, specified: true } }) { mut v =>
                 if s.settings.notice is .Some(text) { v.row("notice", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", text, look.style.types.body, .Danger) } }
@@ -83,9 +84,19 @@ priv fn sidebar_rows(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn settings_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let can_back = !s.settings.back.is_empty() || (s.settings.tab is .Extensions && s.settings.extension.is_some())
     v.row("bar", ui.Box { h: .Fixed(kit.TOP_H), gap: 14.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-        kit.nav_pill(mut look, mut v, (!s.settings.back.is_empty(), !s.settings.forward.is_empty()), .Settings(.Back), .Settings(.Forward))
-        kit.label(look, mut v, "title", s.settings.tab.title(), look.style.types.page_title, .Text)
+        kit.nav_pill(mut look, mut v, (can_back, !s.settings.forward.is_empty()), .Settings(.Back), .Settings(.Forward))
+        if s.settings.tab is .Extensions && selected_extension_name(s) is .Some(name) {
+            v.row("crumb-root", ui.Box { w: .Hug, align: .Center }) { mut v =>
+                v.on_click(plugin_msg(.Select(.None)))
+                kit.label(look, mut v, "title", "Extensions", look.style.types.page_title, .SecondaryText)
+            }
+            kit.label(look, mut v, "sep", "›", look.style.types.page_title, .TertiaryText)
+            kit.label(look, mut v, "ext", name, look.style.types.page_title, .Text)
+        } else {
+            kit.label(look, mut v, "title", s.settings.tab.title(), look.style.types.page_title, .Text)
+        }
         v.spacer("space", .Fill, .Fixed(1.0))
         if s.settings.tab is .Appearance { draft_buttons(s, mut look, mut v) }
     }

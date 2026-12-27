@@ -1,41 +1,167 @@
-/// Settings → Extensions: each plugin with its permissions, its preferences and its switch.
+/// Settings → Extensions: a clean index of extensions that drills into each extension's own
+/// settings page (`Extensions › <Extension>`).
 namespace bloodtype
+
+/// Display name of the currently opened extension, for the Settings toolbar breadcrumb.
+pub fn selected_extension_name(s: State) -> Option<str> {
+    let .Some(id) = s.settings.extension else { return .None }
+    for p in s.plugins.running { if p.manifest.id == id { return .Some(p.manifest.name.clone()) } }
+    for m in s.plugins.off { if m.id == id { return .Some(m.name.clone()) } }
+    .None
+}
 
 fn extensions_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     if s.plugins.running.is_empty() && s.plugins.off.is_empty() {
         kit.card(mut look, mut v, "none") { mut look, mut v => kit.note(look, mut v, "text", "No plugins are installed") }
         return
     }
-    let watchers = watch_report(s)
-    if !watchers.is_empty() {
-        kit.section(mut look, mut v, "Background Services") { mut look, mut v =>
-            for i in 0..watchers.len() {
-                let about: str = match watchers[i].1 { .Some(why) => why.clone(), .None => "" }
-                let runs = watchers[i].1 is .None
-                kit.setting(mut look, mut v, "service-${i}", kit.Words { title: watchers[i].0.clone(), about, first: i == 0 }) { mut look, mut v =>
-                    kit.state(look, mut v, "state", if runs { "Running" } else { "Off" }, if runs { .Green } else { .Danger })
-                }
+    if s.settings.extension is .Some(id) {
+        for p in s.plugins.running {
+            if p.manifest.id == id { extension_detail(s, p, mut look, mut v); return }
+        }
+    }
+    extensions_index(s, mut look, mut v)
+}
+
+/// Top-level Extensions list: search filter, User Extensions first, Built-in Extensions, Disabled.
+priv fn extensions_index(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let q = std.text.lower(s.settings.ext_filter.value.trim())
+    kit.search_box(mut look, mut v, "ext-filter", "Filter extensions…", s.settings.ext_filter, 30.0, look.palette.ground(), { move change => plugin_msg(.Filter(change)) })
+    if q.is_empty() { background_services(s, mut look, mut v) }
+    let errors = plugin_errors(s)
+    for i in 0..errors.len() { v.row("error-${i}", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", errors[i], look.style.types.body, .Danger) } }
+
+    let tasks = task_rows(s)
+    let user_ids = sorted_running(s, false, q)
+    let builtin_ids = sorted_running(s, true, q)
+    let off_ids = [i for i in 0..s.plugins.off.len() if matches_filter(s.plugins.off[i].id, s.plugins.off[i].name, "", q)]
+
+    if user_ids.is_empty() && builtin_ids.is_empty() && off_ids.is_empty() {
+        kit.card(mut look, mut v, "no-match") { mut look, mut v => kit.note(look, mut v, "text", "No extensions match “${s.settings.ext_filter.value.trim()}”") }
+        return
+    }
+    if !user_ids.is_empty() {
+        kit.section(mut look, mut v, "Your Extensions") { mut look, mut v =>
+            for k in 0..user_ids.len() { extension_row(s, s.plugins.running[user_ids[k]], tasks, mut look, mut v, k == 0) }
+        }
+    }
+    if !builtin_ids.is_empty() {
+        kit.section(mut look, mut v, "Built-in Extensions") { mut look, mut v =>
+            for k in 0..builtin_ids.len() { extension_row(s, s.plugins.running[builtin_ids[k]], tasks, mut look, mut v, k == 0) }
+        }
+    }
+    if !off_ids.is_empty() {
+        kit.section(mut look, mut v, "Disabled") { mut look, mut v =>
+            for k in 0..off_ids.len() {
+                let m = s.plugins.off[off_ids[k]]
+                let builtin = s.plugins.builtin.contains(m.id)
+                kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: origin(builtin), first: k == 0 }) { mut look, mut v => manage(s, m.id, builtin, false, look, mut v, kit.card_ground(look)) }
             }
         }
     }
-    let errors = plugin_errors(s)
-    for i in 0..errors.len() { v.row("error-${i}", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", errors[i], look.style.types.body, .Danger) } }
-    // As their folders list, Blood Type's own first: a reload moves a plugin in `running`.
-    let order = [i for i in 0..s.plugins.running.len()]
-    order.sort_by { (a: u64, b: u64) -> Ordering =>
-        let own = s.plugins.running[a].builtin
-        if own != s.plugins.running[b].builtin { if own { .Less } else { .Greater } } else { std.text.cmp(s.plugins.running[a].manifest.id, s.plugins.running[b].manifest.id) }
-    }
-    let tasks = task_rows(s)
-    for i in order { plugin_card(s, s.plugins.running[i], tasks, mut look, mut v) }
-    if s.plugins.off.is_empty() { return }
-    // One that is off isn't loaded: all that is known of it is its name.
-    kit.section(mut look, mut v, "Disabled") { mut look, mut v =>
-        for i in 0..s.plugins.off.len() {
-            let m = s.plugins.off[i]
-            let builtin = s.plugins.builtin.contains(m.id)
-            kit.setting(mut look, mut v, "off-${m.id}", kit.Words { title: m.name.clone(), about: origin(builtin), first: i == 0 }) { mut look, mut v => manage(s, m.id, builtin, false, look, mut v, kit.card_ground(look)) }
+}
+
+priv fn background_services(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let watchers = watch_report(s)
+    if watchers.is_empty() { return }
+    kit.section(mut look, mut v, "Background Services") { mut look, mut v =>
+        for i in 0..watchers.len() {
+            let about: str = match watchers[i].1 { .Some(why) => why.clone(), .None => "" }
+            let runs = watchers[i].1 is .None
+            kit.setting(mut look, mut v, "service-${i}", kit.Words { title: watchers[i].0.clone(), about, first: i == 0 }) { mut look, mut v =>
+                kit.state(look, mut v, "state", if runs { "Running" } else { "Off" }, if runs { .Green } else { .Danger })
+            }
         }
+    }
+}
+
+priv fn sorted_running(s: State, builtin: bool, q: str) -> Vec<u64> {
+    let out = [i for i in 0..s.plugins.running.len() if s.plugins.running[i].builtin == builtin && matches_filter(s.plugins.running[i].manifest.id, s.plugins.running[i].manifest.name, s.plugins.running[i].manifest.description.clone() ?? "", q)]
+    out.sort_by { (a: u64, b: u64) -> Ordering => std.text.cmp(std.text.lower(s.plugins.running[a].manifest.name), std.text.lower(s.plugins.running[b].manifest.name)) }
+    out
+}
+
+priv fn matches_filter(id: str, name: str, desc: str, q: str) -> bool {
+    let needle = std.text.lower(q.trim())
+    if needle.is_empty() { return true }
+    std.text.lower(name).contains(needle) || std.text.lower(id).contains(needle) || std.text.lower(desc).contains(needle)
+}
+
+/// One scannable row on the Extensions index; clicking "Settings ›" opens that extension's page.
+priv fn extension_row(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
+    let id = p.manifest.id.clone()
+    let ground = kit.card_ground(look)
+    let pending = pending_permissions(s, p)
+    let about = extension_summary(p, tasks)
+    let state = if pending == 0 { "" } else if pending == 1 { "1 permission asks first" } else { "${pending} permissions ask first" }
+    kit.setting(mut look, mut v, "ext-${id}", kit.Words { title: p.manifest.name.clone(), about, state, ink: .Orange, first }) { mut look, mut v =>
+        kit.switch(look, mut v, "switch", true, .Some(plugin_msg(.Enable { plugin: id.clone(), on: false })), ground)
+        kit.push(look, mut v, "open", "Settings ›", .Some(plugin_msg(.Select(.Some(id.clone())))), ground)
+    }
+}
+
+priv fn pending_permissions(s: State, p: Plugin) -> u64 {
+    if p.builtin { return 0 }
+    let n: u64 = 0
+    for name in p.manifest.permissions {
+        if asks_first(name) && s.host.gate.grant(p.manifest.id, name) is .None { n += 1 }
+    }
+    n
+}
+
+priv fn extension_summary(p: Plugin, tasks: [bloodtype.control.TaskInfo]) -> str {
+    let parts: Vec<str> = []
+    let cmds = p.adds.commands.len() + p.adds.views.len()
+    if cmds > 0 { parts.push(if cmds == 1 { "1 command" } else { "${cmds} commands" }) }
+    let prefs = p.adds.prefs.len()
+    if prefs > 0 { parts.push(if prefs == 1 { "1 setting" } else { "${prefs} settings" }) }
+    let my_tasks = [i for i in 0..tasks.len() if tasks[i].plugin == p.manifest.id].len()
+    if my_tasks > 0 { parts.push(if my_tasks == 1 { "1 task" } else { "${my_tasks} tasks" }) }
+    if !parts.is_empty() { return std.text.join(parts, " · ") }
+    p.manifest.description.clone() ?? origin(p.builtin)
+}
+
+/// Dedicated settings page for a single extension (`Extensions › <Extension>`).
+priv fn extension_detail(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let id = p.manifest.id.clone()
+    let ground = look.palette.ground()
+    let tasks = task_rows(s)
+    let mine = [i for i in 0..tasks.len() if tasks[i].plugin == id]
+
+    v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        kit.push(look, mut v, "back", "‹ Extensions", .Some(plugin_msg(.Select(.None))), ground)
+        kit.keys(mut look, mut v, [origin(p.builtin), "v${p.manifest.version}"], ground)
+        v.spacer("space", .Fill, .Fixed(1.0))
+        manage(s, id, p.builtin, true, look, mut v, ground)
+    }
+    if p.manifest.description is .Some(desc) {
+        if !desc.trim().is_empty() { v.row("desc", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.paragraph(look, mut v, "text", desc, look.style.types.body, .SecondaryText) } }
+    }
+    if !p.adds.prefs.is_empty() {
+        kit.section(mut look, mut v, "Preferences") { mut look, mut v =>
+            for i in 0..p.adds.prefs.len() { pref_row(s, id, p.adds.prefs[i], mut look, mut v, i == 0) }
+        }
+    }
+    if !p.manifest.permissions.is_empty() {
+        kit.section(mut look, mut v, "Permissions") { mut look, mut v =>
+            for i in 0..p.manifest.permissions.len() { consent_row(s, p, p.manifest.permissions[i], mut look, mut v, i == 0) }
+        }
+    }
+    if !mine.is_empty() {
+        kit.section(mut look, mut v, "Background Tasks") { mut look, mut v =>
+            for k in 0..mine.len() { task_row(tasks[mine[k]], mut look, mut v, k == 0) }
+        }
+    }
+    if !p.adds.commands.is_empty() {
+        kit.section(mut look, mut v, "Commands") { mut look, mut v =>
+            for i in 0..p.adds.commands.len() {
+                let c = p.adds.commands[i]
+                kit.setting(mut look, mut v, "cmd-${c.id}", kit.Words { title: c.title.clone(), about: c.id.clone(), first: i == 0 }) { mut _look, mut _v => {} }
+            }
+        }
+    }
+    if p.adds.prefs.is_empty() && p.manifest.permissions.is_empty() && mine.is_empty() && p.adds.commands.is_empty() {
+        kit.card(mut look, mut v, "empty") { mut look, mut v => kit.note(look, mut v, "text", "No permissions, preferences, or background tasks") }
     }
 }
 
@@ -55,29 +181,6 @@ priv fn manage(s: State, id: str, builtin: bool, on: bool, look: kit.Look, mut v
 }
 
 fn plugin_msg(move does: PluginEdit) -> Msg { .Settings(.Plugin(does)) }
-
-priv fn plugin_card(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo], mut look: kit.Look, mut v: ui.View<Msg>) {
-    let id = p.manifest.id.clone()
-    let ground = look.palette.ground()
-    v.col("plugin-${id}", ui.Box { gap: 8.0 }) { mut v =>
-        v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            kit.label(look, mut v, "name", p.manifest.name, look.style.types.section, .Text)
-            kit.keys(mut look, mut v, [origin(p.builtin)], ground)
-            v.spacer("space", .Fill, .Fixed(1.0))
-            let n = p.adds.commands.len() + p.adds.views.len()
-            if n > 0 { kit.label(look, mut v, "count", if n == 1 { "1 command" } else { "${n} commands" }, look.style.types.caption, .SecondaryText) }
-            manage(s, id, p.builtin, true, look, mut v, ground)
-        }
-        kit.card(mut look, mut v, "card") { mut look, mut v =>
-            let above = p.manifest.permissions.len() + p.adds.prefs.len()
-            let mine = [i for i in 0..tasks.len() if tasks[i].plugin == id]
-            if above + mine.len() == 0 { kit.note(look, mut v, "none", "No permissions or preferences") }
-            for i in 0..p.manifest.permissions.len() { consent_row(s, p, p.manifest.permissions[i], mut look, mut v, i == 0) }
-            for i in 0..p.adds.prefs.len() { pref_row(s, id, p.adds.prefs[i], mut look, mut v, i == 0 && p.manifest.permissions.is_empty()) }
-            for i in mine { task_row(tasks[i], mut look, mut v, above == 0 && i == mine[0]) }
-        }
-    }
-}
 
 priv fn task_row(t: bloodtype.control.TaskInfo, mut look: kit.Look, mut v: ui.View<Msg>, first: bool) {
     kit.setting(mut look, mut v, "task-${t.id}", kit.Words { title: "Background task: ${t.id[t.plugin.len() + 1..t.id.len()]}", about: task_about(t), first: first }) { mut look, mut v =>
@@ -157,4 +260,11 @@ test "a task's row says when it runs and what is wrong" {
     t.status = "failed; trying again at 9:30"
     t.last_error = .Some("Error: no network\n  at main.js")
     assert task_about(t) == "Runs every hour; on each copy. Last ran at 9:00, next at 10:00. Failed; trying again at 9:30. Last error: no network"
+}
+
+test "extension filter matches id, name or description ignoring case" {
+    assert matches_filter("signal", "Signal", "Native Signal companion", "")
+    assert matches_filter("signal", "Signal", "Native Signal companion", "SIG")
+    assert matches_filter("signal", "Signal", "Native Signal companion", "companion")
+    assert !matches_filter("signal", "Signal", "Native Signal companion", "matrix")
 }
