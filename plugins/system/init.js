@@ -13,6 +13,7 @@ const SAVE = "Apps with unsaved changes may ask you to save first.";
 module.exports = plugin.defineLauncher((ctx) => {
     const System = ctx.GetService("System");
     const Toast = ctx.GetService("Toast");
+    const HUD = ctx.GetService("HUD");
     const Preferences = ctx.GetService("Preferences");
     const Alert = ctx.GetService("Alert");
     const Apps = ctx.GetService("Apps");
@@ -56,15 +57,16 @@ module.exports = plugin.defineLauncher((ctx) => {
     const mac = ctx.GetService("Environment").Get().platform === "macos";
     for (const c of COMMANDS) {
         if (c.mac && !mac) continue;
+        const title = !mac && c.id === "toggle-night-shift" ? "Toggle Night Light" : c.title;
         ctx.AddCommand({
             id: c.id.replace(":", "-"),
-            title: c.title,
+            title,
             subtitle: "System",
             icon: { symbol: c.icon },
             keywords: c.keywords,
             async run() {
                 if (c.confirm && !(await agreed(c.confirm))) return undefined;
-                return run(c.id, c.title);
+                return run(c.id, title);
             },
         });
     }
@@ -85,6 +87,50 @@ module.exports = plugin.defineLauncher((ctx) => {
             return run(`set-volume:${n}`, "Set Volume");
         },
     });
+
+    /** Every speaker, or every microphone; Enter uses it. @param {{ id: string, title: string, icon: string, input: boolean, keywords: string[] }} of */
+    function addDevices(of) {
+        ctx.AddView({
+            id: of.id,
+            title: of.title,
+            icon: { symbol: of.icon },
+            keywords: of.keywords,
+            async render() {
+                const none = { icon: { symbol: of.icon }, title: of.input ? "No Microphones" : "No Speakers" };
+                try {
+                    const all = (await System.SoundDevices()).filter((d) => d.input === of.input);
+                    return {
+                        kind: "list",
+                        placeholder: of.input ? "Search microphones" : "Search speakers",
+                        items: all.map((d) => ({
+                            id: d.id,
+                            title: d.name,
+                            icon: { symbol: of.icon },
+                            accessories: d.current ? [{ icon: { symbol: "check" }, text: "In use" }] : [],
+                            actions: [{ id: "use", title: "Use This Device" }, { kind: "Copy", title: "Copy Name", content: d.name, shortcut: "cmd+shift+c" }],
+                        })),
+                        emptyView: none,
+                    };
+                } catch (e) {
+                    return { kind: "list", items: [], emptyView: { ...none, description: String(e) } };
+                }
+            },
+            async onAction(_action, id) {
+                if (!id) return undefined;
+                try {
+                    await System.UseSoundDevice(id, of.input);
+                } catch (e) {
+                    Toast.Show({ style: "failure", title: "Couldn't Switch", message: String(e) });
+                    return { reload: true };
+                }
+                const now = (await System.SoundDevices()).find((d) => d.id === id && d.input === of.input);
+                HUD.Show(`${of.input ? "Listening through" : "Playing through"} ${now ? now.name : "that device"}`);
+                return { close: true };
+            },
+        });
+    }
+    addDevices({ id: "sound-output", title: "Choose Sound Output", icon: "speaker", input: false, keywords: ["speaker", "headphones", "airpods", "audio device"] });
+    addDevices({ id: "sound-input", title: "Choose Sound Input", icon: "mic", input: true, keywords: ["microphone", "mic", "audio device"] });
 
     /** Asks, then quits every app but Finder, Blood Type and `except`. Apps with unsaved changes ask on their own.
      * @param {RunningApp} [except] */

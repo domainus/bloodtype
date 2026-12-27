@@ -202,6 +202,8 @@ pub enum AppCommand {
     @std.Json(rename: "window.reset") WindowReset
     /// Which display the launcher opens on; `Some` chooses it (Settings → General).
     @std.Json(rename: "window.screen") WindowScreen { @std.Json(omit_empty: true) set: Option<ShowOn> = .None }
+    /// Whether the launcher is only its search bar until something is typed; `Some` chooses it (Settings → General).
+    @std.Json(rename: "window.compact") WindowCompact { @std.Json(omit_empty: true) set: Option<bool> = .None }
     /// Save a diagnostic capture: the state the launcher is in, no text.
     @std.Json(rename: "diag.capture") DiagCapture { @std.Json(omit_empty: true) path: Option<str> = .None }
     /// The appearance (system, light or dark), the theme each appearance uses, and every theme.

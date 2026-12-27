@@ -172,7 +172,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             popup(s, mut look, mut v, .HyperKey, if c.key is .Some(k) { hyper_title(k) } else { "None" })
         }
         if s.settings.hyper.phase is .NeedsAccess(grants) {
-            permission_row(mut look, mut v, grants.accessibility, .Accessibility, "Accessibility", "Accessibility is required so Blood Type can turn the keys you press into Hyper.")
+            permission_row(mut look, mut v, grants.accessibility, .Accessibility, "System & App Protection Override", "Called Accessibility before macOS 27.3. Required so Blood Type can turn the keys you press into Hyper.")
             permission_row(mut look, mut v, grants.input_monitoring, .InputMonitoring, "Input Monitoring", "Input Monitoring is required so Blood Type can listen for your Hyper Key.")
         }
         if c.key == .Some("caps-lock") {

@@ -39,12 +39,11 @@ fn clipboard_call(session: bloodtype.platform.Session, a: Asked, front: Option<i
             let options = arg(call, 1)
             let back = if options.get_view("cursor") is .Some(c) { std.num.max(c.as_f64() ?? 0.0, 0.0).to_u64() } else { 0 }
             let text = text_arg(call, 0)
-            if text.is_empty() { return .Null }
+            if text.is_empty() { return .Bool(true) }
             let rich = if options.get_view("rich") is .Some(r) { rich_of(r, text_arg(call, 2))? } else { bloodtype.os.Rich {} }
-            paste(session, front, if rich.is_empty() { .Text(text) } else { .Rich { text, rich } }, back, done)?
-            // Without Accessibility the text was only copied.
-            if options.get_view("enter") is .Some(e) && (e.as_bool() ?? false) && (!std.os.macos() || bloodtype.os.Accessibility.trusted(false)) { bloodtype.os.enter_after(session)? }
-            .Null
+            let landed = paste(session, front, if rich.is_empty() { .Text(text) } else { .Rich { text, rich } }, back, done)?
+            if options.get_view("enter") is .Some(e) && (e.as_bool() ?? false) && landed { bloodtype.os.enter_after(session)? }
+            .Bool(landed)
         }
         _ => fail bloodtype.os.Refused { why: "${call.method} isn't the clipboard's" }
     }

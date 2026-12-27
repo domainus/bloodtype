@@ -1,7 +1,7 @@
 # Blood Type next to Raycast
 
 Raycast's side is from its [manual](https://manual.raycast.com/) and [changelog](https://www.raycast.com/changelog)
-as of 24 December 2026, not from using each feature. Blood Type's side is from this repository. "Pro" is Raycast's
+as of 27 December 2026 (version 2.18), not from using each feature. Blood Type's side is from this repository. "Pro" is Raycast's
 paid plan. Matching Raycast isn't a goal ([roadmap](roadmap.md)).
 
 ## In both
@@ -14,9 +14,9 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [Switch Windows](https://manual.raycast.com/navigation) | New: find, focus, minimize, close, fullscreen, hide or quit | Plasma and X11 |
 | [Clipboard History](https://manual.raycast.com/clipboard-history) | Text, links, colors, emails, pictures and files, the text in pictures searchable. New: formatting kept, Paste as…, Paste Sequentially, rename, edit, QR codes, delete by time. At most 2,000 unpinned entries | Text in pictures needs `tesseract`, QR codes `zbarimg`; formatting on Plasma and wlroots |
 | [Script Commands](https://manual.raycast.com/script-commands) | New: Raycast's own format, all four output modes | Yes |
-| [System commands](https://manual.raycast.com/system-commands) | Power, trash, dark mode, media keys, volume, Bluetooth, hide and quit apps; new: unhide all, Stage Manager, dismiss notifications, apps that Quit All leaves alone | Yes, with [these programs](linux.md) |
+| [System commands](https://manual.raycast.com/system-commands) | Power, trash, dark mode, media keys, volume, Bluetooth, hide and quit apps; new: choose the speaker and microphone, mute the microphone, Wi-Fi, Night Shift, unhide all, Stage Manager, dismiss notifications, apps that Quit All leaves alone | Yes, with [these programs](linux.md) |
 | [Window layouts](https://manual.raycast.com/window-management) and custom sizes (Pro) | New: layouts that open files and links, sixths and fourths, typed sizes and positions, a grid to drag over (Mac) | Plasma; without the grid |
-| [File Search](https://manual.raycast.com/file-search) | Names; new: contents, kinds, recent files. It asks Spotlight and has no index of its own | `baloosearch6`, `rg` or `grep` |
+| [File Search](https://manual.raycast.com/file-search) | Names; new: contents, kinds, recent files, Open in Terminal, Duplicate, Share (Mac). It asks Spotlight and has no index of its own | `baloosearch6`, `rg` or `grep` |
 | [Import and export](https://manual.raycast.com/import-export), scheduled backups (Pro) | New. The file isn't encrypted; keychain secrets stay out of it | Yes |
 | [Notes](https://manual.raycast.com/notes) in a floating window | New: plain Markdown files, styled as you type, with Raycast's shortcuts, a daily note, pins, counts, copy as HTML | Yes, but on Wayland it can't stay on top by itself or take an input method |
 | [Focus](https://manual.raycast.com/focus) | New: apps and websites, categories, history. It can't read Firefox's tabs | Apps only |
@@ -35,11 +35,12 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [Screen Awareness](https://manual.raycast.com/ai/screen-awareness) | Ask About This Window | No |
 | Calculator | Math, units, dates, currencies, crypto, loans; new: the phrases in Raycast's manual (all but a lone `10K`), colors, weather values, and shares by ticker (with a free key of yours) | Yes |
 | Calendar | Join, details, copy availability, block time, email attendees; new: create, edit and delete events, an agenda in the menu bar, joining without being asked | Read only, from iCloud, `.ics` files and links |
-| Snippets, Quicklinks | Tags, import and export, a library, an app to open with; new: the same placeholders in both, formatted snippets | Yes |
+| Snippets, Quicklinks | Tags, import and export, a library, an app to open with; new: the same placeholders in both, formatted snippets, import of macOS's Text Replacements | Yes |
 | Root search | New: web addresses, System Settings pages, apps' other names, and more actions on an app | Yes, with Plasma's and GNOME's settings pages |
 | Contacts | New: search, call, message, email, create. No editing | Read only, from iCloud |
 | [Hotkeys of modifiers alone](https://manual.raycast.com/command-aliases-and-hotkeys) | New: double tap, one side, both sides, several together | X11 all; Plasma on Wayland only several together; GNOME none |
 | Emoji | New: your own keywords, pins | Yes |
+| Compact window | New: only the search bar until you type (Settings → General) | Yes |
 
 ## Extensions
 
@@ -54,6 +55,8 @@ New here means added in December 2026: covered by tests, but much of it not used
 
 ## What Raycast still has
 
+- **Reminders**, and a word of yours sent there from anywhere.
+- **Sending the screen, or a part of it, to AI.** Ask About This Window sends text only.
 - **Travel times and flight cards in the calculator.** Blood Type opens FlightAware or Google Maps.
 - **Calculator history**, and shares by company name.
 - **Inviting people to an event, or answering an invitation** in place. macOS has no public way; Blood Type opens Calendar.

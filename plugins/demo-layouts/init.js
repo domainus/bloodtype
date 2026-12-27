@@ -72,8 +72,8 @@ module.exports = plugin.defineLauncher((ctx) => {
     async function apply(layout) {
         if (!(await Accessibility.Granted())) {
             const open = await Alert.Confirm({
-                title: "Allow Accessibility Access",
-                message: "Moving other apps' windows needs Accessibility access. Turn it on for this app in System Settings, then run the layout again.",
+                title: "Allow Control of Other Apps",
+                message: "Moving other apps' windows needs your permission. In System Settings, turn Blood Type on under System & App Protection Override (Accessibility before macOS 27.3), then run the layout again.",
                 primaryAction: { title: "Open System Settings" },
                 dismissAction: { title: "Not Now" },
             });

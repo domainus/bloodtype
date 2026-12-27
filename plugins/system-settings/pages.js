@@ -99,7 +99,7 @@ const PRIVACY_LISTS = [
     privacy("passkeys", "Passkeys Access for Web Browsers", "key-round", "PasskeyAccess"),
     privacy("photos", "Privacy: Photos", "image", "Photos"),
     privacy("reminders", "Privacy: Reminders", "list-todo", "Reminders"),
-    privacy("accessibility", "Privacy: Accessibility", "accessibility", "Accessibility", ["control your computer"]),
+    privacy("accessibility", "System & App Protection Override", "accessibility", "Accessibility", ["accessibility", "privacy", "control your computer"]),
     privacy("app-management", "App Management", "layout-grid", "AppBundles"),
     privacy("automation", "Automation", "workflow", "Automation", ["applescript", "apple events"]),
     privacy("bluetooth", "Privacy: Bluetooth", "bluetooth", "Bluetooth"),

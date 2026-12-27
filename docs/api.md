@@ -229,9 +229,9 @@ Types into the app the user came from.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Paste.Text(text: string, options?: PasteOptions)` | `Promise<void>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. |
-| `Paste.Files(paths: string[])` | `Promise<void>` | `clipboard.write` | The same with files, as `Clipboard.WriteFiles` copies them. |
-| `Paste.Image(path: string)` | `Promise<void>` | `clipboard.write` | The same with a picture, as `Clipboard.WriteImage` copies it. |
+| `Paste.Text(text: string, options?: PasteOptions)` | `Promise<boolean>` | `clipboard.write` | Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. `false` when it was only copied: macOS lets no app paste that isn't allowed to control others, and the user was told. |
+| `Paste.Files(paths: string[])` | `Promise<boolean>` | `clipboard.write` | The same with files, as `Clipboard.WriteFiles` copies them. |
+| `Paste.Image(path: string)` | `Promise<boolean>` | `clipboard.write` | The same with a picture, as `Clipboard.WriteImage` copies it. |
 
 ### Http
 
@@ -262,12 +262,12 @@ The plugin's own secrets in the system keychain.
 
 ### Accessibility
 
-The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.
+The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → System & App Protection Override, called Accessibility before macOS 27.3). `Windows`, `Menus` and the selected text need it.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `Accessibility.Granted()` | `Promise<boolean>` | `accessibility` | Whether Blood Type has the access now. Always `true` where the OS has no such switch. |
-| `Accessibility.Request()` | `Promise<void>` | `accessibility` | Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. |
+| `Accessibility.Request()` | `Promise<void>` | `accessibility` | Lists Blood Type in the OS's settings for it and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. |
 
 ### Windows
 
@@ -337,11 +337,13 @@ What is selected in the app the user came from: text, or files in Finder.
 
 ### System
 
-Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.
+Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), toggle-microphone (mutes it, or unmutes it), toggle-wifi, toggle-night-shift (Night Light on Linux), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
 | `System.Run(name: string)` | `Promise<string>` | `system` | Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string. |
+| `System.SoundDevices()` | `Promise<SoundDevice[]>` | `system` | The speakers, then the microphones. A headset is listed as both. |
+| `System.UseSoundDevice(id: string, input: boolean)` | `Promise<void>` | `system` | Plays through the speaker `id`, or with `input` listens through the microphone `id`. Rejects when it isn't connected any more. |
 
 ### Process
 
@@ -409,6 +411,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `settings.open` | `bloodtype` | `done`, `unchanged` | Open Settings (general, appearance, hotkeys, extensions, aliases). |
 | `window.reset` | `bloodtype` | `done`, `unchanged` | Put the launcher back at its default spot (forget where it was dragged). |
 | `window.screen` | `bloodtype` | `done`, `unchanged` | Which display the launcher opens on: the mouse's, the one with the window in front, or the main one. |
+| `window.compact` | `bloodtype` | `done`, `unchanged` | Only the launcher's search bar until something is typed, or the whole window. |
 | `apps.rescan` | `bloodtype` | `done`, `unchanged` | Rescan installed applications. |
 | `apps.notifications` | `bloodtype` | `done`, `unchanged` | Open System Settings at an app's notifications (macOS only). |
 | `apps.uninstall` | `bloodtype` | `done`, `unchanged` | Show an app and the files it would leave behind, for you to move to the Trash (macOS only). |
@@ -1339,6 +1342,17 @@ A file or folder that file search found.
 | `name` | `string` | Its name. |
 | `folder` | `boolean` | Whether it is a folder. |
 | `where` | `string` | The folder it is in, with the home folder written `~`. |
+
+### SoundDevice
+
+A speaker or a microphone.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Stays the same when it is connected again. |
+| `name` | `string` | Its name. |
+| `input` | `boolean` | A microphone, not a speaker. |
+| `current` | `boolean` | The one in use. |
 
 ### RunningApp
 

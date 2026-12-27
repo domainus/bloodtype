@@ -5,6 +5,7 @@
 
 const plugin = require("@bloodtype/plugin");
 const q = require("./query");
+const verbs = require("./verbs");
 
 /** How many rows the Search Files screen lists. */
 const LIMIT = 50;
@@ -40,6 +41,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         default: "",
     });
 
+    ctx.AddPreference({
+        id: "terminal",
+        title: "Terminal",
+        type: "text",
+        description: "The app Open in Terminal uses: iTerm, Ghostty, konsole. Empty for the system's own.",
+        default: "",
+    });
+
     // The host opens, shows, copies and trashes, with this plugin's permissions.
     /** @param {FileHit} h @returns {(ActionSpec | ActionSection)[]} */
     function actions(h) {
@@ -54,6 +63,9 @@ module.exports = plugin.defineLauncher((ctx) => {
             { kind: "ShowInFinder", target: h.path, shortcut: "cmd+enter" },
             { kind: "OpenWith", target: h.path },
             { kind: "ToggleQuickLook" },
+            { id: "terminal", title: "Open in Terminal", icon: { symbol: "terminal" }, shortcut: "cmd+shift+t" },
+            { id: "duplicate", title: "Duplicate", icon: { symbol: "files" }, shortcut: "cmd+d" },
+            ...(mac ? [{ id: "share", title: "Share…", icon: { symbol: "share" }, shortcut: "cmd+shift+s" }] : []),
             { section: "Copy", actions: copy },
             { section: "", actions: [{ kind: "Trash", target: h.path }] },
         ];
@@ -188,6 +200,68 @@ module.exports = plugin.defineLauncher((ctx) => {
         }
     }
 
+    /** @param {string} path */
+    const isFolder = async (path) => {
+        const c = q.facts([path], mac);
+        const f = q.readFacts((await Process.Run(c.program, c.args)).stdout).get(path);
+        if (!f) throw new Error(`“${q.nameOf(path)}” isn't there any more`);
+        return f.folder;
+    };
+
+    /** @param {string} title @param {() => Promise<void | Nav>} work @returns {Promise<void | Nav>} */
+    const tried = (title, work) => work().catch((e) => void Toast.Show({ style: "failure", title, message: String((e && e.message) || e) }));
+
+    /** @type {Record<string, (path: string) => Promise<void | Nav>>} */
+    const does = {
+        "copy-file": async (path) => {
+            await Clipboard.WriteFiles([path]);
+            Toast.Show(`Copied “${q.nameOf(path)}”`);
+            return { close: true };
+        },
+        terminal: (path) =>
+            tried("Couldn't Open a Terminal", async () => {
+                const app = String(Preferences.Get("terminal") || "").trim();
+                const c = verbs.terminal(verbs.folderAt(path, await isFolder(path)), app, mac);
+                const r = await Process.Run(c.program, c.args);
+                if (r.status !== 0) throw new Error(app && mac ? `No app is called ${app}` : r.stderr.trim() || "No terminal was found");
+                return { close: true };
+            }),
+        duplicate: (path) =>
+            tried("Couldn't Duplicate", async () => {
+                const c = verbs.duplicate(path, await isFolder(path), mac);
+                const r = await Process.Run(c.program, c.args, { timeout: 300 });
+                if (r.status !== 0) throw new Error(r.stderr.trim());
+                Toast.Show({ style: "success", title: `Made “${q.nameOf(r.stdout)}”` });
+                return { reload: true };
+            }),
+        share: async (path) => ({ push: "share", props: { path } }),
+    };
+
+    if (mac) {
+        ctx.AddView({
+            id: "share",
+            title: "Share",
+            hidden: true,
+            async render(props) {
+                const c = verbs.services(props.path);
+                const r = await Process.Run(c.program, c.args);
+                return {
+                    kind: "list",
+                    title: `Share ${q.nameOf(props.path)}`,
+                    placeholder: "Search ways to share",
+                    items: r.stdout.split("\n").filter(Boolean).map((title) => ({ id: title, title, icon: { symbol: "share" }, actions: [{ id: "share", title: "Share" }] })),
+                    emptyView: { icon: { symbol: "share" }, title: "Nothing to Share With" },
+                };
+            },
+            async onAction(_action, title, props) {
+                if (!title) return undefined;
+                const c = verbs.share(props.path, title);
+                await Process.Run(c.program, c.args);
+                return { close: true };
+            },
+        });
+    }
+
     ctx.AddView({
         id: "search",
         title: "Search Files",
@@ -195,11 +269,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         keywords: ["find", "files", "folders", "documents", "spotlight", "recent", "contents"],
         render: (_props, query, filter) => search(query || "", filter),
         onSearch: (query, _props, filter) => search(query, filter),
-        async onAction(action, path) {
-            if (action !== "copy-file" || !path) return undefined;
-            await Clipboard.WriteFiles([path]);
-            Toast.Show(`Copied “${q.nameOf(path)}”`);
-            return { close: true };
-        },
+        // Root search's file rows ask here too, by the same ids (`run_file_verb` in `app/plugins.blood`).
+        onAction: (action, path) => (path && Object.hasOwn(does, action) ? does[action](path) : undefined),
     });
 });

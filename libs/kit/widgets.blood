@@ -21,6 +21,8 @@ pub struct Look {
     /// What the window is made of, and what its sidebar is.
     pub glass: Pane = .Solid
     pub side: Pane = .Solid
+    /// Whether the launcher's panel is only its search bar (the compact window).
+    pub folded: bool = false
 }
 
 /// What the box that is `surface` says of it (`ui.Style.look`): nothing unless the theme draws there.

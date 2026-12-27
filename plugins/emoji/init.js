@@ -100,7 +100,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     /** @param {Entry} e */
     function paste(e) {
         used(e);
-        return Paste.Text(glyphOf(e));
+        return Paste.Text(glyphOf(e)).then(() => undefined);
     }
 
     /** @param {Entry} e */

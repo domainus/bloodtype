@@ -116,7 +116,7 @@ fn host_landed(mut s: State, move done: HostDone, mut cmds: ui.Cmds<Msg>) {
         .SecretKept(why) => s.settings.notice = .Some(why ?? "Saved to the system keychain")
         .Kept { promise, reply } => keep_promise(mut s, promise, reply)
         .Trouble { plugin, why } => note(mut s, plugin, .Error, why)
-        .OnlyCopied => show_hud(mut s, "Copied. To paste, allow Blood Type in Accessibility")
+        .OnlyCopied => show_hud(mut s, "Copied. To paste, turn Blood Type on in System Settings")
         .Removal(event) => removal_event(mut s, move event, mut cmds)
         .Browsers { promise, found, trouble } => browsers_found(mut s, promise, move found, trouble)
         .InfoRefused => show_hud(mut s, "To show info, allow Blood Type to control Finder in Automation")

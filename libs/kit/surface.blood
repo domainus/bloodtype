@@ -106,6 +106,9 @@ pub fn Style.margins(s: Style) -> (f32, f32) {
 pub fn Style.panel_w(s: Style) -> f32 { PANEL_W - s.margins().0 - s.margins().1 }
 pub fn Style.panel_h(s: Style) -> f32 { PANEL_H - s.margins().0 - s.margins().1 }
 
+/// The height of the window round the search bar alone.
+pub fn Style.folded_h(s: Style) -> f32 { s.search_height + s.margins().0 + s.margins().1 }
+
 /// The panel's place in its window's tree, for naming what is inside it.
 pub fn panel_id() -> ui.Id { ui.key("backing").child("panel") }
 
@@ -132,16 +135,17 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
     let p = look.palette
     let (before, after) = s.margins()
     let surface = panel_surface(look, of)
+    let tall = if look.folded { s.search_height } else { s.panel_h() }
     v.stack("backing", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: before, top: before, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         match s.panel_shadow {
             .None => {}
             .Hard => {
-                if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 9.0 }, |a| p.of(.Shadow).scale_alpha(a * 0.5)) }
-                slab(mut v, "ghost", after, after, s.panel_w(), s.panel_h(), s.panel_radius, p.of(.Shadow))
+                if s.glow { halo(mut v, "halo", after, after, Halo { w: s.panel_w(), h: tall, radius: s.panel_radius, blur: 9.0 }, |a| p.of(.Shadow).scale_alpha(a * 0.5)) }
+                slab(mut v, "ghost", after, after, s.panel_w(), tall, s.panel_radius, p.of(.Shadow))
             }
-            .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 12.0, dy: 8.0 }, |a| p.of(.Shadow).scale_alpha(a))
+            .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: tall, radius: s.panel_radius, blur: 12.0, dy: 8.0 }, |a| p.of(.Shadow).scale_alpha(a))
         }
-        v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(s.panel_h()), style: v.style(surface) }) { mut v =>
+        v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(tall), style: v.style(surface) }) { mut v =>
             body(mut look, mut v)
             if look.lights_edge() { edge(look, mut v) }
         }

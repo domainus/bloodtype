@@ -152,7 +152,7 @@ priv fn hyper_text(s: State) -> str {
     let how = match s.settings.hyper.phase {
         .Off | .Starting => "starting"
         .Active { .. } => "on"
-        .NeedsAccess(g) => "Blood Type requires Accessibility (${granted_word(g.accessibility)}) and Input Monitoring (${granted_word(g.input_monitoring)}): System Settings → Privacy & Security; if both are on, quit and reopen Blood Type"
+        .NeedsAccess(g) => "Blood Type requires System & App Protection Override, called Accessibility before macOS 27.3 (${granted_word(g.accessibility)}) and Input Monitoring (${granted_word(g.input_monitoring)}): System Settings → Privacy & Security; if both are on, quit and reopen Blood Type"
         .Failed(why) => "failed: ${why}"
     }
     let out = "hyper key: ${hyper_title(key)} sends ${c.glyphs()} (${how})"

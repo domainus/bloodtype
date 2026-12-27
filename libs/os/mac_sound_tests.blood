@@ -8,3 +8,27 @@ test "asking which programs use sound answers, or says what it needs" {
         assert sound_numbers(SYSTEM, "zzzz").is_none()
     }
 }
+
+test "sound devices have a name each, and at most one of each direction is in use" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Cf, SoundSys } {
+        let all = mac_sound_devices()
+        for d in all { assert !d.id.is_empty() && !d.name.is_empty() }
+        for input in [false, true] { assert all.filter({ d => d.input == input && d.current }).len() <= 1 }
+        assert (try { mac_use_sound_device("no such device", false)?; false } catch { Refused { .. } => true })
+    }
+}
+
+test "pactl's list leaves the monitors out of the microphones" {
+    let sources = "[{\"name\":\"alsa_output.pci.monitor\",\"description\":\"Monitor of Speakers\"},{\"name\":\"alsa_input.usb\",\"description\":\"Desk Mic\"},{\"name\":\"plain\"}]"
+    let all = sound_listed(sources, "alsa_input.usb", true)
+    assert all.len() == 2
+    assert all[0].name == "Desk Mic" && all[0].current && all[0].input
+    assert all[1].name == "plain" && !all[1].current
+    assert sound_listed("no json", "", false).is_empty()
+}
+
+test "the Wi-Fi card is the one networksetup lists under that name" {
+    assert wifi_card("\nHardware Port: Ethernet\nDevice: en5\nEthernet Address: 1\n\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: 2\n") == "en0"
+    assert wifi_card("Hardware Port: Ethernet\nDevice: en5\n").is_empty()
+}

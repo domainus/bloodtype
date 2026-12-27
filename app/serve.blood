@@ -29,16 +29,20 @@ fn LoginPath.outdated(mut p: LoginPath, why: str) -> bool needs { std.sys.Clock 
 /// One call, with what it needs of the app: the installed app it names, and the app in front.
 struct Asked { does: bloodtype.plugins.Method, plugin: str, call: bloodtype.plugins.Call, app: Option<str>, front: Option<bloodtype.os.Running> }
 
-/// Pastes `what` into the app `front`, the launcher having closed. macOS drops made-up key presses
-/// without a word unless Blood Type is allowed under Accessibility, and an unsigned upgrade loses that while
-/// System Settings still shows it on. Then it is copied instead, and Settings opens there.
-fn paste(session: bloodtype.platform.Session, front: Option<i64>, what: bloodtype.os.Pasting, back: u64, done: std.sync.Sink<Landed>)
+/// Pastes `what` into the app in front now, the launcher having closed, or into `front`, the one it opened
+/// over, while Blood Type itself is still in front. A hotkey pastes without the launcher, long after it opened.
+/// macOS drops made-up key presses without a word unless Blood Type may control other apps, and an unsigned
+/// upgrade loses that while System Settings still shows it on. Then it is copied instead, Settings opens there,
+/// and this is false.
+fn paste(session: bloodtype.platform.Session, front: Option<i64>, what: bloodtype.os.Pasting, back: u64, done: std.sync.Sink<Landed>) -> bool
     needs { std.sys.Process, std.sys.Clock, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.control.Poke } fails { bloodtype.os.Refused } {
-    if !std.os.macos() || bloodtype.os.Accessibility.trusted(false) { bloodtype.os.paste_into(session, front, what, back)?; return }
+    let into: Option<i64> = if in_front(session) is .Some(f) { .Some(f.pid) } else { front }
+    if !std.os.macos() || bloodtype.os.Accessibility.trusted(false) { bloodtype.os.paste_into(session, into, what, back)?; return true }
     what.write(session)?
     let _ = done.send(.Host(.OnlyCopied))
     bloodtype.control.Poke.poke()
     bloodtype.os.open_accessibility_settings()?
+    false
 }
 
 fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, done: std.sync.Sink<Landed>, quit: || -> bool) -> std.json.Value
@@ -78,8 +82,8 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .OAuthSignOut => { bloodtype.os.Secrets.delete(secret_key(a.plugin, "oauth", text_arg(call, 0)))?; .Null }
         .OAuthSignIn => signed_in(a.plugin, arg(call, 0), quit)?
         .ClipboardReadText | .ClipboardReadKept | .ClipboardWriteText | .PasteText => clipboard_call(session, a, front, done)?
-        .PasteFiles => { paste(session, front, .Files(files_there(session, call)?), 0, done)?; .Null }
-        .PasteImage => { paste(session, front, .Image(files_there(session, call)?[0].clone()), 0, done)?; .Null }
+        .PasteFiles => .Bool(paste(session, front, .Files(files_there(session, call)?), 0, done)?)
+        .PasteImage => .Bool(paste(session, front, .Image(files_there(session, call)?[0].clone()), 0, done)?)
         .ClipboardWriteFiles => { bloodtype.os.Clipboard.write_files(session, files_there(session, call)?)?; .Null }
         .ClipboardWriteImage => { bloodtype.os.Clipboard.write_image(session, files_there(session, call)?[0])?; .Null }
         .ClipboardKeepImages => { bloodtype.os.drop_pictures(text_arg(call, 2), texts(arg(call, 0)), texts(arg(call, 1))); .Null }
@@ -87,12 +91,7 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .ImagesCodes => list_of_text(bloodtype.os.image_codes(expand_home(session, text_arg(call, 0)))?)
         .SelectionGet => .Str(bloodtype.os.Accessibility.selected_text(session)?)
         .SelectionFiles => list_of_text(bloodtype.os.finder_selection()?)
-        .SystemRun => {
-            let action = bloodtype.os.SystemAction.parse(text_arg(call, 0))?
-            // Asked only where it matters: on Linux that runs a program.
-            let app: Option<i64> = if !(action is .HideOthers) { .None } else if in_front(session) is .Some(f) { .Some(f.pid) } else { front }
-            .Str(bloodtype.os.run_system(session, action, app)?)
-        }
+        .SystemRun | .SystemSoundDevices | .SystemUseSoundDevice => system_call(session, a, front)?
         // Where the OS has no such switch (Linux), there is nothing to grant.
         .AccessibilityGranted => .Bool(!std.os.macos() || bloodtype.os.Accessibility.trusted(false))
         .AccessibilityRequest => { bloodtype.os.open_accessibility_settings()?; .Null }
@@ -155,6 +154,31 @@ fn listed(move items: Vec<std.json.Value>) -> std.json.Value {
 fn list_of_text(all: [str]) -> std.json.Value { listed([std.json.Value.Str(t.clone()) for t in all]) }
 
 fn text_or_null(t: Option<str>) -> std.json.Value { if t is .Some(x) { .Str(x.clone()) } else { .Null } }
+
+/// The `System` service.
+priv fn system_call(session: bloodtype.platform.Session, a: Asked, front: Option<i64>) -> std.json.Value
+    needs { std.sys.Process, bloodtype.os.Desktop } fails { bloodtype.os.Refused } {
+    let call = a.call
+    match a.does {
+        .SystemRun => {
+            let action = bloodtype.os.SystemAction.parse(text_arg(call, 0))?
+            // Asked only where it matters: on Linux that runs a program.
+            let app: Option<i64> = if !(action is .HideOthers) { .None } else if in_front(session) is .Some(f) { .Some(f.pid) } else { front }
+            .Str(bloodtype.os.run_system(session, action, app)?)
+        }
+        .SystemSoundDevices => listed([sound_device(d) for d in bloodtype.os.Desktop.sound_devices()?])
+        _ => { bloodtype.os.Desktop.use_sound_device(text_arg(call, 0), arg(call, 1).as_bool() ?? false)?; .Null }
+    }
+}
+
+priv fn sound_device(d: bloodtype.os.SoundDevice) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", .Str(d.id.clone()))
+    o.push("name", .Str(d.name.clone()))
+    o.push("input", .Bool(d.input))
+    o.push("current", .Bool(d.current))
+    std.json.ObjectBuilder.finish(move o)
+}
 
 priv fn running(r: bloodtype.os.Running) -> std.json.Value {
     let o = std.json.object()

@@ -7,6 +7,9 @@ const MOST = 500;
 /** Writes its input to `$1/$2 <today>.json`, beside any file already there, and says where. A fixed script. */
 const WRITE = 'd=$(date +%Y-%m-%d); f="$1/$2 $d.json"; i=2; while [ -e "$f" ]; do f="$1/$2 $d $i.json"; i=$((i+1)); done; cat > "$f" && printf %s "$f"';
 
+/** macOS keeps its Text Replacements among the settings every app reads. A fixed script. */
+const REPLACEMENTS = 'exec /usr/bin/plutil -extract NSUserDictionaryReplacementItems json -o - "$HOME/Library/Preferences/.GlobalPreferences.plist"';
+
 /** @param {number} n @param {string} one */
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -73,25 +76,47 @@ function add(ctx, load, save) {
                 }
             }
             if (!found.length) { errors.files = all.length ? "There are no snippets in there" : "Pick a file or a folder"; return { reload: true }; }
-            const plan = exchange.plan(load(), found);
-            if (plan.taken.length) {
-                const some = plan.taken.slice(0, 3).map((s) => s.keyword).join(", ");
-                const go = await Alert.Confirm({
-                    title: plan.taken.length === 1 ? "A keyword is already taken" : `${plan.taken.length} keywords are already taken`,
-                    message: `${some}${plan.taken.length > 3 ? "…" : ""}: import ${plan.taken.length === 1 ? "that snippet" : "those snippets"} without a keyword?`,
-                    primaryAction: { title: "Import Without Keyword" },
-                    dismissAction: { title: "Skip" },
-                });
-                if (go) plan.add.push(...plan.taken.map((s) => ({ ...s, keyword: "" })));
-                else left += plan.taken.length;
-            }
-            const at = Date.now();
-            if (plan.add.length) save(load().concat(plan.add.map((s, i) => ({ id: `${at.toString(36)}-i${i}`, ...s, at }))));
-            const notes = [plan.same ? `${count(plan.same, "duplicate")} skipped` : "", left ? `${left} not imported` : ""].filter(Boolean);
-            Toast.Show({ style: "success", title: `Imported ${count(plan.add.length, "snippet")}`, message: notes.join(", ") });
+            await bring(found, left);
             return { pop: true };
         },
     });
+
+    /** Adds what was read, asks about keywords that are taken, and says what came of it.
+     * @param {import("./exchange").Given[]} found @param {number} left */
+    async function bring(found, left) {
+        const plan = exchange.plan(load(), found);
+        if (plan.taken.length) {
+            const some = plan.taken.slice(0, 3).map((s) => s.keyword).join(", ");
+            const go = await Alert.Confirm({
+                title: plan.taken.length === 1 ? "A keyword is already taken" : `${plan.taken.length} keywords are already taken`,
+                message: `${some}${plan.taken.length > 3 ? "…" : ""}: import ${plan.taken.length === 1 ? "that snippet" : "those snippets"} without a keyword?`,
+                primaryAction: { title: "Import Without Keyword" },
+                dismissAction: { title: "Skip" },
+            });
+            if (go) plan.add.push(...plan.taken.map((s) => ({ ...s, keyword: "" })));
+            else left += plan.taken.length;
+        }
+        const at = Date.now();
+        if (plan.add.length) save(load().concat(plan.add.map((s, i) => ({ id: `${at.toString(36)}-i${i}`, ...s, at }))));
+        const notes = [plan.same ? `${count(plan.same, "duplicate")} skipped` : "", left ? `${left} not imported` : ""].filter(Boolean);
+        Toast.Show({ style: "success", title: `Imported ${count(plan.add.length, "snippet")}`, message: notes.join(", ") });
+    }
+
+    if (ctx.GetService("Environment").Get().platform === "macos") {
+        ctx.AddCommand({
+            id: "import-replacements",
+            title: "Import Text Replacements",
+            subtitle: "Snippets",
+            icon: { symbol: "file-down" },
+            keywords: ["macos", "keyboard", "autocorrect", "snippets", "expansion"],
+            async run() {
+                const r = await Process.Run("/bin/sh", ["-c", REPLACEMENTS]);
+                const read = r.status === 0 ? exchange.fromReplacements(r.stdout) : { found: [], left: 0 };
+                if (read.found.length) await bring(read.found, read.left);
+                else Toast.Show({ title: "No Text Replacements", message: "macOS keeps them in System Settings, Keyboard." });
+            },
+        });
+    }
 
     ctx.AddView({
         id: "export",

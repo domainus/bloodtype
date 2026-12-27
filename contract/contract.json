@@ -2561,6 +2561,36 @@
       ]
     },
     {
+      "name": "SoundDevice",
+      "doc": "A speaker or a microphone.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Stays the same when it is connected again.",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name.",
+          "optional": false
+        },
+        {
+          "name": "input",
+          "type": "boolean",
+          "doc": "A microphone, not a speaker.",
+          "optional": false
+        },
+        {
+          "name": "current",
+          "type": "boolean",
+          "doc": "The one in use.",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "RunningApp",
       "doc": "A running app with a user interface.",
       "fields": [
@@ -3747,21 +3777,21 @@
         {
           "name": "Text",
           "params": "text: string, options?: PasteOptions",
-          "returns": "Promise<void>",
-          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting.",
+          "returns": "Promise<boolean>",
+          "doc": "Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. `false` when it was only copied: macOS lets no app paste that isn't allowed to control others, and the user was told.",
           "permission": "clipboard.write"
         },
         {
           "name": "Files",
           "params": "paths: string[]",
-          "returns": "Promise<void>",
+          "returns": "Promise<boolean>",
           "doc": "The same with files, as `Clipboard.WriteFiles` copies them.",
           "permission": "clipboard.write"
         },
         {
           "name": "Image",
           "params": "path: string",
-          "returns": "Promise<void>",
+          "returns": "Promise<boolean>",
           "doc": "The same with a picture, as `Clipboard.WriteImage` copies it.",
           "permission": "clipboard.write"
         }
@@ -3826,7 +3856,7 @@
     },
     {
       "name": "Accessibility",
-      "doc": "The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it.",
+      "doc": "The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → System & App Protection Override, called Accessibility before macOS 27.3). `Windows`, `Menus` and the selected text need it.",
       "methods": [
         {
           "name": "Granted",
@@ -3839,7 +3869,7 @@
           "name": "Request",
           "params": "",
           "returns": "Promise<void>",
-          "doc": "Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
+          "doc": "Lists Blood Type in the OS's settings for it and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only.",
           "permission": "accessibility"
         }
       ]
@@ -4047,13 +4077,27 @@
     },
     {
       "name": "System",
-      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.",
+      "doc": "Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), toggle-microphone (mutes it, or unmutes it), toggle-wifi, toggle-night-shift (Night Light on Linux), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first.",
       "methods": [
         {
           "name": "Run",
           "params": "name: string",
           "returns": "Promise<string>",
           "doc": "Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string.",
+          "permission": "system"
+        },
+        {
+          "name": "SoundDevices",
+          "params": "",
+          "returns": "Promise<SoundDevice[]>",
+          "doc": "The speakers, then the microphones. A headset is listed as both.",
+          "permission": "system"
+        },
+        {
+          "name": "UseSoundDevice",
+          "params": "id: string, input: boolean",
+          "returns": "Promise<void>",
+          "doc": "Plays through the speaker `id`, or with `input` listens through the microphone `id`. Rejects when it isn't connected any more.",
           "permission": "system"
         }
       ]

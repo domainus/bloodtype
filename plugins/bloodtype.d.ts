@@ -993,6 +993,18 @@ interface FileHit {
     where: string;
 }
 
+/** A speaker or a microphone. */
+interface SoundDevice {
+    /** Stays the same when it is connected again. */
+    id: string;
+    /** Its name. */
+    name: string;
+    /** A microphone, not a speaker. */
+    input: boolean;
+    /** The one in use. */
+    current: boolean;
+}
+
 /** A running app with a user interface. */
 interface RunningApp {
     /** Its process id. */
@@ -1448,12 +1460,12 @@ interface ClipboardService {
 
 /** Types into the app the user came from. `ctx.GetService("Paste")`. */
 interface PasteService {
-    /** Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. Needs `clipboard.write` in `permissions`. */
-    Text(text: string, options?: PasteOptions): Promise<void>;
+    /** Hides the launcher and pastes `text` into the previous app (the clipboard keeps it); `options.cursor` then moves the caret back into it, and `options.rich` keeps its formatting. `false` when it was only copied: macOS lets no app paste that isn't allowed to control others, and the user was told. Needs `clipboard.write` in `permissions`. */
+    Text(text: string, options?: PasteOptions): Promise<boolean>;
     /** The same with files, as `Clipboard.WriteFiles` copies them. Needs `clipboard.write` in `permissions`. */
-    Files(paths: string[]): Promise<void>;
+    Files(paths: string[]): Promise<boolean>;
     /** The same with a picture, as `Clipboard.WriteImage` copies it. Needs `clipboard.write` in `permissions`. */
-    Image(path: string): Promise<void>;
+    Image(path: string): Promise<boolean>;
 }
 
 /** HTTP requests, only to hosts the manifest lists as `net:<host>`. `ctx.GetService("Http")`. */
@@ -1480,11 +1492,11 @@ interface SecretsService {
     Delete(name: string): Promise<void>;
 }
 
-/** The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → Accessibility). `Windows`, `Menus` and the selected text need it. `ctx.GetService("Accessibility")`. */
+/** The OS switch that lets Blood Type see and drive other apps (macOS: System Settings → Privacy & Security → System & App Protection Override, called Accessibility before macOS 27.3). `Windows`, `Menus` and the selected text need it. `ctx.GetService("Accessibility")`. */
 interface AccessibilityService {
     /** Whether Blood Type has the access now. Always `true` where the OS has no such switch. Needs `accessibility` in `permissions`. */
     Granted(): Promise<boolean>;
-    /** Lists Blood Type in the OS's Accessibility settings and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. Needs `accessibility` in `permissions`. */
+    /** Lists Blood Type in the OS's settings for it and opens them, so the user can switch it on. macOS shows its own prompt too, the first time only. Needs `accessibility` in `permissions`. */
     Request(): Promise<void>;
 }
 
@@ -1560,10 +1572,14 @@ interface SelectionService {
     Files(): Promise<string[]>;
 }
 
-/** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
+/** Named system actions only: lock, sleep, sleep-displays, screen-saver, restart, shut-down, log-out, open-trash, empty-trash, eject-all, toggle-dark-mode, toggle-hidden-files, show-desktop, volume-up, volume-down, mute, unmute, toggle-mute, set-volume:<0-100>, play-pause, next-track, previous-track, toggle-bluetooth, hide-others (hides every app but the one in front), unhide-all (shows every hidden app again), toggle-microphone (mutes it, or unmutes it), toggle-wifi, toggle-night-shift (Night Light on Linux), dismiss-notifications, toggle-stage-manager (macOS only). Restart, shut down and log out happen at once: confirm first. `ctx.GetService("System")`. */
 interface SystemService {
     /** Runs one. Resolves with a short note on where it landed (`Dark appearance`, `Trash is already empty`), or an empty string. Needs `system` in `permissions`. */
     Run(name: string): Promise<string>;
+    /** The speakers, then the microphones. A headset is listed as both. Needs `system` in `permissions`. */
+    SoundDevices(): Promise<SoundDevice[]>;
+    /** Plays through the speaker `id`, or with `input` listens through the microphone `id`. Rejects when it isn't connected any more. Needs `system` in `permissions`. */
+    UseSoundDevice(id: string, input: boolean): Promise<void>;
 }
 
 /** Runs a program. The strongest permission: the user is warned. `ctx.GetService("Process")`. */
@@ -2005,6 +2021,8 @@ declare namespace BloodType {
         "window.reset": { args: Args<"window.reset">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Which display the launcher opens on: the mouse's, the one with the window in front, or the main one. Needs `bloodtype` in `permissions`. */
         "window.screen": { args: Args<"window.screen">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** Only the launcher's search bar until something is typed, or the whole window. Needs `bloodtype` in `permissions`. */
+        "window.compact": { args: Args<"window.compact">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Rescan installed applications. Needs `bloodtype` in `permissions`. */
         "apps.rescan": { args: Args<"apps.rescan">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Open System Settings at an app's notifications (macOS only). Needs `bloodtype` in `permissions`. */

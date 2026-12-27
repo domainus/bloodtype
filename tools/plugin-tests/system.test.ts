@@ -80,3 +80,27 @@ test("sets the volume typed, and runs a preset", async () => {
     await s.run("set-volume-25");
     expect(s.did).toEqual(["set-volume:40", "set-volume:25"]);
 });
+
+test("the sound views list one direction each, and switch", async () => {
+    const did: string[] = [];
+    let now = "a";
+    const { added } = load("system", {
+        HUD: { Show: (t: string) => void did.push(t) },
+        Toast: { Show: (t: any) => void did.push(`${t.title}: ${t.message}`) },
+        System: {
+            SoundDevices: async () => [["a", "Speakers", false], ["b", "AirPods", false], ["b", "AirPods", true]].map(([id, name, input]) => ({ id, name, input, current: id === now })),
+            UseSoundDevice: async (id: string, input: boolean) => { if (id === "gone") throw "It isn't connected"; now = id; did.push(`use ${id} ${input}`); },
+        },
+    });
+    const { items } = await added["sound-output"].render();
+    expect(items.map((i: any) => [i.title, i.accessories.length])).toEqual([["Speakers", 1], ["AirPods", 0]]);
+    expect((await added["sound-input"].render()).items).toHaveLength(1);
+    expect(await added["sound-output"].onAction("use", "b")).toEqual({ close: true });
+    expect(await added["sound-output"].onAction("use", "gone")).toEqual({ reload: true });
+    expect(did).toEqual(["use b false", "Playing through AirPods", "Couldn't Switch: It isn't connected"]);
+});
+
+test("Night Shift goes by the system's own name", async () => {
+    const title = (platform: string) => load("system", { Environment: { Get: () => ({ platform }) } }).added["toggle-night-shift"].title;
+    expect([title("macos"), title("linux")]).toEqual(["Toggle Night Shift", "Toggle Night Light"]);
+});

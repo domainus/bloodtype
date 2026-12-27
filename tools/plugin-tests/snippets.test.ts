@@ -91,3 +91,9 @@ test("the forms export a file and import it again", async () => {
     expect(await again.views.import.onSubmit({ files: [`${dir}/none.json`], folder: [] }, {})).toEqual({ reload: true });
     expect(again.views.import.render().fields[0].error).toBe("Can't read none.json");
 });
+
+test("macOS's Text Replacements, without those turned off", () => {
+    const plist = JSON.stringify([{ on: 1, replace: "omw", with: "On my way!" }, { on: 0, replace: "off", with: "x" }, { on: 1, replace: "two words", with: "y" }, { replace: "empty", with: " " }]);
+    expect(x.fromReplacements(plist)).toEqual({ found: [g("omw", "On my way!", "omw"), g("two words", "y")], left: 2 });
+    expect(load("snippets", { platform: "linux" }).commands["import-replacements"]).toBeUndefined();
+});

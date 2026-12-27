@@ -172,7 +172,11 @@ pub layer Accessibility.Native: Accessibility needs { FdSys, std.os.Libc, std.sy
     }
 }
 
-/// Opens System Settings at the Accessibility list. macOS lists an app there only once it has asked.
+/// Where the switch is. macOS 27.3 moved it: its Accessibility page is now for screen readers and the like,
+/// and the old page's address opens the new one (https://mjtsai.com/blog/2026/11/17/system-app-protection-override/).
+pub const ACCESS_PAGE: str = "System & App Protection Override (Accessibility before macOS 27.3)"
+
+/// Opens System Settings at that list. macOS lists an app there only once it has asked.
 pub fn open_accessibility_settings() needs { Accessibility, std.sys.Process } fails { Refused } {
     if !std.os.macos() { fail Refused { why: "There are no accessibility settings here" } }
     let _ = Accessibility.trusted(true)

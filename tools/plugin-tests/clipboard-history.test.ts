@@ -59,9 +59,10 @@ test("shows pictures and files", () => {
 function history(prefs = {}, read = async (_path: string) => "Invoice 4821") {
     const did: unknown[] = [];
     const say = (name: string) => async (...args: unknown[]) => void did.push([name, ...args]);
+    const paste = { works: true };
     const { added, store } = load("clipboard-history", {
         Clipboard: { KeepImages: say("keep"), WriteText: say("copy text"), ReadKept: async (p: string) => (p.endsWith("rtf") ? "{\\rtf1 a}" : "<b>a</b>"), WriteImage: say("copy image"), WriteFiles: say("copy files") },
-        Paste: { Text: say("paste"), Image: say("paste image"), Files: say("paste files") },
+        Paste: { Text: async (...args: unknown[]) => (did.push(["paste", ...args]), paste.works), Image: say("paste image"), Files: say("paste files") },
         Images: { Text: read, Codes: async () => ["https://a.b"] },
         HUD: { Show: (t: string) => void did.push(t) },
     }, { pictures: "250 MB", ...prefs });
@@ -69,7 +70,7 @@ function history(prefs = {}, read = async (_path: string) => "Invoice 4821") {
         await added.capture.run({ on: "clipboard", ...event });
         await added["read-pictures"].run({ on: "clipboard", ...event });
     };
-    return { did, copy, store, added, view: added.history, entries: () => store.get("entries") as any[] };
+    return { did, paste, copy, store, added, view: added.history, entries: () => store.get("entries") as any[] };
 }
 
 test("a copied picture is kept, read, found, pasted and deleted", async () => {
@@ -203,4 +204,16 @@ test("turns copied HTML into Markdown", () => {
     is("<table><tr><th>A<th>B</tr><tr><td><p>1</p></td><td>2|3</td></tr></table>", "| A | B |\n| --- | --- |\n| 1 | 2\\|3 |");
     is("<style>p{}</style><pre><code>if a &lt; b\n  c</code></pre><p>1. no <code>y`</code></p>", "```\nif a < b\n  c\n```\n\n1\\. no `` y` ``");
     is('<p>a &lt;b&gt; &amp; c<a href="javascript:x">js</a><!-- no --></p><a href="', "a \\<b> & cjs");
+});
+
+test("a copy that could not be pasted is still next", async () => {
+    const h = history({ line: false });
+    await h.copy({ text: "first" });
+    await h.copy({ text: "second" });
+    h.paste.works = false;
+    await h.added["paste-next"].run();
+    expect(h.did).toEqual([["paste", "second"]]);
+    h.paste.works = true;
+    await h.added["paste-next"].run();
+    expect(h.did.slice(1)).toEqual([["paste", "second"], "Pasted “second” · Next: “first”"]);
 });

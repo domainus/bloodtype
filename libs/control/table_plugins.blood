@@ -155,6 +155,15 @@ fn plugin_rows() -> Vec<Def> {
             ]
         }
         Def {
+            name: "window.compact", usage: "window compact [on|off]", example: "window compact on"
+            about: "only the launcher's search bar until something is typed, or the whole window"
+            ai: .Act, plugin: .Act, args: "{\"set\":true}"
+            tool: "Choose whether Blood Type's launcher opens as only its search bar until something is typed, or with no `set` say whether it does."
+            params: [
+                Param { name: "set", kind: .Bool, required: false, about: "True for the search bar alone, false for the whole window." }
+            ]
+        }
+        Def {
             name: "diag.capture", usage: "diag capture [PATH]", example: "diag capture"
             about: "save a file with the state the launcher is in, without any text from it, to send along when something looks wrong"
         }

@@ -120,6 +120,14 @@ function fromEspanso(yaml) {
     return out;
 }
 
+/** macOS's Text Replacements (System Settings, Keyboard) as `plutil` gives them: `replace` is typed,
+ * `with` takes its place. One turned off is left. @param {string} json @returns {Reading} */
+function fromReplacements(json) {
+    const all = JSON.parse(json);
+    const good = all.filter((/** @type {any} */ x) => x && typeof x.with === "string" && x.with.trim() && x.replace && String(x.on) !== "0");
+    return { found: good.map((/** @type {any} */ x) => given(x.replace, x.with, x.replace)), left: all.length - good.length };
+}
+
 /** What a file holds, by its ending. @param {string} path @param {string} text @returns {Reading} */
 function fromFile(path, text) {
     const file = path.slice(path.lastIndexOf("/") + 1);
@@ -148,4 +156,4 @@ function plan(here, incoming) {
     return out;
 }
 
-module.exports = { tags, fromJson, toJson, fromEspanso, fromFile, plan };
+module.exports = { tags, fromJson, toJson, fromEspanso, fromReplacements, fromFile, plan };

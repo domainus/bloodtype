@@ -33,11 +33,15 @@ pub struct Placement {
     /// The mouse's display unless the user says otherwise.
     pub show_on: bloodtype.control.ShowOn = .Mouse
     pub guides: Option<Guides> = .None
+    /// Whether the launcher is only its search bar until something is typed (`window-compact`).
+    pub compact: bool = false
+    /// ↓ or ↵ showed the rows of an empty search, until the panel closes.
+    pub unfolded: bool = false
 }
 
 pub fn Placement.load(store: bloodtype.store.Store) -> Placement needs { std.sys.Fs } {
     let show_on: bloodtype.control.ShowOn = if store.read<Showing>("window-screen") is .Some(kept) { kept.on } else { .Mouse }
-    Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] }, show_on }
+    Placement { saved: store.read<Spots>("window-position") ?? Spots { spots: [] }, show_on, compact: store.read<bool>("window-compact") ?? false }
 }
 
 /// The frame clock runs while the panel is dragged and until the guides have gone.
@@ -71,6 +75,44 @@ fn screen_answer(mut s: State, set: Option<bloodtype.control.ShowOn>) -> bloodty
     choose_screen(mut s, on)
     .Done("the launcher opens on: ${show_on_title(on)}")
 }
+
+/// Whether the launcher shows only its search bar now: in the compact window, at root search, with
+/// nothing typed, said or asked.
+pub fn folds(s: State) -> bool {
+    let p = s.native.position
+    if !p.compact || p.unfolded || !(s.phase is .Open(_) | .Hidden) { return false }
+    s.stack.is_empty() && s.query.value.is_empty() && s.host.filling is .None && s.host.toasts.now is .None && !welcomes(s)
+}
+
+/// Shows the rows of an empty search. False when they show already.
+fn unfold(mut s: State) -> bool {
+    if !folds(s) { return false }
+    s.native.position.unfolded = true
+    true
+}
+
+pub fn choose_compact(mut s: State, on: bool) -> bloodtype.control.Reply {
+    s.native.position.compact = on
+    save(mut s, s.store.save("window-compact", on))
+    .Done(if on { "the launcher opens as a search bar" } else { "the launcher opens whole" })
+}
+
+fn compact_answer(mut s: State, set: Option<bool>) -> bloodtype.control.Reply {
+    if set is .Some(on) { return choose_compact(mut s, on) }
+    .Unchanged("compact window: ${if s.native.position.compact { "on" } else { "off" }}")
+}
+
+/// Answers `bloodtype window`.
+pub fn window_answer(mut s: State, does: bloodtype.control.AppCommand) -> bloodtype.control.Reply {
+    match does {
+        .WindowScreen { set } => screen_answer(mut s, set)
+        .WindowCompact { set } => compact_answer(mut s, set)
+        _ => { reset_position(mut s); .Done("the launcher opens at its default spot") }
+    }
+}
+
+/// The height of the launcher's window now.
+pub fn window_h(s: State) -> f32 { if folds(s) { s.style.folded_h() } else { kit.PANEL_H } }
 
 /// Calls a drag off. False when there is none.
 pub fn cancel_drag(mut s: State) -> bool {
@@ -198,7 +240,7 @@ priv fn locate(monitors: [Monitor], p: Spot) -> Option<(u64, Spot)> {
 /// The panel's place in the window host's terms: macOS counts from the main display's bottom left,
 /// to the panel's own.
 pub fn host_origin(s: State) -> Option<ui.app.Point> {
-    if s.native.position.at is .Some(at) { .Some(from_top(s, at, kit.PANEL_H)) } else { .None }
+    if s.native.position.at is .Some(at) { .Some(from_top(s, at, window_h(s))) } else { .None }
 }
 
 fn from_top(s: State, at: Spot, h: f32) -> ui.app.Point {
@@ -211,9 +253,10 @@ priv fn main_height(monitors: [Monitor]) -> f32 {
     if monitors.is_empty() { 0.0 } else { monitors[0].h }
 }
 
-/// Looks at the displays, the main one first, the pointer, and with `window` the window in front.
+/// Looks at the displays, the main one first, the pointer, the panel, whose window is `tall`, and with
+/// `window` the window in front.
 /// Window's thread.
-pub fn look_around(mut w: ui.Window, window: bool) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
+pub fn look_around(mut w: ui.Window, window: bool, tall: f32) -> Sight needs { ui.WindowHost, bloodtype.os.Accessibility, bloodtype.os.Desktop } {
     let monitors: Vec<Monitor> = []
     if std.os.macos() {
         let screens = try { bloodtype.os.Accessibility.screens(.None)? } catch { bloodtype.os.Refused { .. } => [] }
@@ -223,7 +266,7 @@ pub fn look_around(mut w: ui.Window, window: bool) -> Sight needs { ui.WindowHos
         }
         let height = main_height(monitors)
         let pointer: Option<Spot> = if bloodtype.os.Desktop.pointer() is .Some(p) { .Some(Spot { x: p.0.to_f32(), y: p.1.to_f32() }) } else { .None }
-        let panel: Option<Spot> = if w.panel_origin() is .Some(o) { .Some(Spot { x: o.0, y: height - o.1 - kit.PANEL_H }) } else { .None }
+        let panel: Option<Spot> = if w.panel_origin() is .Some(o) { .Some(Spot { x: o.0, y: height - o.1 - tall }) } else { .None }
         return Sight { monitors, pointer, panel, window: if window { bloodtype.os.Desktop.window_in_front() } else { .None } }
     }
     // The host names no display, so its place and size stand for it: the same two screens side by

@@ -29,6 +29,11 @@ pub shareable service Desktop {
     fn instances(path: str) -> Vec<Running>
     /// The bundle ids of the programs playing or recording sound now. macOS 14.2 and later.
     fn using_sound() -> Vec<str> fails { Refused }
+    /// The speakers, then the microphones.
+    fn sound_devices() -> Vec<SoundDevice> fails { Refused }
+    fn use_sound_device(id: str, input: bool) fails { Refused }
+    /// Mutes the microphone in use, or unmutes it: whether it is muted now. `.None` when it has no switch.
+    fn toggle_microphone() -> Option<bool> fails { Refused }
     /// Presses the paste chord of the app in front: ⌘V, Ctrl+V, or Ctrl+Shift+V in a Linux terminal.
     fn press_paste(session: bloodtype.platform.Session) fails { Refused }
     /// Presses Backspace `count` times.
@@ -78,6 +83,9 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys,
         mac_running(.All).filter { r => if r.path is .Some(p) { p == path || (std.sys.Fs.resolve(p) ?? p.clone()) == real } else { false } }
     }
     fn using_sound() -> Vec<str> fails { Refused } { if std.os.macos() { mac_using_sound()? } else { fail Refused { why: "Telling which apps use sound isn't supported on Linux" } } }
+    fn sound_devices() -> Vec<SoundDevice> fails { Refused } { if std.os.macos() { mac_sound_devices() } else { linux_sound_devices()? } }
+    fn use_sound_device(id: str, input: bool) fails { Refused } { if std.os.macos() { mac_use_sound_device(id, input)? } else { linux_use_sound_device(id, input)? } }
+    fn toggle_microphone() -> Option<bool> fails { Refused } { if std.os.macos() { mac_toggle_microphone()? } else { linux_toggle_microphone()? } }
     fn press_paste(session: bloodtype.platform.Session) fails { Refused } {
         if std.os.macos() { mac_chord(KEY_V, COMMAND)?; return }
         let front = if session.display is .Wayland { wayland_frontmost() } else { x11_frontmost(session) }

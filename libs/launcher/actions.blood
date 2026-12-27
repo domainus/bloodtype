@@ -15,6 +15,8 @@ pub enum Does {
     /// Opens Settings, recording a hotkey for this action id.
     SetHotkey { key: str }
     CopyDeepLink { url: str }
+    /// What the Files plugin does with a file, by its action's id.
+    File { verb: str, path: str }
     /// Forgets the item's usage.
     ResetRanking { key: str }
     Favorite { key: str, how: Pin }
@@ -101,6 +103,7 @@ pub fn Does.symbol(d: Does) -> str {
         .Primary => "square-arrow-out-up-right"
         .Reveal(_) => "folder"
         .Copy(_) => "copy"
+        .File { verb, .. } => file_symbol(verb)
         .Camera(_) | .Cameras { .. } | .AppExtra { .. } => ""
         .App { verb, .. } => match verb { .Hide => "eye-off", .Quit => "circle-x", .ForceQuit => "octagon-x", .Restart => "refresh-cw" }
         .Paste(_) => "clipboard-paste"
@@ -113,12 +116,15 @@ pub fn Does.symbol(d: Does) -> str {
         .UninstallPlugin(_) | .UninstallApp(_) => "trash-2"
         .Removal(does) => match does { .Uninstall => "trash-2", .Toggle { on, .. } => if on { "square" } else { "square-check" }, .ShowInfo(_) => "info" }
         .AppNotifications(_) => "bell"
-        .Favorite { how, .. } => match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" }
+        .Favorite { how, .. } => pin_symbol(how)
         .Ai { does, .. } => does.symbol()
         .View { does, .. } => view_symbol(does)
         .Widget(does) => match does { .Own(inner) => view_symbol(inner), .Refresh => "refresh-cw", .Left => "arrow-left", .Right => "arrow-right", .Hide => "eye-off", .Choose => "layout-dashboard" }
     }
 }
+
+priv fn file_symbol(verb: str) -> str { match verb { "terminal" => "terminal", "duplicate" => "files", _ => "share" } }
+priv fn pin_symbol(how: Pin) -> str { match how { .Add => "star", .Remove => "star-off", .Up => "arrow-up", .Down => "arrow-down" } }
 
 priv fn view_symbol(does: bloodtype.views.Does) -> str {
     match does {
@@ -136,6 +142,13 @@ priv fn view_symbol(does: bloodtype.views.Does) -> str {
 
 pub fn act(title: str, chord: str, move does: Does) -> Action {
     Action { title: title.clone(), shortcut: Chord.parse(chord), does }
+}
+
+/// What the Files plugin offers to do with a file.
+priv fn file_verbs(path: str, macos: bool) -> Vec<Action> {
+    let all: Vec<Action> = [act("Open in Terminal", "cmd+shift+t", .File { verb: "terminal", path: path.clone() }), act("Duplicate", "cmd+d", .File { verb: "duplicate", path: path.clone() })]
+    if macos { all.push(act("Share…", "cmd+shift+s", .File { verb: "share", path: path.clone() })) }
+    all
 }
 
 /// The actions for `row`, the primary one first. `own` are the plugins the user installed, `extras`
@@ -162,6 +175,7 @@ pub fn for_row(catalog: bloodtype.catalog.Catalog, row: Row, macos: bool, own: [
                 on_file("Open With…", "cmd+shift+o", .OpenWith(path.clone()))
                 on_file("Quick Look", "cmd+y", .ToggleQuickLook)
             ])
+            groups[0].append_move(file_verbs(path, macos))
             groups.push([on_file("Copy Path", "cmd+shift+c", .Copy(path.clone())), on_file("Copy Name", "cmd+alt+c", .Copy(row.title.clone()))])
             groups.push([Action { title: "Move to Trash", shortcut: Chord.parse("ctrl+x"), destructive: true, does: .View { does: .Trash([path.clone()]), item: .None } }])
         }

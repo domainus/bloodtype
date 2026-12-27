@@ -36,7 +36,7 @@ First of all, that it links: the build names several frameworks and one undocume
   refused while Spotlight has it, with the words about System Settings, and works once Spotlight's is
   unticked.
 - `/tmp/probe front`, `running`, `activate PID`, `quit PID`.
-- Accessibility: `trusted` says false, `access` opens the page; after granting, `trusted` says true.
+- Accessibility, which macOS 27.3 calls System & App Protection Override: `trusted` says false, `access` opens the page; after granting, `trusted` says true.
 - `/tmp/probe paste PID hello` types into TextEdit; `sleep 3; /tmp/probe expand 4 hello` with the caret
   after four characters replaces them, and the clipboard has what it had.
 - `sleep 3; /tmp/probe selected` with text selected.
@@ -73,30 +73,44 @@ Seen to work on macOS 26.5.2 in a virtual machine, December 24, 2026:
   with its numbered SVG icons and live stories.
 - My Schedule: the calendar question, Block Time, the event in the list, Delete Event.
 
+Seen to work on macOS 27.3, on a real Mac with TextEdit, December 27, 2026:
+
+- Clipboard History lists a copied picture, files and formatted text, and leaves out what is marked as a password.
+- Formatted text pastes with its bold. Paste Sequentially from the command line, three copies: newest first.
+- A formatted snippet by its keyword, typed with real key events: the caret lands in its place, and the clipboard
+  has what it had, formatting included.
+- With the launcher closed, a paste goes to the app in front now. It used to go to the one in front when the
+  launcher was last open.
+- Import Text Replacements. Duplicate, Open in Terminal, and Share… up to AirDrop's window; nothing was sent.
+- Choose Sound Output and Input list the devices. Toggle Microphone Mute and Toggle Night Shift, both ways.
+- The compact window: a bar, whole with ↓, ↵ or a letter, and its top stays where it is.
+- Left Half and Restore. Switch Windows lists the windows and focuses one.
+- A `bloodtype://open?query=` link. Copy Text from QR Code is offered for a picture of a code.
+- A floating note, and the launcher and ⌘K as glass, dark and light.
+
 Still to try:
 
-
-- Copy a picture, then files in Finder: Clipboard History shows both, and pastes them back as what they were.
-- Copy bold text and a link from Safari, and from TextEdit (RTF): Clipboard History pastes them into Notes and
-  Mail with their formatting, Paste as Plain Text without, Paste as Markdown (HTML only) as Markdown. With "Prefer
-  pasting as plain text" on, ↵ pastes plain.
-- Copy a password from the password manager: nothing of it appears, and no new file in the plugin's `clipboard` folder.
-- Paste Sequentially with a hotkey, three times after three copies: newest first, each on its own line, and the HUD
-  names the next one. The line break after RTF text. A new copy, a minute's wait and Reset Paste Sequence start over.
-- A formatted snippet, pasted and by its keyword, in Mail and in Terminal; what was on the clipboard before,
-  formatting included, is there again after the keyword.
+- Pasting a picture and files back from Clipboard History as what they were.
+- Copy bold text and a link from Safari: Clipboard History pastes them into Notes and Mail with their formatting,
+  Paste as Plain Text without, Paste as Markdown (HTML only) as Markdown. With "Prefer pasting as plain text" on, ↵
+  pastes plain.
+- Copy a password from the password manager itself: no new file in the plugin's `clipboard` folder.
+- Paste Sequentially with a hotkey: the HUD names the next one. The line break after RTF text. A new copy, a minute's
+  wait and Reset Paste Sequence start over.
+- A formatted snippet, pasted and by its keyword, in Mail and in Terminal.
+- Choose Sound Output to another device than the one in use; the same with a microphone. A microphone without a mute
+  switch goes to no volume and back.
+- Toggle Wi-Fi, both ways. Share… through Mail and Messages. Open in Terminal with another terminal in Settings.
 - A quicklink with `{selection}` and one with `{clipboard offset=1}`, opened over Safari.
-- Copy a screenshot of a QR code: Copy Text from QR Code copies its address.
-- Switch Windows: focus, minimize, close and fullscreen a window. Play/pause, volume, and the Bluetooth prompt.
+- Copy Text from QR Code copies the code's address.
+- Switch Windows: minimize, close and fullscreen a window. Play/pause, volume, and the Bluetooth prompt.
 - Focus: block a site in Safari and in Chrome (macOS asks once for each), then Allow for 5 Minutes; let a session
   finish; sleep the Mac during one.
 - Dictation: the microphone prompt, a model download, and the words landing in the app you were in.
 - Search Bookmarks with and without Full Disk Access; Search Open Tabs in each browser.
 - Paste Screenshot. An AI command on selected text, pasted back.
 - Export, then Import, quit and reopen: settings are back.
-- Floating notes: the glass in dark and light.
-- Liquid Glass over a busy window, dark and light: the launcher, ⌘K, a toast, and the sidebars of Settings and the chat
-  window. System, Clear and Off in Settings → Appearance; Reduce Transparency makes System solid at the next summon.
+- Liquid Glass over a busy window, dark and light: a toast, and the sidebars of Settings and the chat window. System, Clear and Off in Settings → Appearance; Reduce Transparency makes System solid at the next summon.
 - A styled note, typed in: the caret's height and place in a heading, in bold and in code; an accent from a held key; Japanese input (the candidate window under the words, the words composed inside bold); ⇧⌘S with Speech's own shortcut on.
 - In a note: a click on a task's box, ⌘-click on a link, ⌘K with the arrows, ↵ and esc, ⌘[ and ⌘] between notes.
 - Dictation with a real microphone and Whisper: the style of Mail and of Slack, a word from the vocabulary, Press Return in a chat, Dictate to Note, Dictate to Quick AI.

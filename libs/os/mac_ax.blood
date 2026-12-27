@@ -59,7 +59,7 @@ priv const AS_RANGE: u32 = 4
 /// `CFRange`.
 @derive(Copy) @repr(C) pub struct CfRange { at: i64, len: i64 }
 
-priv const DENIED: str = "Blood Type needs Accessibility access: System Settings → Privacy & Security → Accessibility"
+priv const DENIED: str = "Blood Type needs access to other apps: System Settings → Privacy & Security → ${ACCESS_PAGE}"
 
 fn mac_trusted(ask: bool) -> bool needs { Cf, AxSys } {
     if !(std.os.target() is .MacOs) { return false }

@@ -3,13 +3,16 @@ namespace bloodtype
 
 pub fn draw_launcher(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     look.caret_on = s.aids.caret.shows()
+    look.folded = folds(s)
     kit.panel(mut look, mut v, { mut look, mut v => inside(s, mut look, mut v) })
+    look.folded = false
 }
 
 fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     keys(s, mut v)
     v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         search_bar(s, mut look, mut v)
+        if look.folded { return }
         v.stack("sweep", ui.Box { h: .Fixed(2.0) }) { mut v => if sweeps(s) { kit.sweep(look, mut v, s.now_ms) } }
         v.col("view", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { look: look.mark(.List) }) }) { mut v =>
             let mix = look.palette.mix
@@ -18,6 +21,7 @@ fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             look.palette.mix = mix
         }
     }
+    if look.folded { return }
     foot(s, mut look, mut v)
     match s.phase {
         .Actions { picked, .. } => menu(s, mut look, mut v, picked)
@@ -89,7 +93,7 @@ priv fn search_bar(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let side = std.num.max(st.list_inset + 10.0, 18.0)
     v.stack("search-band", ui.Box { h: .Fixed(st.search_height), style: v.style(ui.Style { look: look.mark(.Search) }) }) { mut v =>
         grip(mut v)
-        if st.search_rule > 0.0 {
+        if st.search_rule > 0.0 && !look.folded {
             v.col("rule", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("line", ui.Box { h: .Fixed(st.search_rule), style: v.style(ui.Style { bg: .Some(look.palette.on_panel(.Border)) }) }) }
         }
         search_row(s, side, mut look, mut v)

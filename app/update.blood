@@ -129,6 +129,8 @@ priv fn press_caps(mut s: State, caps: Vec<str>, mut cmds: ui.Cmds<Msg>) {
 
 priv fn intercept_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
     if key is .Escape && cancel_drag(mut s) { return true }
+    // In the compact window the first of these shows the rows it would act on.
+    if key is .Up | .Down | .Enter | .Actions && unfold(mut s) && !(key is .Actions) { return true }
     if ai_press(mut s, key, mut cmds) { return true }
     if composer_press(mut s, key, mut cmds) { return true }
     if scroll_key(mut s, key) { return true }
@@ -182,7 +184,7 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
 pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds<Msg>) {
     let before = s.phase
     let effects = bloodtype.launcher.step(mut s.phase, event)
-    match event { .Pushed | .TogglePeek => s.turn = .In, .Popped(_) => s.turn = .Back, .Summon | .Dismiss => s.turn = .Stay, _ => {} }
+    match event { .Pushed | .TogglePeek => s.turn = .In, .Popped(_) => s.turn = .Back, .Summon | .Dismiss => { s.turn = .Stay; s.native.position.unfolded = false }, _ => {} }
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { files_typed(mut s); refresh(mut s) }
     for effect in effects {
         match effect {
@@ -429,6 +431,22 @@ fn app_notifications(mut s: State, key: str) -> Result<str, str> {
     .Ok("opening ${item.title}'s notification settings")
 }
 
+priv fn move_favorite(mut s: State, key: str, how: bloodtype.launcher.Pin) {
+    // Places count from 1 on the command line, which this goes through to say the same.
+    let at = s.catalog.favorites().position(key) ?? 0
+    let command: bloodtype.control.ItemCommand = match how {
+        .Add => .FavoritesAdd { action: key.clone() }
+        .Remove => .FavoritesRemove { action: key.clone() }
+        .Up => .FavoritesMove { action: key.clone(), position: std.num.max(at, 1) }
+        .Down => .FavoritesMove { action: key.clone(), position: at + 2 }
+    }
+    match item_answer(mut s, command) {
+        .Done(message) | .Unchanged(message) => s.toast = .Some(message.clone())
+        .Error { message, .. } => s.toast = .Some(message.clone())
+        _ => {}
+    }
+}
+
 priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Primary => run_row(mut s, s.phase.row(), mut cmds)
@@ -438,6 +456,7 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
             let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
             push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
         }
+        .File { verb, path } => run_file_verb(mut s, verb, path)
         .Retype(text) => { s.query.set(text); dispatch(mut s, .QueryEdited, mut cmds) }
         .CopyDeepLink(url) => { s.copied = .Some(url.clone()); toast_done(mut s, "Deeplink copied") }
         .SetHotkey(key) => { dispatch(mut s, .Dismiss, mut cmds); open_recorder(mut s, key) }
@@ -455,21 +474,7 @@ priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmd
         .Removal(act) => removal_act(mut s, act, mut cmds)
         .Ai { does, chat } => run_ai(mut s, does, chat, mut cmds)
         .ResetRanking(key) => { forget(mut s, key); s.toast = .Some("Ranking reset") }
-        .Favorite { key, how } => {
-            // Places count from 1 on the command line, which this goes through to say the same.
-            let at = s.catalog.favorites().position(key) ?? 0
-            let command: bloodtype.control.ItemCommand = match how {
-                .Add => .FavoritesAdd { action: key.clone() }
-                .Remove => .FavoritesRemove { action: key.clone() }
-                .Up => .FavoritesMove { action: key.clone(), position: std.num.max(at, 1) }
-                .Down => .FavoritesMove { action: key.clone(), position: at + 2 }
-            }
-            match item_answer(mut s, command) {
-                .Done(message) | .Unchanged(message) => s.toast = .Some(message.clone())
-                .Error { message, .. } => s.toast = .Some(message.clone())
-                _ => {}
-            }
-        }
+        .Favorite { key, how } => move_favorite(mut s, key, how)
         _ => s.toast = .Some("That can't run yet")
     }
 }

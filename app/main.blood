@@ -345,7 +345,7 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
 fn declare(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.window_with(.Launcher, "Blood Type", ui.app.WindowSpec {
         motion: s.theme.motion()
-        kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: kit.PANEL_H }, origin: host_origin(s), visible: !(s.phase is .Hidden) }
+        kind: .FloatingPanel { size: ui.app.Size { w: kit.PANEL_W, h: window_h(s) }, origin: host_origin(s), visible: !(s.phase is .Hidden) }
     })
     sh.on_change { info => .Active(info.focused) }
     native_windows(s, mut sh)
@@ -375,7 +375,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
     while quiet < 4 && std.sys.Clock.now() < deadline {
         let _ = r.next(mut s,
             { s, sh =>
-                let (w, h): (f32, f32) = if s.chat.show.is_up() { (940.0, 680.0) } else if s.notes.shown { (380.0, 420.0) } else { (kit.PANEL_W, kit.PANEL_H) }
+                let (w, h): (f32, f32) = if s.chat.show.is_up() { (940.0, 680.0) } else if s.notes.shown { (380.0, 420.0) } else { (kit.PANEL_W, window_h(s)) }
                 // Only what is filmed takes its time.
                 sh.window_with(.Launcher, "Blood Type", ui.app.WindowSpec { motion: if filmed is .None { .Instant } else { s.theme.motion() }, ..ui.app.WindowSpec.standard(w, h) })
             },

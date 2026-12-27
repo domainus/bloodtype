@@ -83,6 +83,8 @@ pub enum Method {
     SelectionGet
     SelectionFiles
     SystemRun
+    SystemSoundDevices
+    SystemUseSoundDevice
     ProcessRun
     ProcessOpen
     ProcessWrite
@@ -94,7 +96,7 @@ pub enum Method {
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 86] = [
+pub const METHODS: [Method; 88] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -172,6 +174,8 @@ pub const METHODS: [Method; 86] = [
     .SelectionGet
     .SelectionFiles
     .SystemRun
+    .SystemSoundDevices
+    .SystemUseSoundDevice
     .ProcessRun
     .ProcessOpen
     .ProcessWrite
@@ -262,6 +266,8 @@ pub fn Method.service(m: Method) -> str {
         .SelectionGet => "Selection"
         .SelectionFiles => "Selection"
         .SystemRun => "System"
+        .SystemSoundDevices => "System"
+        .SystemUseSoundDevice => "System"
         .ProcessRun => "Process"
         .ProcessOpen => "Process"
         .ProcessWrite => "Process"
@@ -353,6 +359,8 @@ pub fn Method.name(m: Method) -> str {
         .SelectionGet => "Get"
         .SelectionFiles => "Files"
         .SystemRun => "Run"
+        .SystemSoundDevices => "SoundDevices"
+        .SystemUseSoundDevice => "UseSoundDevice"
         .ProcessRun => "Run"
         .ProcessOpen => "Open"
         .ProcessWrite => "Write"
@@ -445,6 +453,8 @@ pub fn Method.need(m: Method) -> Option<str> {
         .SelectionGet => .Some("selection")
         .SelectionFiles => .Some("selection")
         .SystemRun => .Some("system")
+        .SystemSoundDevices => .Some("system")
+        .SystemUseSoundDevice => .Some("system")
         .ProcessRun => .Some("process")
         .ProcessOpen => .Some("process")
         .ProcessWrite => .Some("process")

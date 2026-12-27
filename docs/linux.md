@@ -55,7 +55,11 @@ On an image-based system Blood Type also keeps the index `plocate` reads, in `~/
 | Screen saver | `xdg-screensaver` | |
 | Caffeinate | `systemd-inhibit`, on GNOME `gnome-session-inhibit` too | While it is on, a laptop stays awake with its lid closed, and Sleep is refused. |
 | Trash | `gio` | |
-| Volume | `wpctl` (WirePlumber) | |
+| Volume, muting the microphone | `wpctl` (WirePlumber) | |
+| Choosing the speaker and microphone | `pactl` (pulseaudio-utils) | It speaks to PipeWire too. |
+| Wi-Fi on and off | `nmcli` (NetworkManager) | |
+| Night Light | `gdbus` and KWin's own shortcut on Plasma, `gsettings` on GNOME | |
+| Open in Terminal | the first of `xdg-terminal-exec`, Konsole, Ptyxis, GNOME Terminal, kitty, Alacritty, foot, WezTerm, xterm | Another one can be named in Settings → Extensions → Files. |
 | File search | `plocate` or `locate` | As fresh as its last `updatedb`. Set Up Linux Tools installs it. |
 | Searching inside files | `baloosearch6`, `rg` or `grep` | |
 | Switch Windows, running apps | none on Plasma; `xdotool` on X11 | Other Wayland desktops don't let an app list windows, and the command says so. |
@@ -342,6 +346,7 @@ On Bazzite (Fedora 45, `45.20261221`, x86_64), Plasma on Wayland with KWin 6.8.4
 - Pasting lands in a Wayland app and an XWayland app, with `ydotool` alone.
 - Hidden, it uses no measurable processor time (one tick of 10 ms or none in five seconds).
 - A translated Raycast extension loads and shows its views.
+- In a container with a Sway of its own that draws to no screen, December 27, 2026: Choose Sound Output and Input list the PC's devices, Duplicate, and the compact window. Sway keeps the window in the middle, so the bar moves up as it opens; on Plasma that is untried, as are Toggle Wi-Fi, Night Light and muting the microphone.
 - Switch Windows, the media commands through MPRIS, volume and mute, dark mode both ways, Bluetooth off and on, and Dictation from a virtual microphone.
 
 On the same PC in a KWin 6.8.4 of its own that draws to no screen, with real key and mouse events from `kwin-input`:

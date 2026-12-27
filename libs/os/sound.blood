@@ -1,0 +1,56 @@
+/// The speakers and microphones: Core Audio's on macOS (`mac_sound.blood`), the sound server's on Linux.
+namespace bloodtype.os
+
+/// One way a device can be used: a headset is listed twice, as a speaker and as a microphone.
+@derive(Eq, Show)
+pub struct SoundDevice {
+    /// Stays the same when it is connected again.
+    pub id: str
+    pub name: str
+    /// A microphone, not a speaker.
+    pub input: bool
+    /// The one in use.
+    pub current: bool
+}
+
+/// What `pactl` calls a direction.
+priv fn sound_word(input: bool) -> str { if input { "source" } else { "sink" } }
+
+/// `pactl` speaks to PipeWire and PulseAudio alike.
+priv fn pactl(move args: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
+    try { run_ok("pactl", move args)? } catch { Refused { why } => fail Refused { why: if why.ends_with("is not installed") { "Sound devices need `pactl` (pulseaudio-utils)" } else { why } } }
+}
+
+fn linux_sound_devices() -> Vec<SoundDevice> needs { std.sys.Process } fails { Refused } {
+    let out: Vec<SoundDevice> = []
+    for input in [false, true] {
+        let word = sound_word(input)
+        out.append_move(sound_listed(pactl(["-f", "json", "list", "${word}s"])?, pactl(["get-default-${word}"])?.trim(), input))
+    }
+    out
+}
+
+/// Reads `pactl -f json list`. A sink's monitor is a source that records what plays: no microphone.
+fn sound_listed(json: str, now: str, input: bool) -> Vec<SoundDevice> {
+    let all = try { std.json.Value.parse(json)? } catch { _ => return [] }
+    let .List { items } = all else { return [] }
+    let out: Vec<SoundDevice> = []
+    for i in 0..items.len() {
+        let id = if items[i].get_view("name") is .Some(n) { n.as_str() ?? "" } else { "" }
+        if id.is_empty() || (input && id.ends_with(".monitor")) { continue }
+        let said = if items[i].get_view("description") is .Some(d) { d.as_str() ?? "" } else { "" }
+        out.push(SoundDevice { id: id.clone(), name: if said.is_empty() { id.clone() } else { said.clone() }, input, current: id == now })
+    }
+    out
+}
+
+fn linux_use_sound_device(id: str, input: bool) needs { std.sys.Process } fails { Refused } {
+    // From the list, so that no text of a plugin's is ever taken for an option.
+    if !linux_sound_devices()?.any({ d => d.id == id && d.input == input }) { fail Refused { why: "That device isn't connected any more" } }
+    let _ = pactl(["set-default-${sound_word(input)}", id.clone()])?
+}
+
+fn linux_toggle_microphone() -> Option<bool> needs { std.sys.Process } fails { Refused } {
+    let _ = run_ok("wpctl", ["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])?
+    .Some(run_ok("wpctl", ["get-volume", "@DEFAULT_AUDIO_SOURCE@"])?.contains("MUTED"))
+}

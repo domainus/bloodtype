@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import q from "../../plugins/files/query.js";
+import verbs from "../../plugins/files/verbs.js";
+import { calls, load } from "./harness";
 
 const home = "/home/me";
 const s = q.scope("~, /mnt/data/", "Secret, ~/Old", home);
@@ -64,4 +68,48 @@ test("recent files, newest first", () => {
 <bookmark href="https://x.y" added="2026-12-01T00:00:00Z"/><bookmark href="file:///home/me/new.md" added="2026-12-01T00:00:00Z" modified="2026-12-03T00:00:00Z"/></xbel>`;
     expect(q.readRecentXbel(xml, s).map((r) => r.path)).toEqual([`${home}/new.md`, `${home}/a b&c.txt`]);
     expect(q.folderOf(`${home}/x/a.txt`, home)).toBe("~/x");
+});
+
+const mac = process.platform === "darwin";
+
+test("a duplicate goes beside the file, under the first free name, with its ending", async () => {
+    const dir = mkdtempSync(`${tmpdir()}/bt files-`);
+    const h = load("files");
+    writeFileSync(`${dir}/-a $(x).tar.txt`, "one");
+    mkdirSync(`${dir}/v1.2`);
+    writeFileSync(`${dir}/v1.2/in`, "two");
+    writeFileSync(`${dir}/.env`, "three");
+    for (const f of ["-a $(x).tar.txt", "-a $(x).tar.txt", "v1.2", ".env"]) expect(await h.views.search.onAction("duplicate", `${dir}/${f}`)).toEqual({ reload: true });
+    expect(readdirSync(dir).sort()).toEqual(["-a $(x).tar copy 2.txt", "-a $(x).tar copy.txt", "-a $(x).tar.txt", ".env", ".env copy", "v1.2", "v1.2 copy"].sort());
+    expect(readFileSync(`${dir}/v1.2 copy/in`, "utf8")).toBe("two");
+    // One that is gone says so, and nothing is made.
+    expect(await h.views.search.onAction("duplicate", `${dir}/gone`)).toBeUndefined();
+    expect(calls(h, "Toast.Show").at(-1)![0]).toMatchObject({ style: "failure", message: "“gone” isn't there any more" });
+    expect(existsSync(`${dir}/gone copy`)).toBe(false);
+    // An app is one thing with an ending; a folder with a dot isn't.
+    expect(verbs.duplicate("/A/X.app", true, true).args.slice(3)).toEqual(["/A/X.app", "/A/X", ".app", "mac"]);
+});
+
+test("a terminal opens in the file's folder, in the one chosen", () => {
+    expect([verbs.folderAt("/a/b.txt", false), verbs.folderAt("/a/b", true), verbs.folderAt("/x", false)]).toEqual(["/a", "/a/b", "/"]);
+    expect(verbs.terminal("/a b", "", true)).toEqual({ program: "/usr/bin/open", args: ["-a", "Terminal", "/a b"] });
+    expect(verbs.terminal("/a b", "iTerm", true).args[1]).toBe("iTerm");
+    const linux = verbs.terminal("/a; x", "foot", false);
+    expect(linux.args.slice(2)).toEqual(["sh", "/a; x", "foot"]);
+    expect(linux.args[1]).not.toContain("/a; x");
+});
+
+test.if(!mac)("on Linux the terminal is told its folder in its own words", async () => {
+    const dir = mkdtempSync(`${tmpdir()}/bt term-`);
+    writeFileSync(`${dir}/konsole`, `#!/bin/sh\nprintf '%s|' "$PWD" "$@" > "${dir}/said.new"; mv "${dir}/said.new" "${dir}/said"\n`, { mode: 0o755 });
+    const c = verbs.terminal(dir, "konsole", false);
+    expect(Bun.spawnSync([c.program, ...c.args], { env: { PATH: `${dir}:/usr/bin:/bin` } }).exitCode).toBe(0);
+    for (let i = 0; i < 100 && !existsSync(`${dir}/said`); i++) await Bun.sleep(20);
+    expect(readFileSync(`${dir}/said`, "utf8")).toBe(`${dir}|--workdir|${dir}|`);
+});
+
+test("Share is macOS's alone, and hands over the path and the service as arguments", () => {
+    expect(load("files", { platform: "linux" }).views.share).toBeUndefined();
+    expect(load("files", { platform: "macos" }).views.share.hidden).toBe(true);
+    expect(verbs.share("/a'b", 'Mail"').args.slice(4)).toEqual(["/a'b", 'Mail"']);
 });

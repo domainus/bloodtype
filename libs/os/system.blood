@@ -10,12 +10,13 @@ pub enum SystemAction {
     VolumeUp, VolumeDown, Mute, Unmute, ToggleMute
     PlayPause, NextTrack, PreviousTrack
     ToggleBluetooth, HideOthers, UnhideAll, DismissNotifications, ToggleStageManager
+    ToggleMicrophone, ToggleWifi, ToggleNightShift
     /// `set-volume:<0-100>`.
     SetVolume { percent: u32 }
 }
 
 /// Every action but `set-volume` and the name it goes by, in the order they are documented.
-pub const SYSTEM_ACTIONS: [(SystemAction, str); 26] = [
+pub const SYSTEM_ACTIONS: [(SystemAction, str); 29] = [
     (.Lock, "lock"), (.Sleep, "sleep"), (.SleepDisplays, "sleep-displays"), (.ScreenSaver, "screen-saver")
     (.Restart, "restart"), (.ShutDown, "shut-down"), (.LogOut, "log-out")
     (.OpenTrash, "open-trash"), (.EmptyTrash, "empty-trash"), (.EjectAll, "eject-all")
@@ -24,6 +25,7 @@ pub const SYSTEM_ACTIONS: [(SystemAction, str); 26] = [
     (.PlayPause, "play-pause"), (.NextTrack, "next-track"), (.PreviousTrack, "previous-track")
     (.ToggleBluetooth, "toggle-bluetooth"), (.HideOthers, "hide-others"), (.UnhideAll, "unhide-all")
     (.DismissNotifications, "dismiss-notifications"), (.ToggleStageManager, "toggle-stage-manager")
+    (.ToggleMicrophone, "toggle-microphone"), (.ToggleWifi, "toggle-wifi"), (.ToggleNightShift, "toggle-night-shift")
 ]
 
 pub fn SystemAction.name(a: SystemAction) -> str {
@@ -51,6 +53,9 @@ pub fn run_system(session: bloodtype.platform.Session, action: SystemAction, fro
         .NextTrack => { Desktop.media(session, .Next)?; return "" }
         .PreviousTrack => { Desktop.media(session, .Previous)?; return "" }
         .HideOthers => { hide_others(session, front)?; return "" }
+        .ToggleMicrophone => return microphone(Desktop.toggle_microphone()? ?? quiet_microphone()?)
+        .ToggleWifi => return if std.os.macos() { mac_wifi()? } else { linux_wifi()? }
+        .ToggleNightShift => return if std.os.macos() { mac_night_shift()? } else { linux_night_light()? }
         .UnhideAll => { let n = Desktop.unhide_all(session)?; return if n == 0 { "No hidden apps" } else { "" } }
         _ => {}
     }
@@ -121,8 +126,53 @@ priv fn mac_system(session: bloodtype.platform.Session, action: SystemAction) ->
             if on { "Stage Manager on" } else { "Stage Manager off" }
         }
         // Done above.
-        .PlayPause | .NextTrack | .PreviousTrack | .HideOthers | .UnhideAll => ""
+        .PlayPause | .NextTrack | .PreviousTrack | .HideOthers | .UnhideAll | .ToggleMicrophone | .ToggleWifi | .ToggleNightShift => ""
     }
+}
+
+/// For a microphone without a mute switch: its volume to nothing and back.
+priv fn quiet_microphone() -> bool needs { std.sys.Process } fails { Refused } {
+    if !std.os.macos() { fail Refused { why: "This microphone can't be muted" } }
+    let now = script("set v to input volume of (get volume settings)\nif v is missing value then return \"\"\nif v is 0 then\nset volume input volume 75\nelse\nset volume input volume 0\nend if\nreturn v")?
+    if now.is_empty() { fail Refused { why: "This microphone can't be muted" } }
+    now != "0"
+}
+
+/// `networksetup` names the Wi-Fi card after its port: `Hardware Port: Wi-Fi`, then `Device: en0`.
+priv fn mac_wifi() -> str needs { std.sys.Process } fails { Refused } {
+    let card = wifi_card(run_ok("/usr/sbin/networksetup", ["-listallhardwareports"])?)
+    if card.is_empty() { fail Refused { why: "There is no Wi-Fi card" } }
+    let on = !run_ok("/usr/sbin/networksetup", ["-getairportpower", card.clone()])?.trim().ends_with("On")
+    quiet("/usr/sbin/networksetup", ["-setairportpower", card, if on { "on" } else { "off" }])?
+    wifi(on)
+}
+
+fn wifi_card(ports: str) -> str {
+    let here = false
+    for line in ports.lines() {
+        if line.starts_with("Hardware Port:") { here = line.ends_with(": Wi-Fi") }
+        if here && line.starts_with("Device: ") { return line["Device: ".len()..line.len()].trim().clone() }
+    }
+    ""
+}
+
+/// What Control Center's button presses, through the private class that keeps it: its state's second
+/// byte says whether it is on. Apple has no public way.
+priv const MAC_NIGHT_SHIFT: str = """
+ObjC.bindFunction('dlopen', ['void *', ['char *', 'int']]);
+ObjC.bindFunction('objc_msgSend', ['bool', ['id', 'selector', 'void *']]);
+$$.dlopen('/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness', 2);
+const found = $$.NSClassFromString('CBBlueLightClient');
+if (found.isNil()) throw new Error('This Mac has no Night Shift');
+const client = found.alloc.init, state = $$.NSMutableData.dataWithLength(64);
+if (!$$.objc_msgSend(client, 'getBlueLightStatus:', state.mutableBytes)) throw new Error('This Mac has no Night Shift');
+const wanted = /0x..(..)/.exec(ObjC.unwrap(state.description))[1] === '00';
+client.setEnabled(wanted);
+wanted ? 'on' : 'off';
+"""
+
+priv fn mac_night_shift() -> str needs { std.sys.Process } fails { Refused } {
+    if run_ok("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_NIGHT_SHIFT])?.trim() == "on" { "Night Shift on" } else { "Night Shift off" }
 }
 
 /// A yes-or-no setting of another program's; one never set is off.
@@ -207,6 +257,24 @@ priv fn linux_bluetooth() -> str needs { std.sys.Process } fails { Refused } {
     bluetooth(on)
 }
 
+priv fn linux_wifi() -> str needs { std.sys.Process } fails { Refused } {
+    let on = run_ok("nmcli", ["radio", "wifi"])?.trim() != "enabled"
+    quiet("nmcli", ["radio", "wifi", if on { "on" } else { "off" }])?
+    wifi(on)
+}
+
+/// Plasma's own shortcut, which suspends Night Light until it is pressed again, or GNOME's setting.
+priv fn linux_night_light() -> str needs { std.sys.Process } fails { Refused } {
+    let plasma: Vec<str> = ["call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/component/kwin", "--method", "org.kde.kglobalaccel.Component.invokeShortcut", "Toggle Night Color"]
+    if try { quiet("gdbus", plasma)?; true } catch { Refused { .. } => false } { return "Night Light switched" }
+    let of = "org.gnome.settings-daemon.plugins.color"
+    let on = try { run_ok("gsettings", ["get", of.clone(), "night-light-enabled"])?.trim() != "true" } catch { Refused { .. } => fail Refused { why: "Night Light can be switched on Plasma and GNOME" } }
+    quiet("gsettings", ["set", of, "night-light-enabled", "${on}"])?
+    if on { "Night Light on" } else { "Night Light off" }
+}
+
+priv fn microphone(muted: bool) -> str { if muted { "Microphone muted" } else { "Microphone on" } }
+priv fn wifi(on: bool) -> str { if on { "Wi-Fi on" } else { "Wi-Fi off" } }
 priv fn bluetooth(on: bool) -> str { if on { "Bluetooth on" } else { "Bluetooth off" } }
 priv fn appearance(dark: bool) -> str { if dark { "Dark appearance" } else { "Light appearance" } }
 priv fn sound(muted: bool) -> str { if muted { "Muted" } else { "Unmuted" } }

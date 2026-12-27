@@ -157,7 +157,11 @@ module.exports = plugin.defineLauncher((ctx) => {
             pasting = state;
             if (!paste) return HUD.Show(entries.length ? "No more copies · Run it again to start over" : "Nothing copied yet");
             try {
-                await give.paste(paste, usual(), Preferences.Get("line") !== false);
+                if ((await give.paste(paste, usual(), Preferences.Get("line") !== false)) === false) {
+                    // Only copied, and the host said so: the same one is next.
+                    if (pasting === state) pasting = before;
+                    return undefined;
+                }
             } catch (why) {
                 if (pasting === state) pasting = before;
                 return HUD.Show(`Couldn't paste ${short(paste)}: ${why}`);

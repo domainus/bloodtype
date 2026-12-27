@@ -67,7 +67,7 @@ Package {
             "removeStatusItem:", "separatorItem", "setAction:", "setAutoenablesItems:", "setEnabled:", "setImage:"
             "setImagePosition:", "setMenu:", "setSize:", "setTag:", "setTarget:", "setTemplate:", "setToolTip:"
             "statusItemWithLength:", "systemStatusBar", "tag"
-            "AudioObjectGetPropertyData", "AudioObjectGetPropertyDataSize", "isHidden", "unhide"
+            "AudioObjectGetPropertyData", "AudioObjectSetPropertyData", "AudioObjectGetPropertyDataSize", "isHidden", "unhide"
             "CN*", "addContact:toContainerWithIdentifier:", "containersMatchingPredicate:error:", "descriptorForRequiredKeysForStyle:"
             "emailAddresses", "executeSaveRequest:error:", "identifier", "jobTitle", "label", "labeledValueWithLabel:value:"
             "localizedStringForLabel:", "nickname", "organizationName", "phoneNumberWithStringValue:", "phoneNumbers"

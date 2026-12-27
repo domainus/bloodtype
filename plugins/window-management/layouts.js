@@ -370,7 +370,7 @@ function add(ctx, host) {
         async render() {
             const wrong = shown();
             if (!wrong.name) {
-                if (!(await host.allowed())) return { kind: "detail", title: "Save Current Layout", markdown: "Allow Accessibility access, then try again." };
+                if (!(await host.allowed())) return { kind: "detail", title: "Save Current Layout", markdown: "Turn Blood Type on in System Settings → Privacy & Security → System & App Protection Override (Accessibility before macOS 27.3), then try again." };
                 const [windows, screens, running, status] = await Promise.all([Windows.List(true), Windows.Screens(), Apps.Running(), BloodType.Run("status")]);
                 captured = custom.capture(windows, screens, running, status.pid);
             }

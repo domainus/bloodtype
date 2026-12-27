@@ -177,8 +177,7 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
             _ => unknown(w)?
         }
         "welcome" if n == 2 && sub == "reset" => .App(.WelcomeReset)
-        "window" if n == 2 && sub == "reset" => .App(.WindowReset)
-        "window" if sub == "screen" && n < 4 => .App(.WindowScreen { set: if n == 3 { .Some(show_on(third)?) } else { .None } })
+        "window" => window(w)?
         "diag" if sub == "capture" && n < 4 => .App(.DiagCapture { path: if n > 2 { .Some(absolute(third)) } else { .None } })
         "theme" => theme(w)?
         "login" if n < 3 => match sub { "" => .App(.Login {}), "on" => .App(.Login { set: .Some(.On) }), "off" => .App(.Login { set: .Some(.Off) }), _ => unknown(w)? }
@@ -356,6 +355,16 @@ priv fn answering(w: [str]) -> Command fails { Usage } {
 
 priv fn switch(w: [str]) -> Switch fails { Usage } {
     match w[2] { "on" => .On, "off" => .Off, other => fail Usage { why: "${w[0]} ${w[1]} is on or off, not `${other}`" } }
+}
+
+priv fn window(w: [str]) -> Command fails { Usage } {
+    let n = w.len()
+    match if n > 1 { w[1] } else { "" } {
+        "reset" if n == 2 => .App(.WindowReset)
+        "screen" if n < 4 => .App(.WindowScreen { set: if n == 3 { .Some(show_on(w[2])?) } else { .None } })
+        "compact" if n < 4 => .App(.WindowCompact { set: if n == 3 { .Some(switch(w)? is .On) } else { .None } })
+        _ => unknown(w)?
+    }
 }
 
 priv fn show_on(word: str) -> ShowOn fails { Usage } {

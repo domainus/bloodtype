@@ -145,13 +145,13 @@ pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bl
     } }
     if s.host.picking.now is .Some(pick) && !pick.placed {
         // Its place is counted from the main display, which may have changed.
-        let _ = r.with_window(.Launcher) { mut w => s.native.position.monitors = look_around(mut w, false).monitors }
+        let _ = r.with_window(.Launcher) { mut w => s.native.position.monitors = look_around(mut w, false, kit.PANEL_H).monitors }
         s.host.picking.now = .Some(RegionPick { placed: true, ..pick.clone() })
         return true
     }
     if !s.native.position.is_curious() { return false }
     let before = s.native.position.at
     let window = s.native.position.put is .Opening && s.native.position.show_on is .Window
-    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window)) }
+    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window, window_h(s))) }
     s.native.position.at != before
 }

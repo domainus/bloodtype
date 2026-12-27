@@ -460,6 +460,11 @@ pub fn view_action(mut s: State, id: str, item: Option<str>, date: Option<str> =
     invoke(mut s, plugin, .View { id: view_id, hook: .Action }, move args, .Nav(plugin.clone()))
 }
 
+/// Runs an action of the Files plugin's for a file root search found, as its own screen does.
+fn run_file_verb(mut s: State, verb: str, path: str) {
+    invoke(mut s, "files", .View { id: "search", hook: .Action }, [.Str(verb.clone()), .Str(path.clone()), .Null], .Nav("files"))
+}
+
 /// Hands a form's values to its plugin.
 pub fn submit_view(mut s: State, values: std.json.Value) {
     let top = s.stack.len() - 1

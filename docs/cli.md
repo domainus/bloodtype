@@ -58,6 +58,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype welcome reset` | show the first-run welcome card again |
 | `bloodtype window reset` | put the launcher back at its default spot (forget where it was dragged) |
 | `bloodtype window screen [mouse\|window\|main]` | which display the launcher opens on: the mouse's, the one with the window in front, or the main one |
+| `bloodtype window compact [on\|off]` | only the launcher's search bar until something is typed, or the whole window |
 | `bloodtype diag capture [PATH]` | save a file with the state the launcher is in, without any text from it, to send along when something looks wrong |
 | `bloodtype apps rescan` | rescan installed applications |
 | `bloodtype apps notifications ACTION` | open System Settings at an app's notifications (macOS only) |

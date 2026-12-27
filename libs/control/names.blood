@@ -109,6 +109,10 @@ priv fn plugins_name(c: PluginCommand) -> str {
     }
 }
 
+priv fn window_name(c: AppCommand) -> str {
+    match c { .WindowScreen { .. } => "window.screen", .WindowCompact { .. } => "window.compact", _ => "window.reset" }
+}
+
 priv fn app_name(c: AppCommand) -> str {
     match c {
         .SettingsOpen { .. } => "settings.open"
@@ -118,8 +122,7 @@ priv fn app_name(c: AppCommand) -> str {
         .AppsDo { .. } => "apps.do"
         .AppsHotkeys { .. } => "apps.hotkeys"
         .WelcomeReset => "welcome.reset"
-        .WindowReset => "window.reset"
-        .WindowScreen { .. } => "window.screen"
+        .WindowReset | .WindowScreen { .. } | .WindowCompact { .. } => window_name(c)
         .DiagCapture { .. } => "diag.capture"
         .ThemeList => "theme.list"
         .ThemeSet { .. } => "theme.set"
