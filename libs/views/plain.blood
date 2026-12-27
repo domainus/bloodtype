@@ -1,0 +1,29 @@
+/// What went wrong, as people read it.
+namespace bloodtype.views
+
+/// An error's first line as a sentence: without JavaScript's "Error: " or a lone full stop, and with a capital
+/// unless it starts with a program's name (`pactl: …`).
+pub fn plain(why: str) -> str {
+    let all = why.trim().clone()
+    let line: str = all.split("\n")[0].trim().clone()
+    if line.starts_with("Error: ") { line = line[7..line.len()].clone() }
+    if line.ends_with(".") && !line.ends_with("..") && !line.contains(". ") { line = line[0..line.len() - 1].clone() }
+    if line.is_empty() { return "" }
+    let first = line.byte(0)
+    if line.split(" ")[0].ends_with(":") || first < 0x61 || first > 0x7a { return line }
+    "${line[0..1].upper()}${line[1..line.len()]}"
+}
+
+/// A plugin's own words as they are, unless they are a caught error's.
+fn tidy(words: Option<str>) -> Option<str> {
+    let .Some(said) = words else { return .None }
+    .Some(if said.starts_with("Error: ") { plain(said) } else { said.clone() })
+}
+
+test "an error reads as a sentence" {
+    assert plain("Error: can't list windows.\n  at main.js:3") == "Can't list windows"
+    assert plain("pactl: not found") == "pactl: not found"
+    assert plain("Émile left") == "Émile left"
+    assert plain("It stopped. Try again.") == "It stopped. Try again."
+    assert plain(" ") == ""
+}

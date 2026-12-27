@@ -171,13 +171,41 @@ pub fn heading<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, about:
     }
 }
 
-/// A shortcut as one small square cap per key (`⌘` `K`, `Ctrl` `↵`).
-pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Color) {
+/// A shortcut's keys in one line, as menus write them: `⌘K`, `⌘Space`, `Ctrl+K`.
+fn chord_text(caps: [str]) -> str {
+    let out = ""
+    for i in 0..caps.len() {
+        // A symbol stands by itself; a word needs something between it and the next.
+        if i > 0 && caps[i - 1].len() > 0 && caps[i - 1].byte(0) < 0x80 { out.push("+") }
+        out.push(caps[i])
+    }
+    out
+}
+
+test "a shortcut reads as one word" {
+    assert chord_text(["⌘", "K"]) == "⌘K"
+    assert chord_text(["⌥", "Space"]) == "⌥Space"
+    assert chord_text(["Ctrl", "Shift", "K"]) == "Ctrl+Shift+K"
+    assert chord_text(["Ctrl", "↵"]) == "Ctrl+↵"
+}
+
+/// How wide `keys` draws `caps`.
+pub fn keys_width<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str]) -> f32 {
+    let type_ = look.style.types.cap
+    if !look.style.keycaps { return look.texts.widths.of(mut v, chord_text(caps), type_) }
+    let w: f32 = 0.0
+    for i in 0..caps.len() { w += std.num.max(look.texts.widths.of(mut v, caps[i], type_) + 10.0, 20.0) + (if i > 0 { 3.0 } else { 0.0 }) }
+    w
+}
+
+/// A shortcut: plain glyphs, or one small square cap per key where the theme draws them.
+pub fn keys<Msg>(mut look: Look, mut v: ui.View<Msg>, caps: [str], ground: ui.Color, ink: Token = .SecondaryText) {
+    if !look.style.keycaps { label(look, mut v, "keys", chord_text(caps), look.style.types.cap, ink); return }
     v.row("keys", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
         for i in 0..caps.len() {
             let style = v.style(outlined(look, ui.Style { radius: std.num.min(look.style.control_radius, 6.0), pad: ui.Insets.xy(5.0, 0.0), bg: .Some(look.palette.over(ground, .Control)) }, ground))
             v.row_ix(i, ui.Box { style, w: .Hug, min_w: 20.0, h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
-                label(look, mut v, "cap", caps[i], look.style.types.cap, .SecondaryText)
+                label(look, mut v, "cap", caps[i], look.style.types.cap, ink)
             }
         }
     }
@@ -192,13 +220,13 @@ pub fn Style.pill(s: Style) -> f32 { std.num.min(s.pill_radius, s.bar_height / 2
 /// The floating bar at the launcher's bottom-right: the primary action and its keys, then the
 /// others quieter (`Actions ⌘K`). `press` is what clicking hint `i` sends. It reaches
 /// `style.drop(BAR_DROP)` past its right and foot, where a theme's hard shadow falls.
-pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press: |u64| -> Msg) {
+pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press: |u64| -> Msg, under: bool = false) {
     let s = look.style
     let raised = look.palette.of(.Raised)
     let off = s.drop(BAR_DROP)
-    let bar = v.style(look.lifted(ui.Style {
+    let made = look.lifted(ui.Style {
         radius: s.pill()
-        pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true }
+        pad: ui.Insets { left: 8.0, right: if s.keycaps { 0.0 } else { 6.0 }, top: 0.0, bottom: 0.0, specified: true }
         bg: .Some(raised)
         border_w: std.num.min(s.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
@@ -206,7 +234,10 @@ pub fn action_bar<Msg>(mut look: Look, mut v: ui.View<Msg>, hints: [Hint], press
         shadow_dy: 4.0
         shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5)
         look: look.mark(.Bar)
-    }))
+    })
+    // A menu lies over it and throws the shadow there, or a hard one falls from it.
+    if under || off > 0.0 { made.shadow_alpha = 0.0 }
+    let bar = v.style(made)
     v.stack("action-bar", ui.Box { w: .Hug, h: .Hug }) { mut v =>
         if off > 0.0 {
             v.col("ghost", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: off, top: off, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>

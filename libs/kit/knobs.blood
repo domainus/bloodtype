@@ -15,7 +15,7 @@ pub enum Kind {
 
 pub struct Knob { pub key: str, pub kind: Kind, pub doc: str }
 
-pub const KNOBS: [Knob; 44] = [
+pub const KNOBS: [Knob; 45] = [
     Knob { key: "font", kind: .Text, doc: "The UI font: a family installed on this Mac, or a list (\"Inter, Helvetica\"). \"system\" is macOS's own, and Inter elsewhere." }
     Knob { key: "mono_font", kind: .Text, doc: "The monospaced font (type styles with font = \"mono\")." }
     Knob { key: "display_font", kind: .Text, doc: "A display font for type styles with font = \"display\" (empty: the UI font)." }
@@ -49,6 +49,7 @@ pub const KNOBS: [Knob; 44] = [
     Knob { key: "card_height", kind: .Number { min: 90.0, max: 180.0, step: 1.0 }, doc: "The calculator card's height." }
     Knob { key: "control_radius", kind: .Number { min: 0.0, max: 16.0, step: 1.0 }, doc: "Keycaps', chips', buttons' and fields' corner radius." }
     Knob { key: "control_border", kind: .Number { min: 0.0, max: 4.0, step: 0.5 }, doc: "An outline round buttons, keycaps and segmented controls, in the border colour." }
+    Knob { key: "keycaps", kind: .Flag, doc: "Draw shortcuts as keycaps, one per key; off, they are plain glyphs, as in macOS's menus." }
     Knob { key: "card_radius", kind: .Number { min: 0.0, max: 32.0, step: 1.0 }, doc: "Settings cards' corner radius." }
     Knob { key: "card_fill", kind: .Choice("wash, raised, none"), doc: "What fills a Settings card." }
     Knob { key: "card_edges", kind: .Choice("box, rules"), doc: "A Settings card's outline: a box, or rules above and below." }

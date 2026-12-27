@@ -35,7 +35,7 @@ pub fn Unavailable.message(u: Unavailable) -> str {
     match u {
         .NotInstalled => "Install it from opencode.ai and press ↵ to try again, or press ⌘P to ask with Claude Code, Codex or Antigravity."
         .NoProgram { engine } => "Install its `${engine.id()}` program and press ↵ to try again, or press ⌘P to ask with another one."
-        .NotStarting { why } => "OpenCode didn't start: ${why}. Press ↵ to try again."
+        .NotStarting { why } => "${capitalised(why)}. Press ↵ to try again."
         .Refused { why } => "OpenCode's service refused Blood Type: ${why}. Press ↵ to try again."
         .Stopped => "OpenCode's service stopped. Quick AI picks it up again when it's back, or press ↵ to start it."
     }

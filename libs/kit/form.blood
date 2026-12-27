@@ -25,20 +25,22 @@ pub fn labelled<Msg>(mut look: Look, mut v: ui.View<Msg>, key: str, title: str, 
 /// it has the keyboard.
 priv fn boxed(look: Look, type_: Type, ink: Token) -> ui.Style {
     let ground = look.palette.ground()
-    let fill = look.palette.over(ground, .Control, 0.6)
+    let fill = look.palette.over(ground, .Control, 0.8)
+    // An edge only where the theme outlines its controls; the focused field always has one.
+    let edge = if look.style.control_border > 0.0 { look.palette.over(ground, .Border) } else { fill }
     ui.Style {
         font: type_.face()
         color: .Some(look.palette.of(ink))
         caret_ink: .Some(look.caret())
-        radius: 8.0
+        radius: look.style.rounder(20.0, 0.0)
         corners: look.style.corners.shape()
         pad: ui.Insets.xy(12.0, 0.0)
         bg: .Some(fill)
         hover_bg: .Some(fill)
         pressed_bg: .Some(fill)
         border_w: 1.0
-        border: .Some(look.palette.over(ground, .Border))
-        hover_border: .Some(look.palette.over(ground, .Border))
+        border: .Some(edge)
+        hover_border: .Some(edge)
         pressed_border: .Some(look.palette.over(ground, .Focus))
     }
 }
@@ -116,8 +118,8 @@ pub fn token<Msg>(look: Look, mut v: ui.View<Msg>, at: u64, text: str, on: bool,
     let ground = look.palette.ground()
     let fill = if on { look.palette.over(ground, .Accent, 0.22) } else { look.palette.over(ground, .Control) }
     let style = v.style(ui.Style {
-        radius: 7.0
-        pad: ui.Insets.xy(10.0, 0.0)
+        radius: look.style.rounder(26.0, 0.0)
+        pad: ui.Insets.xy(11.0, 0.0)
         bg: .Some(fill)
         border_w: 1.0
         border: .Some(if on { look.palette.over(ground, .Accent, 0.55) } else { ui.Color.clear() })

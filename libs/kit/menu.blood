@@ -39,6 +39,11 @@ pub fn rule<Msg>(look: Look, mut v: ui.View<Msg>, key: str, ground: ui.Color) {
     v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.palette.over(ground, .Separator)) }) })
 }
 
+/// The line between a menu's groups, in from its edges as far as its rows' contents.
+pub fn menu_rule<Msg>(look: Look, mut v: ui.View<Msg>, key: str, side: f32 = 14.0) {
+    v.row(key, ui.Box { h: .Fixed(1.0), pad: ui.Insets.xy(side, 0.0) }) { mut v => rule(look, mut v, "line", look.palette.of(.Raised)) }
+}
+
 pub struct MenuItem {
     /// Whether a slot for an icon leads it: when any action of the menu has one, so titles line up.
     pub slot: bool = true
@@ -71,7 +76,7 @@ pub fn menu_row<Msg>(mut look: Look, mut v: ui.View<Msg>, ix: u64, item: MenuIte
                 v.row("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => icon(mut look, mut v) }
             }
             label(look, mut v, "title", item.title, look.style.types.body, ink, .Fill)
-            if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground) }
+            if !item.caps.is_empty() { keys(mut look, mut v, item.caps, ground, if selected { .SelectionText } else { .SecondaryText }) }
             if item.more { label(look, mut v, "more", "›", look.style.types.body, ink) }
         }
     }
@@ -104,7 +109,8 @@ priv fn foot_left(t: f32, height: f32) -> f32 {
 /// has no colour to lay: what is under is cut away as far, and the glass's tint put back.
 priv fn veiled<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, ground: ui.Color, left: |f32| -> f32) {
     let p = look.palette
-    let steps: u64 = 6
+    // Each step is a straight ramp of a curve: on glass, fewer leave a line that is thinner than the rest.
+    let steps: u64 = if look.glass is .Solid { 6 } else { 16 }
     v.col(key, ui.Box { h: .Fixed(height), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         for i in 0..steps {
             let solid: [f32; 2] = [0.0; 2]

@@ -1,0 +1,51 @@
+diff --git a/ui/gpu/encode.blood b/ui/gpu/encode.blood
+index b783950..4bc2849 100644
+--- a/ui/gpu/encode.blood
++++ b/ui/gpu/encode.blood
+@@ -312,7 +312,7 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
+         }
+         if i < shown.style.len() && has_gradient_border(shown.style[i]) { grad_borders += 1 }
+         if i < shown.style.len() && has_gradient_shadow(shown.style[i]) { grad_shadows += 1 }
+-        if i < shown.style.len() && shown.style[i].vibrancy && is_glass_style(shown.style[i]) { glass_holes += 1 }
++        if i < shown.style.len() && shown.style[i].vibrancy && is_glass_style(shown.style[i]) { glass_holes += if has_visible_shadow(shown.style[i], 1.0) { 2 } else { 1 } }
+     }
+     ui.engine.grow_vec(mut fb.quads, shown.id.len() + grad_borders + grad_shadows + glass_holes + decl.paints.len() + shown.field_paints.len() + 1)
+     ui.engine.grow_vec(mut fb.live_targets, decl.live_boxes.len())
+@@ -917,7 +917,7 @@ pub enum SurfaceBody { Absent, Present }
+ pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, body: SurfaceBody) -> ui.Rect {
+     let reach = if focus is .On { at.inset(-FOCUS_OUTSET) } else { at }
+     let is_glass = is_glass_style(st)
+-    if body is .Present && !st.vibrancy && (st.gradient is .Some(_) || !is_glass) {
++    if body is .Present && (if st.vibrancy { is_glass } else { st.gradient is .Some(_) || !is_glass }) {
+         if has_visible_shadow(st, alpha) {
+             let sblur_raw = st.shadow_blur
+             let sblur_q = sblur_raw.to_f16().to_f32()
+@@ -993,6 +993,14 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
+     if !vibrancy && (frost > 0.0 || is_glass) {
+         fb.glass_layers |= if overlay { 2u8 } else { 1u8 }
+     }
++    // Blood Type: glass keeps its rim's light where a rect keeps its shadow, so a rect under the hole throws
++    // it, and the hole takes away what falls inside. A box that is fading has only part of a hole, so its
++    // shadow comes with the last of the fade.
++    if vibrancy && is_glass && has_visible_shadow(shown.style[i], alpha) {
++        let sq = ui.engine.quad(at, clip, ui.engine.QUAD_RECT, flags, eff_radius, 0.0, clear, clear, shown.style[i].shadow_blur, shown.style[i].shadow_dy, shadow_alpha * alpha * alpha * alpha, alpha)
++        let sq2 = if asym { sq.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { sq }
++        fb.quads.push(apply_quad_clip(sq2, clip, clip_r, mut fb))
++    }
+     if vibrancy {
+         let q = ui.engine.quad(at, clip, ui.engine.QUAD_VIBRANCY, flags, eff_radius, 0.0, clear, clear, 0.0, 0.0, 0.0, alpha)
+         // Blood Type: a hole fades with its box, and a gradient's two alphas say how deep it is at its top
+diff --git a/ui/slab/field.blood b/ui/slab/field.blood
+index 9e6a44f..d6ba1e9 100644
+--- a/ui/slab/field.blood
++++ b/ui/slab/field.blood
+@@ -347,7 +347,8 @@ fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fiel
+             std.num.max<f32>(line_w + 4.0, tr.w + scroll + 4.0)
+         } else { 0.0 }
+         let wide_field = min_w > tr.w
+-        shown.field_slides.push(ui.engine.TextSlide { node: f.node, dx: 0.0 - scroll, dy: 0.0, fade_y: 0.0, min_w })
++        // Blood Type: a placeholder stands clear of the caret, which is drawn at the text's edge.
++        shown.field_slides.push(ui.engine.TextSlide { node: f.node, dx: if value_len == 0u32 { 2.0 } else { 0.0 - scroll }, dy: 0.0, fade_y: 0.0, min_w })
+         if !focused || (value_len == 0u32 && tr.w <= 0.0) { continue }
+         let align_dx = field_align_offset(field_text_align(st, decl.font[i]), tr.w, line_w, wide_field)
+         let ox = (tr.x - at.x) + align_dx

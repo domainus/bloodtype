@@ -32,7 +32,7 @@ module.exports = plugin.defineLauncher((ctx) => {
             try {
                 items = await Menus.List();
             } catch (e) {
-                return { kind: "list", placeholder, emptyView: { icon: "⚠️", title: `Can't Read ${app.name}'s Menus`, description: String(e) } };
+                return { kind: "list", placeholder, emptyView: { icon: { symbol: "alert-triangle" }, title: `Can't Read ${app.name}'s Menus`, description: String(e) } };
             }
             const icon = { app: app.bundleId || app.path || app.name, fallback: "☰" };
             paths = new Map();

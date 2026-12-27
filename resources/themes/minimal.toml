@@ -41,6 +41,7 @@ card_height = 140
 control_radius = 3
 card_fill = "none"
 card_edges = "rules"
+card_border = 1
 sidebar_tiles = "mono"
 sidebar_accent = false
 button_case = "lower"

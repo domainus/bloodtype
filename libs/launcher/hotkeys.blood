@@ -99,11 +99,12 @@ pub fn Chord.hotkey_caps(c: Chord, macos: bool, hyper: HyperCap = .Keys) -> Vec<
         out.push("✦")
         if c.shift && hyper is .NoShift { out.push(if macos { "⇧" } else { "Shift" }) }
     } else {
-        // In the order they are saved.
-        if c.alt { out.push(if macos { "⌥" } else { "Alt" }) }
-        if c.cmd { out.push(if macos { "⌘" } else { "Super" }) }
+        // In the order each system writes them.
+        if c.cmd && !macos { out.push("Super") }
         if c.ctrl { out.push(if macos { "⌃" } else { "Ctrl" }) }
+        if c.alt { out.push(if macos { "⌥" } else { "Alt" }) }
         if c.shift { out.push(if macos { "⇧" } else { "Shift" }) }
+        if c.cmd && macos { out.push("⌘") }
     }
     out.push(hotkey_cap(c.key))
     out

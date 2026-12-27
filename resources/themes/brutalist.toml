@@ -47,6 +47,7 @@ bar_inset = 12
 pill_radius = 0
 card_height = 130
 control_radius = 0
+keycaps = true
 control_border = 1.5
 card_radius = 0
 card_fill = "raised"

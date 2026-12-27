@@ -71,15 +71,17 @@ priv fn nearer(from: u32, to: u32, k: f32) -> u32 {
 
 /// The light on a pane's edge, `width` wide, and its glow, `spread` inwards. Only the panel glows: a list that fades
 /// out in a smaller pane would cut a band from it.
-priv fn rim(width: f32, glow: f32, spread: f32) -> ui.GlassRim { ui.GlassRim { width, glow_spread: spread, glow, prism: 0.12, sheen: 0.9, corner: 0.8, wash: 0.0 } }
+priv fn rim(width: f32, glow: f32, spread: f32) -> ui.GlassRim { ui.GlassRim { width, glow_spread: spread, glow, prism: 0.03, sheen: 0.9, corner: 0.8, wash: 0.0 } }
 
-/// The rim's ink: light on glass of either colour.
-priv fn Palette.rim_ink(p: Palette) -> ui.Color { WHITE_LIGHT.with_alpha(if p.is_dark() { 0.26 } else { 0.7 }) }
+/// The rim's ink: light on glass of either colour. It is blended in linear light, where a little white over
+/// black goes a long way.
+priv fn Palette.rim_ink(p: Palette) -> ui.Color { WHITE_LIGHT.with_alpha(if p.is_dark() { 0.045 } else { 0.7 }) }
 
 priv const WHITE_LIGHT: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
 
 /// `solid`, a surface that floats over others, as a piece of glass of its own when the window is glass:
-/// it shows the window's, not the rows under it, and has a lit edge in place of an outline and a shadow.
+/// it shows the window's, not the rows under it, and has a lit edge in place of an outline. What it throws is
+/// soft and small, unless the theme's shadows are hard.
 pub fn Look.lifted(look: Look, move solid: ui.Style) -> ui.Style {
     let out = move solid
     if look.glass is .Solid { return out }
@@ -88,8 +90,9 @@ pub fn Look.lifted(look: Look, move solid: ui.Style) -> ui.Style {
     out.glass_rim = .Some(rim(1.0, 0.0, 1.0))
     out.border_w = std.num.min(out.border_w, 1.0)
     out.border = .Some(look.palette.rim_ink())
-    out.shadow_blur = 0.0
-    out.shadow_alpha = 0.0
+    out.shadow_blur = 7.0
+    out.shadow_dy = 2.5
+    out.shadow_alpha = if look.style.shadow_offset > 0.0 { 0.0 } else { look.palette.shadow_alpha(look.palette.ground(), if look.palette.is_dark() { 0.5 } else { 0.7 }) }
     out
 }
 

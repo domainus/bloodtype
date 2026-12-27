@@ -2,7 +2,8 @@ namespace bloodtype.launcher
 
 test "caps" {
     let c = Chord.parse("cmd+ctrl+alt+shift+k") ?? Chord { key: "" }
-    assert(c.hotkey_text(false) == "Alt+Super+Ctrl+Shift+K")
+    assert(c.hotkey_text(false) == "Super+Ctrl+Alt+Shift+K")
+    assert(c.hotkey_text(true) == "⌃ ⌥ ⇧ ⌘ K")
     assert(c.hotkey_text(true, .All) == "✦ K")
     assert(c.hotkey_text(true, .NoShift) == "✦ ⇧ K")
 }

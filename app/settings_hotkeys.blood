@@ -77,16 +77,14 @@ priv fn refusal(look: kit.Look, mut v: ui.View<Msg>, action: str, why: str) {
 priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
     v.row("words", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-        // The words share what the controls leave; what doesn't fit is cut rather than wrapped.
+        // The title has what the controls leave, cut rather than wrapped; the detail shows where all of it fits.
         let types = look.style.types
         let room = card_room(mut v) - 186.0 - (if b.changed { 80.0 } else { 0.0 })
-        if b.suggested is .Some(chord) { if b.chord is .None && !live { for cap in caps_of(s, .Some(chord.clone())) { room -= look.texts.widths.of(mut v, cap, types.cap) + 14.0 }; room -= 56.0 } }
-        let want = look.texts.widths.of(mut v, b.title, types.body)
-        let title = look.texts.widths.cut(mut v, b.title, types.body, if want + 60.0 > room { room * 0.6 } else { want + 1.0 })
+        if b.suggested is .Some(chord) { if b.chord is .None && !live { room -= kit.keys_width(mut look, mut v, caps_of(s, .Some(chord.clone()))) + look.texts.widths.of(mut v, "Use", types.button) + 40.0 } }
+        let title = look.texts.widths.cut(mut v, b.title, types.body, room)
         kit.label(look, mut v, "title", title, types.body, .Text)
         let left = room - look.texts.widths.of(mut v, title, types.body) - 8.0
-        let detail = look.texts.widths.cut(mut v, b.detail, types.caption, left)
-        if left > 24.0 { kit.label(look, mut v, "detail", detail, types.caption, .SecondaryText) }
+        if left > look.texts.widths.of(mut v, b.detail, types.caption) { kit.label(look, mut v, "detail", b.detail, types.caption, .SecondaryText) }
     }
     if b.suggested is .Some(chord) {
         if b.chord is .None && !live { suggestion(s, mut look, mut v, b.action, chord, ground) }
@@ -100,7 +98,7 @@ priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui
 
 /// "Use ⌥ Space": the shortcut the command's plugin suggests.
 priv fn suggestion(s: State, mut look: kit.Look, mut v: ui.View<Msg>, action: str, chord: str, ground: ui.Color) {
-    let style = v.style(ui.Style { radius: look.style.rounder(kit.PUSH_H, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 1.6)), pad: ui.Insets { left: 12.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } })
+    let style = v.style(ui.Style { radius: look.style.rounder(kit.PUSH_H, 2.0), bg: .Some(look.palette.over(ground, .Control)), hover_bg: .Some(look.palette.over(ground, .Control, 1.6)), pad: ui.Insets { left: 12.0, right: if look.style.keycaps { 6.0 } else { 12.0 }, top: 0.0, bottom: 0.0, specified: true } })
     v.row("suggest", ui.Box { style, w: .Hug, h: .Fixed(kit.PUSH_H), gap: 6.0, align: .Center }) { mut v =>
         v.on_click(.Settings(.Suggested { action: action.clone(), chord: chord.clone() }))
         kit.label(look, mut v, "text", "Use", look.style.types.button, .Text)

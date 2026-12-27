@@ -27,7 +27,7 @@ fn widgets_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.section(mut look, mut v, "Available") { mut look, mut v =>
         for n in 0..rest.len() {
             let o = all[rest[n]]
-            kit.setting(mut look, mut v, "off-${o.key}", kit.Words { title: o.info.title.clone(), about: o.info.description.clone() ?? o.plugin.clone(), first: n == 0 }) { mut look, mut v =>
+            kit.setting(mut look, mut v, "off-${o.key}", kit.Words { title: o.info.title.clone(), about: o.info.description.clone() ?? (if o.plugin == o.info.title { "" } else { o.plugin.clone() }), first: n == 0 }) { mut look, mut v =>
                 kit.switch(look, mut v, "switch", false, if full { .None } else { Option.Some(Msg.Settings(.Widget { key: o.key.clone(), on: true })) }, ground)
             }
         }

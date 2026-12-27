@@ -50,6 +50,18 @@ pub fn Lines.total(l: Lines) -> f32 {
     sum
 }
 
+/// How tall a viewport to give the lines in at most `most`: all of them, or as many as end half way down a
+/// row, so that it shows there is more.
+pub fn Lines.peek(l: Lines, most: f32) -> f32 {
+    let (top, best): (f32, f32) = (0.0, 0.0)
+    for i in 0..l.lines.len() {
+        let half = top + l.heights[i] * 0.5
+        if l.lines[i] is .Row(_) && half <= most { best = half }
+        top += l.heights[i]
+    }
+    if top <= most { top } else if best > 0.0 { best } else { most }
+}
+
 /// Whether row `row` is on this line.
 priv fn Line.holds(l: Line, row: u64) -> bool {
     match l { .Row(n) => n == row, .Cells { first, count } => row >= first && row < first + count, _ => false }

@@ -78,7 +78,7 @@ function addSwitchWindows(ctx) {
                     emptyView: { icon: { symbol: "app-window" }, title: "No Open Windows" },
                 };
             } catch (e) {
-                return { kind: "list", placeholder, items: [], emptyView: { icon: "⚠️", title: "Can't List Windows", description: String(e) } };
+                return { kind: "list", placeholder, items: [], emptyView: { icon: { symbol: "alert-triangle" }, title: "Can't List Windows", description: String(e) } };
             }
         },
         async onAction(action, id) {

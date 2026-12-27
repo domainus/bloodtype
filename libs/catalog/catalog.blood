@@ -39,8 +39,14 @@ pub struct Item {
     pub argument: Option<str> = .None
 }
 
+/// Its subtitle, unless its row already says that as its title or its kind.
+pub fn Item.aside(i: Item) -> str {
+    let .Some(text) = i.subtitle else { return "" }
+    if text == i.title || text == i.kind.label() { "" } else { text.clone() }
+}
+
 /// The row's quiet detail: its subtitle, else its kind.
-pub fn Item.detail(i: Item) -> str { i.subtitle.clone() ?? i.kind.label() }
+pub fn Item.detail(i: Item) -> str { let aside = i.aside(); if aside.is_empty() { i.kind.label() } else { aside } }
 
 /// An app's bundle id, which its key is made of. `.None` for an app without one: its key is its path.
 pub fn Item.bundle_id(i: Item) -> Option<str> {

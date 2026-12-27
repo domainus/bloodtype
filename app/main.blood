@@ -458,19 +458,25 @@ fn play(scene: str) -> Vec<Msg> {
             "general" | "appearance" | "aliases" | "widgets" | "extensions" => steps.push(.Settings(.Preview(Tab.parse(step) ?? .General)))
             "light" => steps.push(.Settings(.Mode(.Light)))
             "hotkey-hides" => steps.push(.Settings(.HotkeyHides(false)))
+            // An open extension's settings.
+            "extension" => { steps.push(.Settings(.Preview(.Extensions))); steps.push(.Settings(.Plugin(.Select(.Some("backup"))))) }
             "hyper-access" => steps.push(.Settings(.PreviewHyper))
             // The Hyper Key's menu, over its button.
             "hyper-menu" => steps.push(.Settings(.Menu { of: .HyperKey, does: .Open(kit.PopMenu { at: ui.Rect { x: 641.0, y: 125.0, w: 72.0, h: 26.0 }, picked: 0 }) }))
             "hotkey-record" => steps.push(.Settings(.Record(.Start(bloodtype.launcher.SUMMON))))
             "link" => steps.push(.Host(.Link("bloodtype://run/plugin:emoji.search?text=best+ramen%0Anear+me")))
             "next" => steps.push(.Host(.StepArgument(.Next)))
-            _ => {
-                let text = step.clone()
-                if text.starts_with("?") { steps.push(.Settings(.Filter(typing(text[1..text.len()].clone())))) } else if text.starts_with("/") { steps.push(.Found(typing(text[1..text.len()].clone()))) } else { steps.push(.Typed(typing(text))) }
-            }
+            _ => steps.push(typed_step(step))
         }
     }
     steps
+}
+
+/// Text typed in the search field, or after `/` in ⌘K's own search, or after `?` in the Hotkeys tab's.
+priv fn typed_step(step: str) -> Msg {
+    if step.starts_with("?") { return .Settings(.Filter(typing(step[1..step.len()].clone()))) }
+    if step.starts_with("/") { return .Found(typing(step[1..step.len()].clone())) }
+    .Typed(typing(step))
 }
 
 priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: text.clone() } }

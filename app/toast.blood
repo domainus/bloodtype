@@ -125,7 +125,7 @@ fn read_toast(plugin: str, call: bloodtype.plugins.Call) -> Result<Toast, str> {
         }
         buttons.push(ToastButton { id: id ?? "", title: name ?? "", chord })
     }
-    .Ok(Toast { title, message: member(spec, "message"), style, buttons, id: member(spec, "id"), from: .Some(move from) })
+    .Ok(Toast { title, message: if member(spec, "message") is .Some(m) { .Some(bloodtype.views.plain(m)) } else { .None }, style, buttons, id: member(spec, "id"), from: .Some(move from) })
 }
 
 /// Whether an animated toast is drawing: its dot needs frames.

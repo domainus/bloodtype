@@ -45,11 +45,15 @@ pub fn grid_of(s: State) -> Option<Grid> {
 /// What a glyph's tile is filled with.
 priv fn quiet_tile(look: kit.Look) -> ui.Color { look.palette.over(look.palette.ground(), .Control, 0.55) }
 
+/// How round a glyph's tile is: as the theme's rows are, up to what suits a tile.
+priv fn glyph_round(look: kit.Look) -> f32 { std.num.min(look.style.row_radius, 10.0) }
+
 /// The style of the tile under one: it clears as the pick comes in under it, and fills again behind it.
 priv fn tile_style(look: kit.Look, picked: bool, glides: bool) -> ui.Style {
     let quiet = quiet_tile(look)
     ui.Style {
-        radius: 10.0
+        radius: glyph_round(look)
+        corners: look.style.corners.shape()
         bg: .Some(if picked { quiet.with_alpha(0.0) } else { quiet })
         hover_bg: if picked { .None } else { .Some(look.palette.over(look.palette.ground(), .Control)) }
         animate: glides
@@ -60,8 +64,12 @@ priv fn tile_style(look: kit.Look, picked: bool, glides: bool) -> ui.Style {
 /// The mark of the picked cell, under the cells: a tinted tile with a ring, or round a picture a ring
 /// alone, just outside its tile, so a photo can't hide it.
 fn picked_cell(g: Grid, look: kit.Look, mut v: ui.View<Msg>) {
-    let ring = ui.Style { radius: if g.pictures { 12.0 } else { 10.0 }, border_w: 2.0, border: .Some(look.palette.over(look.palette.ground(), .Focus)), blocks_input: false }
-    if !g.pictures { ring.bg = .Some(look.palette.over(quiet_tile(look), .Selection)) }
+    let ring = ui.Style { radius: if g.pictures { 12.0 } else { glyph_round(look) }, border_w: if g.pictures { 2.0 } else { 1.0 }, border: .Some(look.palette.over(look.palette.ground(), .Focus)), blocks_input: false }
+    if !g.pictures {
+        ring.corners = look.style.corners.shape()
+        ring.bg = .Some(look.palette.over(look.palette.ground(), .Selection))
+        ring = kit.ringed(look, ring)
+    }
     v.rect("ring", ui.Box { w: .Fill, h: .Fill, style: v.style(ring) })
 }
 

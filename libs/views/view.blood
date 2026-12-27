@@ -198,7 +198,7 @@ pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
         search_text: text(v, "searchText")?
         dropdown: if member(v, "dropdown") is .Some(d) { .Some(read_dropdown(d)?) } else { .None }
         empty: if member(v, "emptyView") is .Some(e) {
-            .Some(EmptyView { title: text(e, "title")?, description: text(e, "description")?, icon: icon(e)?, actions: action_groups(e)? })
+            .Some(EmptyView { title: text(e, "title")?, description: tidy(text(e, "description")?), icon: icon(e)?, actions: action_groups(e)? })
         } else { .None }
         loading: flag(v, "isLoading")?
         pagination

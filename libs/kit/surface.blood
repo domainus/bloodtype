@@ -280,6 +280,8 @@ pub fn under_pick<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, row_h: f32, grou
 pub fn highlight<Msg>(look: Look, mut v: ui.View<Msg>, fill: ui.Color) {
     let s = look.style
     let box = ui.Style { radius: s.row_radius, corners: s.corners.shape(), bg: .Some(fill), blocks_input: false, look: look.mark(.Picked) }
+    // Light from above, as on the glass around it: a flat fill is for flat themes.
+    if s.pick is .Fill && s.shadow_offset <= 0.0 { box.gradient = .Some(ui.Gradient { from: ui.Color.mix_srgb(fill, WHITE_LIGHT.with_alpha(fill.a), if look.palette.is_dark() { 0.055 } else { 0.12 }), to: fill, vertical: true }) }
     v.rect("pick", ui.Box { w: .Fill, h: .Fill, style: v.style(ringed(look, move box)) })
 }
 
