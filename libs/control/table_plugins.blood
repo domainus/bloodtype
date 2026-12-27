@@ -225,6 +225,15 @@ fn plugin_rows() -> Vec<Def> {
             ]
         }
         Def {
+            name: "theme.glass", usage: "theme glass system|clear|off", example: "theme glass clear"
+            about: "Liquid Glass unless the system asks for less transparency, clearer glass, or solid windows"
+            ai: .Act, plugin: .Act, args: "{\"glass\":\"clear\"}"
+            tool: "What Blood Type's windows are made of: Liquid Glass unless the system asks for less transparency (`system`), clearer glass (`clear`), or solid (`off`)."
+            params: [
+                Param { name: "glass", kind: .Text, required: true, about: "`system`, `clear` or `off`." }
+            ]
+        }
+        Def {
             name: "theme.show", usage: "theme show [THEME...]", example: "theme show luxe"
             about: "a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it"
             ai: .Read, plugin: .Read, args: "{\"theme\":\"luxe\"}", reply: "theme"

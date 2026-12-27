@@ -41,7 +41,7 @@ fn chat_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, m
             s.chat.level = .Some(s.chat.place.on_top)
             if std.os.macos() { let _ = w.set_window_level(if s.chat.place.on_top { .Floating } else { .Normal }) }
         }
-        if dress(s.theme, mut look, mut worn, resources, mut w) { again = true }
+        if dress_sided(s.theme, mut look, mut worn, resources, mut w) { again = true }
         if look.icons.settle(mut w) { again = true }
         if land_pictures(mut s, mut look, mut w) { again = true }
     }

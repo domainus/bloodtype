@@ -77,7 +77,7 @@ Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](doc
 
 ## Make it look different
 
-Settings → Appearance has the built-in themes and an editor. A theme is a TOML file of colours, shapes and type, and can put WGSL shaders and effects on any part of the window: [`docs/themes.md`](docs/themes.md).
+The windows are Liquid Glass on macOS, and blurred glass on Plasma. Settings → Appearance has the built-in themes and an editor. A theme is a TOML file of colours, shapes and type, and can put WGSL shaders and effects on any part of the window: [`docs/themes.md`](docs/themes.md).
 
 ## Work on it
 

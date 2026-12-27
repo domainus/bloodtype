@@ -21,6 +21,14 @@ Background tasks hear the computer sleep and wake, the screen lock and unlock (f
 
 Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Toggle Stage Manager, Dismiss Notifications and Auto Quit.
 
+## Liquid Glass
+
+Where the desktop blurs what is behind a window, the launcher and floating notes are glass: the desktop's blur, with the theme's tint and an edge of light that Blood Type draws. The desktop has to offer the Wayland protocol `ext-background-effect-v1`. KWin 6.8.4 does, with its Blur effect on (System Settings → Window Management → Desktop Effects). Everywhere else, GNOME and X11 included, the windows are solid. If you turn the Blur effect on or off, the launcher follows the next time it opens. Settings and the chat window are solid on Linux.
+
+This is not all that macOS does. Its glass also bends the picture at the edges, and a Wayland app never gets to see what is behind it, so only the compositor can do that. The KWin effect [Glass](https://github.com/4v3ngR/kwin-effects-glass) does, and Blood Type works with it as it is: in December 2026 it was tried on a virtual screen with KWin 6.8.4, in place of the Blur effect. It is somebody else's work and optional. It draws the blur of every window, not only Blood Type's, and its refraction is off until you set a strength. A [Fedora package](https://copr.fedorainfracloud.org/coprs/ama1470/kwin-effects-glass/) is built anew for each KWin; until it is, the effect may stop working after an update. On Bazzite don't layer that package: it asks for KDE's development packages, which can hold up the system's updates. KWin also takes the package's `glass.so` from a folder of yours, as `kwin/effects/plugins/glass.so` under what `QT_PLUGIN_PATH` names in a drop-in for `plasma-kwin_wayland.service`.
+
+Settings → Appearance → Liquid Glass, or `bloodtype theme glass system|clear|off`, makes it clearer or turns it off.
+
 ## What it needs
 
 Blood Type calls small programs for what a Wayland app may not do by itself. A missing one only turns off its own feature. `scripts/install-linux.sh --status` lists which are on your `PATH`.

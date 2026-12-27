@@ -9,6 +9,8 @@ pub struct Theming {
     pub system_dark: bool = true
     /// Whether the system asks for less motion.
     pub system_calm: bool = false
+    /// Whether the system asks for less transparency.
+    pub system_dense: bool = false
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
     /// Its shaders and effects.
@@ -17,7 +19,7 @@ pub struct Theming {
 
 /// Theme work for the disk worker.
 pub enum ThemeJob {
-    /// Asks the system whether it is dark, and whether it asks for less motion.
+    /// Asks the system whether it is dark, and whether it asks for less motion and transparency.
     System
     /// Reads every theme file again.
     Files
@@ -26,7 +28,7 @@ pub enum ThemeJob {
 }
 
 pub enum ThemeNews {
-    System { dark: bool, calm: bool }
+    System { dark: bool, calm: bool, dense: bool }
     /// `pick` is a theme to use now that it can be read.
     Files { built_in: kit.Found, user: kit.Found, pick: Option<str> }
     /// The watcher saw a theme file or the system's settings saved.
@@ -54,6 +56,9 @@ pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.show
 /// How much every window moves.
 pub fn Theming.motion(t: Theming) -> ui.MotionPref { t.themes.choice.motion.shows(t.system_calm) }
 
+/// What windows that let the desktop through are made of.
+priv fn Theming.pane(t: Theming) -> kit.Pane { t.themes.choice.glass.shows(t.system_dense) }
+
 /// What is wrong with the theme files, and with what the theme showing would draw.
 fn Theming.broken(t: Theming) -> Vec<str> {
     let out = [b.text() for b in t.themes.broken]
@@ -73,16 +78,20 @@ pub fn restyle(mut s: State) {
     s.plugins.asks.push(.Update { plugin: .None, world: environment_change(s) })
 }
 
-/// Dresses a window's `look` in the theme showing, if it isn't. True when it wasn't.
+/// Dresses a solid window's `look` in the theme showing, if it isn't. True when it wasn't.
 fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
     if worn == t.turn { return false }
+    dressed(t, .Solid, mut look, mut worn, resources, mut w)
+    true
+}
+
+priv fn dressed(t: Theming, glass: kit.Pane, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) needs { ui.WindowHost } {
     let first = worn == 0
     worn = t.turn
     let now = t.themes.shown(t.showing()).resolve()
     let fonts = first || look.names != now.names || look.style.types != now.style.types
-    look.palette = now.palette
-    // Only macOS blurs what is behind the window. Elsewhere it would show through the text as it is.
-    if !std.os.macos() { for token in [kit.Token.Background, .BackgroundEnd] { look.palette.set(token, look.palette.rgba(token) | 0xff) } }
+    look.palette = now.palette.on_glass(glass)
+    look.glass = glass
     look.style = now.style
     look.names = now.names.clone()
     look.wears = t.looks.wears()
@@ -92,22 +101,42 @@ fn dress(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: u
         kit.install_faces(mut w, "${resources}/fonts", look.names, look.style)
         look.texts = kit.Texts.new()
     }
+}
+
+/// The same for the launcher and a note, which are glass where the theme lets the desktop through and the
+/// desktop has any: macOS's own, or a blur behind the window on Linux.
+fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if worn == t.turn { return false }
+    let now = t.themes.shown(t.showing()).resolve()
+    let (before, after) = now.style.margins()
+    // The glass fills the window, so not under a panel that leaves room for its shadow.
+    let clear = now.palette.of(.Background).a < 1.0 && before + after <= 0.0
+    let pane = lay_glass(if clear { t.pane() } else { .Solid }, now.palette, now.style.panel_radius, mut w)
+    dressed(t, pane, mut look, mut worn, resources, mut w)
     true
 }
 
-/// The same for the launcher, whose theme may let the desktop through: macOS puts its glass there.
-fn dress_panel(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
-    if !dress(t, mut look, mut worn, resources, mut w) { return false }
-    let (before, after) = look.style.margins()
-    // The glass fills the window, so not under a panel that leaves room for its shadow.
-    let clear = look.palette.of(.Background).a < 1.0 && before + after <= 0.0
-    let _ = w.set_glass(ui.GlassKnobs {
+/// The same for a window with a page and a sidebar, whose sidebar alone is glass. macOS only: Linux's
+/// desktops draw such a window's frame, and nothing shows through it.
+fn dress_sided(t: Theming, mut look: kit.Look, mut worn: u64, resources: str, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    if worn == t.turn { return false }
+    let now = t.themes.shown(t.showing()).resolve()
+    look.side = if std.os.macos() { lay_glass(if now.palette.of(.Background).a < 1.0 { t.pane() } else { .Solid }, now.palette, 0.0, mut w) } else { .Solid }
+    dressed(t, .Solid, mut look, mut worn, resources, mut w)
+    true
+}
+
+/// Puts `pane` behind the window, or takes it away. What it is made of then: solid where there is no glass.
+priv fn lay_glass(pane: kit.Pane, p: kit.Palette, radius: f32, mut w: ui.Window) -> kit.Pane needs { ui.WindowHost } {
+    let clear = !(pane is .Solid)
+    let laid = w.set_glass(ui.GlassKnobs {
         glass_opacity: if clear { 1.0 } else { 0.0 }
-        corner_radius: if clear { look.style.panel_radius } else { 0.0 }
-        appearance: if look.palette.is_dark() { .Dark } else { .Light }
+        corner_radius: if clear { radius } else { 0.0 }
+        style: if pane is .Clear { .Clear } else { .Regular }
+        appearance: if p.is_dark() { .Dark } else { .Light }
         ..ui.GlassKnobs.off()
     })
-    true
+    if laid { pane } else { .Solid }
 }
 
 // What the user asks for: each says what it came to, and saves it.
@@ -116,6 +145,8 @@ fn choose_mode(mut s: State, mode: kit.Mode) -> kit.Answer { let answer = s.them
 fn choose_theme(mut s: State, named: str) -> kit.Answer { let answer = s.theme.themes.set_theme(named); choice_made(mut s); answer }
 
 fn choose_motion(mut s: State, motion: kit.Motion) -> kit.Answer { let answer = s.theme.themes.set_motion(motion); save(mut s, s.store.save("appearance", s.theme.themes.choice)); answer }
+
+fn choose_glass(mut s: State, glass: kit.Glass) -> kit.Answer { let answer = s.theme.themes.set_glass(glass); choice_made(mut s); answer }
 
 priv fn choice_made(mut s: State) {
     save(mut s, s.store.save("appearance", s.theme.themes.choice))
@@ -147,9 +178,13 @@ fn customize(mut s: State, a: kit.Appearance) -> str {
 
 fn theme_landed(mut s: State, move news: ThemeNews) {
     match move news {
-        .System { dark, calm } => {
+        .System { dark, calm, dense } => {
             s.theme.system_calm = calm
-            if dark != s.theme.system_dark { s.theme.system_dark = dark; restyle(mut s) }
+            let same = dark == s.theme.system_dark && dense == s.theme.system_dense
+            s.theme.system_dark = dark
+            s.theme.system_dense = dense
+            // On Linux whether the desktop blurs may have changed as well, which only laying the glass again tells.
+            if !same || !std.os.macos() { restyle(mut s) }
         }
         .Files { built_in, user, pick } => {
             s.theme.themes.landed(move built_in, move user)
@@ -165,7 +200,7 @@ fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs
     let folder = themes_folder(config)
     let pick: Option<str> = .None
     match move job {
-        .System => return .System { dark: system_is_dark(), calm: bloodtype.os.less_motion() }
+        .System => return .System { dark: system_is_dark(), calm: bloodtype.os.less_motion(), dense: bloodtype.os.less_glass() }
         .Files => {}
         .Custom { id, text } => {
             let path = "${folder}/${id}.toml"
@@ -230,6 +265,7 @@ fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<b
         .ThemeSet { theme } => choose_theme(mut s, theme)
         .ThemeAppearance { mode } => match kit.Mode.parse(mode) { .Some(m) => choose_mode(mut s, m), .None => .Invalid("no appearance `${mode}` (system, light, dark)") }
         .ThemeMotion { motion } => match kit.Motion.parse(motion) { .Some(m) => choose_motion(mut s, m), .None => .Invalid("no motion `${motion}` (system, full, less, off)") }
+        .ThemeGlass { glass } => match kit.Glass.parse(glass) { .Some(g) => choose_glass(mut s, g), .None => .Invalid("no glass `${glass}` (system, clear, off)") }
         .ThemeShow { theme } => match s.theme.themes.find(theme ?? "", s.theme.showing()) { .Ok(at) => return .Some(.Theme(theme_report(s, at))), .Err(why) => why }
         .ThemeChange { set } => {
             let keys = [k.clone() for k in set.keys()]
@@ -239,13 +275,7 @@ fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<b
             change_theme(mut s, all.finish())
         }
         .ThemeReset { theme } => reset_theme(mut s, theme ?? "")
-        .ThemeCustomize { appearance } => {
-            let a = s.theme.showing()
-            if appearance is .Some(word) {
-                match std.text.lower(word) { "dark" => a = .Dark, "light" => a = .Light, _ => return .Some(.Error { code: .Invalid, message: "no appearance `${std.text.lower(word)}` (light, dark)" }) }
-            }
-            .Done("editing ${customize(mut s, a)}")
-        }
+        .ThemeCustomize { appearance } => customize_as(mut s, appearance ?? s.theme.showing().word())
         _ => return .None
     }
     .Some(match answer {
@@ -254,6 +284,12 @@ fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<b
         .NotFound(text) => .Error { code: .NotFound, message: text }
         .Invalid(text) => .Error { code: .Invalid, message: text }
     })
+}
+
+priv fn customize_as(mut s: State, appearance: str) -> kit.Answer {
+    let word = std.text.lower(appearance)
+    let a: kit.Appearance = match word { "dark" => .Dark, "light" => .Light, _ => return .Invalid("no appearance `${word}` (light, dark)") }
+    .Done("editing ${customize(mut s, a)}")
 }
 
 /// Whether the theme at `at` is the one its appearance uses.
@@ -266,6 +302,7 @@ priv fn theme_list(s: State) -> bloodtype.control.ThemesReport {
     bloodtype.control.ThemesReport {
         appearance: std.text.lower(t.choice.mode.title())
         motion: std.text.lower(t.choice.motion.title())
+        glass: std.text.lower(t.choice.glass.title())
         folder: themes_folder(s.config)
         themes: [bloodtype.control.ThemeInfo {
             id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()

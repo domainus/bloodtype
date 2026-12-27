@@ -364,6 +364,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
     defer r.close()
     let quiet: u64 = 0
     let worn: u64 = 0
+    let sided: u64 = 0
     let put = Worn {}
     let first = true
     let filmed: Option<u64> = .None
@@ -393,7 +394,7 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
         bloodtype.os.turn_main()
         let again = exchange(mut s, mut r, ask, done)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
-        if s.chat.show.is_up() && settle_chat(mut s, mut look) { again = true }
+        if settle_sided(mut s, mut r, mut look, mut sided, resources) { again = true }
         if put_look(mut s, if s.settings.display is .InLauncher { .Settings } else { .Panel }, r.window_handle(.Launcher), mut put) { again = true }
         if s.notes.shown && settle_note(mut s, mut look) { again = true }
         let drew = camera_turn(mut s, mut r, wires)
@@ -421,6 +422,15 @@ fn snap(mut s: State, mut look: kit.Look, resources: str, path: str, over: bool,
     let saved = false
     let _ = r.with_window(.Launcher) { mut w => saved = w.screenshot(path) }
     if saved { 0 } else { 1 }
+}
+
+/// Settles what has a window of its own, made as it is there: a solid page beside a glass sidebar.
+priv fn settle_sided(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, mut worn: u64, resources: str) -> bool needs { ui.WindowHost } {
+    if !s.chat.show.is_up() && !(s.settings.display is .InLauncher) { return false }
+    let again = false
+    let _ = r.with_window(.Launcher) { mut w => again = dress_sided(s.theme, mut look, mut worn, resources, mut w) }
+    if s.chat.show.is_up() && settle_chat(mut s, mut look) { again = true }
+    again
 }
 
 priv fn repaint(mut look: kit.Look, paint: Paint) {

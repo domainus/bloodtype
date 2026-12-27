@@ -24,6 +24,7 @@ pub struct Choice {
     pub dark: str = "bloodtype-dark"
     pub light: str = "bloodtype-light"
     pub motion: Motion = .System
+    pub glass: Glass = .System
 }
 
 pub fn Mode.title(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
@@ -172,6 +173,12 @@ pub fn Themes.set_motion(mut t: Themes, motion: Motion) -> Answer {
     if t.choice.motion == motion { return .Unchanged("motion is already ${motion.title()}") }
     t.choice.motion = motion
     .Done("motion: ${motion.title()}")
+}
+
+pub fn Themes.set_glass(mut t: Themes, glass: Glass) -> Answer {
+    if t.choice.glass == glass { return .Unchanged("glass is already ${glass.title()}") }
+    t.choice.glass = glass
+    .Done("glass: ${glass.title()}")
 }
 
 /// Uses a theme for its appearance; with a fixed appearance, switches to it so it shows.

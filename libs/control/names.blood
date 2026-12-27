@@ -125,6 +125,7 @@ priv fn app_name(c: AppCommand) -> str {
         .ThemeSet { .. } => "theme.set"
         .ThemeAppearance { .. } => "theme.appearance"
         .ThemeMotion { .. } => "theme.motion"
+        .ThemeGlass { .. } => "theme.glass"
         .ThemeShow { .. } => "theme.show"
         .ThemeChange { .. } => "theme.change"
         .ThemeReset { .. } => "theme.reset"

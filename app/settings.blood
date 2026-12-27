@@ -117,6 +117,7 @@ pub enum SettingsMsg {
     MoveWidget { key: str, left: bool }
     Mode { mode: kit.Mode }
     Motion { motion: kit.Motion }
+    Glass { glass: kit.Glass }
     Theme { id: str }
     Edit { does: ThemeEdit }
     Plugin { does: PluginEdit }
@@ -225,16 +226,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
             s.settings.uninstall = .Idle
         }
         .Find => { s.settings.search.select_all(); s.settings.reach = .Search }
-        .Focus => {
-            let page = settings_id().child("page").child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
-            match std.mem.replace(mut s.settings.reach, .Nowhere) {
-                .Nowhere => {}
-                .Search => cmds.focus(settings_id().child("page").child("sidebar-place").child("sidebar").child("search-box").child("search"))
-                .Recorder => cmds.focus(page.child("recorder"))
-                .Hex => cmds.focus(page.child("hex-box").child("hex"))
-                .KnobText => cmds.focus(page.child("knob-box").child("knob"))
-            }
-        }
+        .Focus => focus_reach(mut s, mut cmds)
         .Preview(tab) => { s.settings.display = .InLauncher; s.settings.tab = tab; s.settings.login = .Known(.On); load_edits(mut s) }
         .PreviewHyper => {
             s.settings.display = .InLauncher
@@ -265,6 +257,7 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .MoveWidget { key, left } => move_card(mut s, key, left, mut cmds)
         .Mode(mode) => { let _ = choose_mode(mut s, mode) }
         .Motion(motion) => { let _ = choose_motion(mut s, motion) }
+        .Glass(glass) => { let _ = choose_glass(mut s, glass) }
         .Theme(id) => {
             let _ = choose_theme(mut s, id)
             s.settings.picker = .Closed
@@ -274,6 +267,18 @@ pub fn settings_step(mut s: State, move msg: SettingsMsg, mut cmds: ui.Cmds<Msg>
         .Hyper(choice) => choose_hyper(mut s, choice)
         .Menu { of, does } => menu_step(mut s, move of, move does)
         .Allow(grant) => s.jobs.push(.Settings(.Allow(grant)))
+    }
+}
+
+/// Gives the keyboard to the field a step asked for.
+priv fn focus_reach(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let page = settings_id().child("page").child("main").child("body").child("page-${s.settings.tab.title()}").child("center").child("page")
+    match std.mem.replace(mut s.settings.reach, .Nowhere) {
+        .Nowhere => {}
+        .Search => cmds.focus(settings_id().child("page").child("sidebar-place").child("sidebar").child("search-box").child("search"))
+        .Recorder => cmds.focus(page.child("recorder"))
+        .Hex => cmds.focus(page.child("hex-box").child("hex"))
+        .KnobText => cmds.focus(page.child("knob-box").child("knob"))
     }
 }
 

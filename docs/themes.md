@@ -9,6 +9,16 @@ Code: `libs/kit/looks.blood` (the format and its checks), `libs/fx` (effects by 
 (a theme's own shader, checked and turned into Metal), `app/looks.blood` (hands them to the window)
 and `looks/host/` (draws them).
 
+## Glass
+
+A theme whose `background` is translucent gets Liquid Glass: macOS's own (`NSGlassEffectView`) or, on Linux, the
+desktop's blur ([`docs/linux.md`](linux.md#liquid-glass)). The more translucent the `background`, the clearer the glass. A theme with
+an opaque `background`, or a panel with a shadow of its own, stays solid. So does everything where there is no glass, when
+Settings → Appearance → Liquid Glass is Off, or when it is System and macOS has Reduce Transparency on.
+
+The action bar, the ⌘K menu, toasts and alerts are pieces of glass over the panel: they take `raised` as their tint, and a
+lit edge in place of their border and shadow. Code: `libs/kit/glass.blood` and `app/themes.blood`.
+
 ## Surfaces
 
 `panel` (the launcher's whole panel), `settings` (the Settings window), `search` (the field's

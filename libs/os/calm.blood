@@ -1,4 +1,4 @@
-/// Whether the system asks for less motion.
+/// Whether the system asks for less: motion, transparency.
 namespace bloodtype.os
 
 priv fn asked(name: str, move args: Vec<str>) -> str needs { std.sys.Process } { try { run_ok(name, move args)?.trim().clone() } catch { Refused { .. } => "" } }
@@ -10,3 +10,6 @@ pub fn less_motion() -> bool needs { std.sys.Process } {
     asked("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]) == "false"
         || asked("kreadconfig6", ["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"]) == "0"
 }
+
+/// macOS's Reduce Transparency. Linux's desktops have none to ask: one that blurs nothing gets no glass.
+pub fn less_glass() -> bool needs { std.sys.Process } { std.os.macos() && asked("defaults", ["read", "com.apple.universalaccess", "reduceTransparency"]) == "1" }

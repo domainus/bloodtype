@@ -42,7 +42,7 @@ fn alert_card(mut look: kit.Look, mut v: ui.View<Msg>, title: str, message: Opti
     v.stack("thrown-on", ui.Box { w: .Fixed(CARD_W), h: .Fixed(tall) }) { mut v =>
         // Not `ui`'s own shadow: one this wide shows seams beside the corners.
         kit.card_shadow(look, mut v, CARD_W, tall, round, 40.0, 12.0)
-        let style = v.style(ui.Style { radius: round, bg: .Some(raised), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), pad: ui.Insets.all(CARD_PAD) })
+        let style = v.style(look.lifted(ui.Style { radius: round, bg: .Some(raised), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), pad: ui.Insets.all(CARD_PAD) }))
         v.col("card", ui.Box { style, w: .Fixed(CARD_W), h: .Fixed(tall), gap: 6.0 }) { mut v =>
             picture(mut look, mut v)
             v.spacer("above", .Fixed(1.0), .Fixed(8.0))

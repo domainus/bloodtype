@@ -51,7 +51,7 @@ pub const TOKEN_COUNT: u64 = 23
 /// orange, as red would blend into the accent. Plugins'
 /// named hues share one lightness and chroma, a little lighter on dark surfaces.
 pub const TOKENS: [TokenRow; 23] = [
-    TokenRow { token: .Background, key: "background", doc: "The launcher's and Settings' surface (translucent: on macOS the desktop shows through, blurred).", dark: 0x120a0cd4, light: 0xfbf6f6cc },
+    TokenRow { token: .Background, key: "background", doc: "The launcher's and Settings' surface (translucent: made of glass where the desktop has any).", dark: 0x120a0cd4, light: 0xfbf6f6cc },
     TokenRow { token: .BackgroundEnd, key: "background_end", doc: "The surface's colour at its foot: it fades from background to this (the same: no fade).", dark: 0x120a0cd4, light: 0xfbf6f6cc },
     TokenRow { token: .Border, key: "border", doc: "The hairline around the launcher and popovers.", dark: 0xffffff2b, light: 0x00000021 },
     TokenRow { token: .Shadow, key: "shadow", doc: "The shadow under floating surfaces.", dark: 0x00000080, light: 0x0000004d },

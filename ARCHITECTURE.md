@@ -57,7 +57,7 @@ Built-in plugins are in `plugins/`, linked from `resources/`; the user's load af
 
 ## Drawing
 
-The window, layout and text come from Blood's `ui` package, patched in `patches/`. `ui` blends in linear light, so translucent colours are mixed in `kit` (`Palette.over`) to look as designed. Theme shaders and effects are planned in `app/looks.blood` and drawn by `looks/host/`: `looks_linux.h` on wgpu and `looks_mac.h` on Metal, both following `looks_plan.h`. After changing a shader in `looks/`, regenerate the C headers with `looks/to-headers`, a small build tool on `naga` that needs Cargo.
+The window, layout and text come from Blood's `ui` package, patched in `patches/`. `ui` blends in linear light, so translucent colours are mixed in `kit` (`Palette.over`) to look as designed. Theme shaders and effects are planned in `app/looks.blood` and drawn by `looks/host/`: `looks_linux.h` on wgpu and `looks_mac.h` on Metal, both following `looks_plan.h`. After changing a shader in `looks/`, regenerate the C headers with `looks/to-headers`, a small build tool on `naga` that needs Cargo. Glass is laid by the same patched hosts (`patches/ui-window-glass.patch`): `NSGlassEffectView` on macOS, and on Linux the `ext-background-effect-v1` protocol, whose C files `wayland-scanner` 1.26.0 made from wayland-protocols. That patch changes `ui`'s own Metal shaders, so `looks/host/metal/` has them built: a patch can't carry a binary.
 
 ## Generated files
 

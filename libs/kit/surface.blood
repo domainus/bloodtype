@@ -120,6 +120,8 @@ pub fn panel_surface(look: Look, of: Surface) -> ui.Style {
         clip_children: true
         look: look.mark(of)
     }
+    // Glass has light on its edge instead: macOS's own, or `edge`.
+    if !(look.glass is .Solid) { surface.border_w = 0.0; surface.border = .None }
     if p.fades() { surface.gradient = .Some(ui.Gradient { from: p.of(.Background), to: p.of(.BackgroundEnd), vertical: true }) } else { surface.bg = .Some(p.of(.Background)) }
     surface
 }
@@ -139,7 +141,10 @@ pub fn panel<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.V
             }
             .Soft => halo(mut v, "halo", 0.0, 0.0, Halo { w: s.panel_w(), h: s.panel_h(), radius: s.panel_radius, blur: 12.0, dy: 8.0 }, |a| p.of(.Shadow).scale_alpha(a))
         }
-        v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(s.panel_h()), style: v.style(surface) }) { mut v => body(mut look, mut v) }
+        v.stack("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fixed(s.panel_h()), style: v.style(surface) }) { mut v =>
+            body(mut look, mut v)
+            if look.lights_edge() { edge(look, mut v) }
+        }
     }
 }
 

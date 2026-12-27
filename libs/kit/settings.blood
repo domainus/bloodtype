@@ -28,11 +28,15 @@ pub fn card_ground(look: Look) -> ui.Color {
 }
 
 /// What the sidebar's rows lie on.
-fn sidebar_ground(look: Look) -> ui.Color { look.palette.over(look.palette.ground(), .Control, 0.45) }
+fn sidebar_ground(look: Look) -> ui.Color { if !(look.glass is .Solid) { return look.palette.ground() }; look.palette.over(look.palette.ground(), .Control, 0.45) }
 
+/// The floating sidebar. In a window with a solid page it may be glass by itself: everything in it is then
+/// drawn for glass.
 pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui.View<Msg>| -> ()) {
+    let (page, made_of) = (look.palette, look.glass)
+    if !(look.side is .Solid) { look.palette = page.on_glass(look.side); look.glass = look.side }
     let ground = look.palette.ground()
-    let style = v.style(ui.Style {
+    let style = v.style(look.lifted(ui.Style {
         // Round the same centre as the window's own corner.
         radius: std.num.max(look.style.card_radius + 2.0, look.style.panel_radius - SIDEBAR_INSET)
         corners: look.style.corners.shape()
@@ -40,10 +44,12 @@ pub fn sidebar<Msg>(mut look: Look, mut v: ui.View<Msg>, body: |mut Look, mut ui
         border_w: look.style.card_border
         border: .Some(look.palette.over(ground, .Separator))
         pad: insets(10.0, 0.0, 10.0, 10.0)
-    })
+    }))
     v.col("sidebar-place", ui.Box { w: .Fixed(SIDEBAR_W + 2.0 * SIDEBAR_INSET), h: .Fill, pad: ui.Insets.xy(SIDEBAR_INSET, SIDEBAR_INSET) }) { mut v =>
         v.col("sidebar", ui.Box { style, w: .Fill, h: .Fill, gap: SIDE_GAP }) { mut v => body(mut look, mut v) }
     }
+    look.palette = page
+    look.glass = made_of
 }
 
 /// How high a group's heading is.

@@ -95,6 +95,8 @@ Still to try:
 - Paste Screenshot. An AI command on selected text, pasted back.
 - Export, then Import, quit and reopen: settings are back.
 - Floating notes: the glass in dark and light.
+- Liquid Glass over a busy window, dark and light: the launcher, ⌘K, a toast, and the sidebars of Settings and the chat
+  window. System, Clear and Off in Settings → Appearance; Reduce Transparency makes System solid at the next summon.
 - A styled note, typed in: the caret's height and place in a heading, in bold and in code; an accent from a held key; Japanese input (the candidate window under the words, the words composed inside bold); ⇧⌘S with Speech's own shortcut on.
 - In a note: a click on a task's box, ⌘-click on a link, ⌘K with the arrows, ↵ and esc, ⌘[ and ⌘] between notes.
 - Dictation with a real microphone and Whisper: the style of Mail and of Slack, a word from the vocabulary, Press Return in a chat, Dictate to Note, Dictate to Quick AI.

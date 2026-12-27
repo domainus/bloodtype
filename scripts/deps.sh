@@ -14,7 +14,7 @@ packages=(abi ansi color http image md rational regex schedule svg syntax time t
 # `rt_*` sessions are public, which the one anomalyco/thorn pins lacks.
 engine=02a954549d25e0fe9feaaa66fe1cdd1566300155
 
-stamp="$tag $engine ${packages[*]} $(cat patches/*.patch looks/host/* | cksum)"
+stamp="$tag $engine ${packages[*]} $(cat patches/*.patch looks/host/*.h looks/host/metal/* | cksum)"
 if [[ "$(cat pkg/.tag 2>/dev/null)" == "$stamp" ]]; then exit 0; fi
 source=$(mktemp -d)
 trap 'rm -rf "$source"' EXIT
@@ -48,4 +48,7 @@ for patch in patches/*.patch; do patch --quiet --directory pkg --strip 1 < "$pat
 cp looks/host/looks_plan.h pkg/ui/
 cp looks/host/{looks_linux,looks_wgsl}.h pkg/ui/linux/
 cp looks/host/{looks_mac,looks_msl}.h pkg/ui/mac/
+# The Mac's own shaders, built from the ones ui-window-glass.patch changes: after changing them, run
+# pkg/ui/mac/build-metallib.sh and copy these two back.
+cp looks/host/metal/shaders{.metallib,_metallib.inc} pkg/ui/mac/
 echo "$stamp" > pkg/.tag

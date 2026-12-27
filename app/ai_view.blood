@@ -437,7 +437,7 @@ pub fn to_newest(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
 
 fn newest_button(s: State, move press: Msg, home: bloodtype.launcher.TipHome, mut look: kit.Look, mut v: ui.View<Msg>) {
     let raised = look.palette.of(.Raised)
-    let style = v.style(ui.Style { radius: 14.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5) })
+    let style = v.style(look.lifted(ui.Style { radius: 14.0, bg: .Some(raised), hover_bg: .Some(look.palette.over(raised, .Control)), border_w: 1.0, border: .Some(look.palette.over(raised, .Border)), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: look.palette.shadow_alpha(look.palette.ground(), 0.5) }))
     v.row("button", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move press)
         look.icons.draw(mut v, "mark", "arrow-down", 14.0, look.palette.rgba(.SecondaryText))

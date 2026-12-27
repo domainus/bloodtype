@@ -1,17 +1,17 @@
 /// What floats over a panel: the action panel's pieces, fades and status pills.
 namespace bloodtype.kit
 
-/// The surface of a menu: raised and outlined. No soft shadow.
+/// The surface of a menu: raised and outlined, or glass. No soft shadow.
 pub fn floating<Msg>(look: Look, mut v: ui.View<Msg>) -> ui.StyleId {
     let raised = look.palette.of(.Raised)
-    v.style(ui.Style {
+    v.style(look.lifted(ui.Style {
         bg: .Some(raised)
         radius: look.style.panel_radius * 0.75
         corners: look.style.corners.shape()
         border_w: std.num.max(look.style.border_width, 1.0)
         border: .Some(look.palette.over(raised, .Border))
         clip_children: true
-    })
+    }))
 }
 
 /// A menu's small heading: the row its actions are for, or a section's.
@@ -100,7 +100,8 @@ priv fn foot_left(t: f32, height: f32) -> f32 {
     (1.0 - veil) * mask
 }
 
-/// Lays `ground` over what is under it in steps, each as solid as leaves `left` of it showing.
+/// Lays `ground` over what is under it in steps, each as solid as leaves `left` of it showing. Glass
+/// has no colour to lay: what is under is cut away as far, and the glass's tint put back.
 priv fn veiled<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, ground: ui.Color, left: |f32| -> f32) {
     let p = look.palette
     let steps: u64 = 6
@@ -108,8 +109,11 @@ priv fn veiled<Msg>(look: Look, mut v: ui.View<Msg>, key: str, height: f32, grou
         for i in 0..steps {
             let solid: [f32; 2] = [0.0; 2]
             for k in 0..2u64 { solid[k] = 1.0 - p.linear_alpha(ground, p.of(.Text), left((i + k).to_f32() / steps.to_f32())) }
+            let glass = !(look.glass is .Solid)
+            let hole = ui.Style { vibrancy: glass, gradient: if glass { .Some(ui.Gradient { from: ground.with_alpha(solid[0]), to: ground.with_alpha(solid[1]), vertical: true }) } else { .None }, blocks_input: false }
+            if glass { for k in 0..2u64 { solid[k] = refill(ground, solid[k]) } }
             let gradient = ui.Gradient { from: ground.with_alpha(solid[0]), to: ground.with_alpha(solid[1]), vertical: true }
-            v.col_at("step", i, ui.Box { h: .Fixed(height / steps.to_f32()), style: v.style(ui.Style { gradient: .Some(gradient), blocks_input: false }) }) { mut _v => {} }
+            v.col_at("step", i, ui.Box { h: .Fixed(height / steps.to_f32()), style: v.style(hole) }) { mut v => v.rect("wash", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(gradient), blocks_input: false }) }) }
         }
     }
 }
@@ -132,7 +136,7 @@ pub fn foot_fade<Msg>(look: Look, mut v: ui.View<Msg>, height: f32) {
 pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, led: bool, lead: |mut Look, mut ui.View<Msg>| -> ()) {
     let raised = look.palette.of(.Raised)
     // Gone at once: a toast or the next command's takes its place.
-    let style = v.style(ui.Style {
+    let style = v.style(look.lifted(ui.Style {
         fade_enter: true
         transition: ARRIVE
         radius: look.style.pill()
@@ -140,7 +144,7 @@ pub fn status_pill<Msg>(mut look: Look, mut v: ui.View<Msg>, text: str, led: boo
         bg: .Some(raised)
         border_w: std.num.min(look.style.border_width, 2.0)
         border: .Some(look.palette.over(raised, .Border))
-    })
+    }))
     v.row("status", ui.Box { style, w: .Hug, h: .Fixed(look.style.bar_height), gap: 8.0, align: .Center }) { mut v =>
         lead(mut look, mut v)
         label(look, mut v, "text", text, look.style.types.bar, .SecondaryText)

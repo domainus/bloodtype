@@ -57,6 +57,10 @@ priv fn themes_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             let now: u64 = match s.theme.themes.choice.motion { .System => 0, .Full => 1, .Less => 2, .Off => 3 }
             kit.segments(mut look, mut v, "motions", ["System", "Full", "Less", "Off"], now, { i => .Settings(.Motion(match i { 0 => .System, 1 => .Full, 2 => .Less, _ => .Off })) })
         }
+        kit.setting(mut look, mut v, "glass", kit.Words { title: "Liquid Glass", about: if std.os.macos() { "The launcher, notes and sidebars let the desktop through. System follows Reduce Transparency." } else { "The launcher lets the desktop through, on a desktop that blurs what is behind windows, as Plasma does." } }) { mut look, mut v =>
+            let now: u64 = match s.theme.themes.choice.glass { .System => 0, .Clear => 1, .Off => 2 }
+            kit.segments(mut look, mut v, "glasses", ["System", "Clear", "Off"], now, { i => .Settings(.Glass(match i { 0 => .System, 1 => .Clear, _ => .Off })) })
+        }
         theme_swatches(s, look, mut v, .Dark)
         theme_swatches(s, look, mut v, .Light)
         broken_files(s, look, mut v)

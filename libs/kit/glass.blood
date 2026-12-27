@@ -1,0 +1,140 @@
+/// Liquid Glass: what a window is made of where it lets the desktop through, and what floats in it.
+/// macOS lays its own (`NSGlassEffectView`) under the window. Plasma and other desktops with
+/// `ext-background-effect-v1` blur what is behind it, and the light on its edge is drawn here.
+namespace bloodtype.kit
+
+/// The user's choice.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Glass {
+    /// Glass, unless the system asks for less transparency.
+    @std.Json(rename_all: "lowercase") System
+    /// Glass with only a little of the theme's colour in it.
+    Clear
+    Off
+}
+
+/// What a surface is made of.
+@derive(Copy, Eq, Show)
+pub enum Pane { Solid, Regular, Clear }
+
+pub fn Glass.title(g: Glass) -> str { match g { .System => "System", .Clear => "Clear", .Off => "Off" } }
+
+/// The choice `word` names, in any case.
+pub fn Glass.parse(word: str) -> Option<Glass> {
+    match std.text.lower(word.trim()) { "system" => .Some(.System), "clear" => .Some(.Clear), "off" => .Some(.Off), _ => .None }
+}
+
+/// What windows are made of. `dense` is whether the system asks for less transparency.
+pub fn Glass.shows(g: Glass, dense: bool) -> Pane {
+    match g { .System => if dense { .Solid } else { .Regular }, .Clear => .Clear, .Off => .Solid }
+}
+
+/// Whether the desktop's own glass dims what is behind it and lights its edge. Elsewhere it is only blurred.
+priv fn lit() -> bool { std.os.macos() }
+
+/// How much of the theme's own `solid` is left in glass, so that words can be read on any desktop.
+fn Pane.tint(pane: Pane, solid: f32, lit: bool) -> f32 {
+    let k: f32 = match pane { .Solid => return solid, .Regular => 0.66, .Clear => 0.45 }
+    // Nothing has dimmed a blurred desktop yet.
+    if lit { solid * k } else { solid * (1.0 - (1.0 - k) * 0.8) }
+}
+
+/// The palette for drawing on `pane`: its surfaces tinted, not filled, and everything on them left
+/// translucent. On a solid one its surfaces are.
+pub fn Palette.on_glass(p: Palette, pane: Pane) -> Palette {
+    let out = p
+    if pane is .Solid {
+        for token in [Token.Background, .BackgroundEnd] { out.set(token, p.rgba(token) | 0xff) }
+        return out
+    }
+    for token in [Token.Background, .BackgroundEnd, .Raised] {
+        let a = pane.tint(p.of(token).a, lit())
+        // What floats over the list is a little more solid than the list is.
+        if token is .Raised { a = std.num.min(1.0, a * 1.04) }
+        out.set(token, p.rgba(token) & 0xffffff00 | std.f32.round(a * 255.0).to_u32())
+    }
+    // Quiet words have less to stand out from.
+    for token in [Token.SecondaryText, .TertiaryText] { out.set(token, nearer(p.rgba(token), p.rgba(.Text), if token is .SecondaryText { 0.4 } else { 0.35 })) }
+    if out.mix is .Srgb { out.mix = .Through }
+    out
+}
+
+/// `from`, `k` of the way to `to`, channel by channel.
+priv fn nearer(from: u32, to: u32, k: f32) -> u32 {
+    let out: u32 = from & 0xff
+    for shift in [8u32, 16, 24] {
+        let (a, b) = (((from >> shift) & 0xff).to_f32(), ((to >> shift) & 0xff).to_f32())
+        out = out | std.f32.round(a + (b - a) * k).to_u32() << shift
+    }
+    out
+}
+
+/// The light on a pane's edge, `width` wide, and its glow, `spread` inwards. Only the panel glows: a list that fades
+/// out in a smaller pane would cut a band from it.
+priv fn rim(width: f32, glow: f32, spread: f32) -> ui.GlassRim { ui.GlassRim { width, glow_spread: spread, glow, prism: 0.12, sheen: 0.9, corner: 0.8, wash: 0.0 } }
+
+/// The rim's ink: light on glass of either colour.
+priv fn Palette.rim_ink(p: Palette) -> ui.Color { WHITE_LIGHT.with_alpha(if p.is_dark() { 0.26 } else { 0.7 }) }
+
+priv const WHITE_LIGHT: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+
+/// `solid`, a surface that floats over others, as a piece of glass of its own when the window is glass:
+/// it shows the window's, not the rows under it, and has a lit edge in place of an outline and a shadow.
+pub fn Look.lifted(look: Look, move solid: ui.Style) -> ui.Style {
+    let out = move solid
+    if look.glass is .Solid { return out }
+    out.vibrancy = true
+    out.glass = .Surface
+    out.glass_rim = .Some(rim(1.0, 0.0, 1.0))
+    out.border_w = std.num.min(out.border_w, 1.0)
+    out.border = .Some(look.palette.rim_ink())
+    out.shadow_blur = 0.0
+    out.shadow_alpha = 0.0
+    out
+}
+
+/// Whether the panel's edge is ours to light: macOS lights its own.
+fn Look.lights_edge(look: Look) -> bool { !(look.glass is .Solid) && !lit() }
+
+/// The light on the panel's own edge, over everything in it.
+fn edge<Msg>(look: Look, mut v: ui.View<Msg>) {
+    let s = look.style
+    let light = ui.Style { radius: s.panel_radius, corners: s.corners.shape(), bg: .Some(ui.Color.clear()), glass: .Surface, glass_rim: .Some(rim(1.25, 0.07, 16.0)), border_w: 1.25, border: .Some(look.palette.rim_ink()), blocks_input: false }
+    v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: v.style(light) })
+}
+
+/// How solid a wash of `ground` has to be over a hole `depth` deep in it, for the surface to come out as
+/// solid as it was.
+fn refill(ground: ui.Color, depth: f32) -> f32 {
+    let kept = 1.0 - ground.a * (1.0 - depth)
+    if kept <= 0.0 { 1.0 } else { std.num.clamp(ground.a * depth / kept, 0.0, 1.0) }
+}
+
+test "the system's Reduce Transparency counts only while the choice is to follow it" {
+    assert Glass.System.shows(true) is .Solid
+    assert Glass.System.shows(false) is .Regular
+    assert Glass.Clear.shows(true) is .Clear
+    assert Glass.Off.shows(false) is .Solid
+    assert Glass.parse(" Clear ") == .Some(.Clear)
+    assert Glass.parse("frosted") is .None
+}
+
+test "glass lets more of the desktop through than its theme, and a bare blur less than macOS's" {
+    let p = Palette.base(.Dark)
+    let solid = p.of(.Background).a
+    let (regular, clear) = (Pane.Regular.tint(solid, true), Pane.Clear.tint(solid, true))
+    assert regular < solid && clear < regular
+    assert Pane.Regular.tint(solid, false) > regular && Pane.Regular.tint(solid, false) < solid
+    assert p.on_glass(.Solid).of(.Background).a == 1.0
+    assert p.on_glass(.Regular).mix is .Through
+}
+
+test "a hole filled again is as solid as before, however deep" {
+    let ground = ui.Color { r: 0.1, g: 0.0, b: 0.0, a: 0.6 }
+    for i in 0..11u64 {
+        let depth = i.to_f32() / 10.0
+        let q = refill(ground, depth)
+        let left = ground.a * (1.0 - depth)
+        assert std.f32.abs(q + left * (1.0 - q) - ground.a) < 0.001
+    }
+}
