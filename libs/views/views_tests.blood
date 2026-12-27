@@ -61,3 +61,12 @@ test "a widget is a little text on single lines and three actions" {
     assert(widget("{\"lines\":[\"a\",\"b\",\"c\",\"d\"]}") is .Err(_))
     assert(widget("{\"actions\":[{\"kind\":\"PickDate\",\"id\":\"d\",\"title\":\"D\"}]}") is .Err(_))
 }
+
+test "a composer reads its placeholder, label and autoFocus" {
+    let v = View.from_json(json("{\"kind\":\"detail\",\"markdown\":\"hi\",\"composer\":{\"placeholder\":\"Reply…\",\"submitTitle\":\"Send\",\"autoFocus\":true}}")?)?
+    assert(v.composer == .Some(Composer { placeholder: .Some("Reply…"), submit_title: .Some("Send"), auto_focus: .Some(true) }))
+    let bare = View.from_json(json("{\"composer\":{}}")?)?
+    assert(bare.composer == .Some(Composer {}))
+    assert(refused("{\"composer\":4}") == "`composer` must be an object")
+    assert(refused("{\"composer\":{\"autoFocus\":\"yes\"}}") == "`autoFocus` must be true or false")
+}

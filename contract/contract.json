@@ -1345,6 +1345,30 @@
       ]
     },
     {
+      "name": "ComposerSpec",
+      "doc": "An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook.",
+      "fields": [
+        {
+          "name": "placeholder",
+          "type": "string",
+          "doc": "Hint shown while the composer is empty.",
+          "optional": true
+        },
+        {
+          "name": "submitTitle",
+          "type": "string",
+          "doc": "Label for the send button and Enter hint (default \"Send\").",
+          "optional": true
+        },
+        {
+          "name": "autoFocus",
+          "type": "boolean",
+          "doc": "Focus the composer when the view opens (default: true for detail views, false for list views).",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "ViewData",
       "doc": "What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.",
       "fields": [
@@ -1491,6 +1515,12 @@
           "type": "string",
           "doc": "Picks the row (or cell) with this id when the data lands.",
           "optional": true
+        },
+        {
+          "name": "composer",
+          "type": "ComposerSpec",
+          "doc": "An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`.",
+          "optional": true
         }
       ]
     },
@@ -1556,6 +1586,12 @@
           "name": "onAction",
           "type": "(actionId: string, itemId: string | null, props: any, date?: string) => void | Nav | Promise<void | Nav>",
           "doc": "Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked).",
+          "optional": true
+        },
+        {
+          "name": "onCompose",
+          "type": "(text: string, itemId: string | null, props: any) => void | Nav | Promise<void | Nav>",
+          "doc": "Runs when the user submits the view's inline `composer`. `itemId` is the picked row in a list view, or null in a detail view.",
           "optional": true
         },
         {

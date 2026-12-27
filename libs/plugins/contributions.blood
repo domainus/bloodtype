@@ -164,13 +164,14 @@ pub enum Target {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Hook { Render, Action, Submit, Change, Search, SelectionChange, DropdownChange, LoadMore, Confirm, Run }
+pub enum Hook { Render, Action, Compose, Submit, Change, Search, SelectionChange, DropdownChange, LoadMore, Confirm, Run }
 
 /// The function's name in `AddView`'s spec.
 pub fn Hook.name(h: Hook) -> str {
     match h {
         .Render => "render"
         .Action => "onAction"
+        .Compose => "onCompose"
         .Submit => "onSubmit"
         .Change => "onChange"
         .Search => "onSearch"

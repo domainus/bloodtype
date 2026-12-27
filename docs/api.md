@@ -919,6 +919,16 @@ The note at the right of a `ListHeader`.
 | `label` | `string` | The small label above it. |
 | `body` | `string` | The note. `**…**` spans draw bold in the primary ink. |
 
+### ComposerSpec
+
+An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook.
+
+| Field | Type | Description |
+|---|---|---|
+| `placeholder?` | `string` | Hint shown while the composer is empty. |
+| `submitTitle?` | `string` | Label for the send button and Enter hint (default "Send"). |
+| `autoFocus?` | `boolean` | Focus the composer when the view opens (default: true for detail views, false for list views). |
+
 ### ViewData
 
 What a view's `render` returns: data the host draws. The host filters list and grid rows as the user types.
@@ -949,6 +959,7 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `isLoading?` | `boolean` | Shows a loading bar under the search bar, and holds back the empty view (list, grid). |
 | `pagination?` | `Pagination` | More rows can be loaded with `onLoadMore` (list, grid). |
 | `selectedItemId?` | `string` | Picks the row (or cell) with this id when the data lands. |
+| `composer?` | `ComposerSpec` | An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`. |
 
 ### ViewSpec
 
@@ -966,6 +977,7 @@ A screen the host draws from data, with an action panel and a back stack.
 | `window?` | `boolean` | Hands the view the window the user is in, as `props.window`, when its command opens it (`CommandSpec.window`). A view opened with `{ push: id }` gets the props it was pushed with. |
 | `render` | `(props: any, query: string, filter: string \| null) => ViewData \| Promise<ViewData>` | Builds the view's data. `filter` is the dropdown's picked value (null without a dropdown). |
 | `onAction?` | `(actionId: string, itemId: string \| null, props: any, date?: string) => void \| Nav \| Promise<void \| Nav>` | Runs a picked Plugin action, or a PickDate action once a date is picked: `date` is the local date and time with its offset (`2026-12-25T09:00:00-05:00`; midnight when only a day was picked). |
+| `onCompose?` | `(text: string, itemId: string \| null, props: any) => void \| Nav \| Promise<void \| Nav>` | Runs when the user submits the view's inline `composer`. `itemId` is the picked row in a list view, or null in a detail view. |
 | `onSubmit?` | `(values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form's submit. To refuse it, set fields' `error` and return `{ reload: true }`. |
 | `onChange?` | `(fieldId: string, values: Record<string, string \| boolean \| string[] \| null>, props: any) => void \| Nav \| Promise<void \| Nav>` | A form field changed (each keystroke in a text field). Return `{ reload: true }` to render again: what the user typed is kept. |
 | `onSearch?` | `(query: string, props: any, filter: string \| null) => ViewData \| Promise<ViewData>` | For `searchable` views: called as the search text changes (on every keystroke, or 200 ms after typing pauses with `throttle`). |

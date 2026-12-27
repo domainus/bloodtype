@@ -468,6 +468,18 @@ pub fn submit_view(mut s: State, values: std.json.Value) {
     invoke(mut s, plugin, .View { id: view_id, hook: .Submit }, [values.clone(), props], .Nav(plugin.clone()))
 }
 
+/// Hands an inline composer's text to its plugin (`onCompose`).
+pub fn compose_view(mut s: State, text: str, item: Option<str>) {
+    if s.stack.is_empty() { return }
+    let top = s.stack.len() - 1
+    let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
+    let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
+    if !info.has(.Compose) { return }
+    let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
+    let props = s.stack[top].props.clone()
+    invoke(mut s, plugin, .View { id: view_id, hook: .Compose }, [.Str(text.clone()), on, props], .Nav(plugin.clone()))
+}
+
 /// Tells a form's plugin that field `at` changed, when it listens.
 pub fn field_changed(mut s: State, at: u64) {
     if s.stack.is_empty() { return }

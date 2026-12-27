@@ -28,6 +28,10 @@ fn inside(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     draw_tip(s, mut look, mut v, .Launcher, look.style.panel_w(), look.style.panel_h())
 }
 
+priv fn can_backspace_pop(s: State) -> bool {
+    s.phase is .Open(_) && !s.stack.is_empty() && !in_form(s) && !composing_active(s) && s.query.value.is_empty()
+}
+
 /// The keys the panel takes before the field that is being typed in.
 priv fn keys(s: State, mut v: ui.View<Msg>) {
     // A form's own controls take the arrows.
@@ -35,7 +39,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Down, ui.Mods {}, .Key(.Down))
         v.key(.Up, ui.Mods {}, .Key(.Up))
     }
-    if s.phase is .Open(_) && !s.stack.is_empty() && !in_form(s) && s.query.value.is_empty() { v.key(.Backspace, ui.Mods {}, .Key(.Backspace)) }
+    if can_backspace_pop(s) { v.key(.Backspace, ui.Mods {}, .Key(.Backspace)) }
     if in_form(s) { v.key(.Enter, kit.primary(), .Key(.Enter)) }
     v.key(.Enter, ui.Mods {}, .Key(.Enter))
     v.key(.Escape, ui.Mods {}, .Key(.Escape))
@@ -50,6 +54,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char(','), kit.primary(), .Settings(.Open))
     toast_keys(s, mut v)
     ai_keys(s, mut v)
+    composer_keys(s, mut v)
     if s.phase is .Asking(_) && question(s) is .Some(Alert { always: .Some(_), .. }) { v.key(.Enter, kit.primary(), .Host(.Answer(.Always))) }
     if dropdown_of(s) is .Some(_) { v.key(.Char('p'), kit.primary(), .Key(.Dropdown)) }
     // A grid owns all four directions while it shows: the caret stays put, as in Raycast's.
@@ -263,6 +268,11 @@ fn only_menu(s: State) -> bool {
     showing(s, { page => page.shows.has_rows() && (if page.shows.empty is .Some(e) { bloodtype.views.first_action(e.actions) is .None } else { true }) }) ?? false
 }
 
+priv fn special_hints(s: State) -> Option<Vec<kit.Hint>> {
+    if on_ai(s) { return .Some(ai_hints(s)) }
+    composer_hints(s)
+}
+
 fn hints(s: State) -> Vec<kit.Hint> {
     if s.phase is .Asking(_) { return dialog_hints(s) }
     let toggle = kit.caps("cmd+k")
@@ -275,7 +285,7 @@ fn hints(s: State) -> Vec<kit.Hint> {
     }
     if s.phase is .Arguments(_) { return [kit.Hint { title: "Run", caps: ["↵"] }, kit.Hint { title: "Next", caps: ["⇥"] }, kit.Hint { title: "Back", caps: ["esc"] }] }
     if then_title(s) is .Some(title) { return [kit.Hint { title, caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }] }
-    if on_ai(s) { return ai_hints(s) }
+    if special_hints(s) is .Some(own) { return own }
     let actions = row_actions(s)
     // The form's first action names what submitting does ("Save Alias"), as Raycast's bar does.
     if in_form(s) {

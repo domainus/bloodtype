@@ -50,6 +50,8 @@ pub enum Msg {
     Note { does: NoteMsg }
     /// The chat window (`chat_window.blood`).
     Chat { does: ChatMsg }
+    /// The inline view composer (`composer.blood`).
+    Compose { does: ComposeMsg }
     /// Digits on the rows, and tooltips.
     Aid { does: AidMsg }
     /// What finished off the UI thread.

@@ -173,7 +173,7 @@ const $bloodtype = (function () {
       icon: icon(spec), hotkey: text(spec, "hotkey"), arguments: [], opens_view: null, hidden: false, window: spec.window === true,
     };
   }
-  const HOOKS = ["render", "onAction", "onSubmit", "onChange", "onSearch", "onSelectionChange", "onDropdownChange", "onLoadMore"];
+  const HOOKS = ["render", "onAction", "onCompose", "onSubmit", "onChange", "onSearch", "onSelectionChange", "onDropdownChange", "onLoadMore"];
   const add = {
     AddCommand(spec) {
       const local = need(spec, "AddCommand", "id");

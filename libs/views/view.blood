@@ -93,6 +93,14 @@ pub enum Pagination {
 @derive(Eq)
 pub struct Link { pub title: str, pub url: str }
 
+/// An inline message composer under a detail view or a split list's detail panel.
+@derive(Eq)
+pub struct Composer {
+    pub placeholder: Option<str> = .None
+    pub submit_title: Option<str> = .None
+    pub auto_focus: Option<bool> = .None
+}
+
 /// A block above a list's rows: a title with a line and a caption under it, and an aside at its
 /// right. `**…**` spans in the smaller lines draw bold in the ink.
 pub struct Header {
@@ -129,6 +137,8 @@ pub struct View {
     pub link: Option<Link> = .None
     /// Hidden while the search field has text.
     pub header: Option<Header> = .None
+    /// An inline message composer under a detail view or a split list's detail panel.
+    pub composer: Option<Composer> = .None
 }
 
 /// What a view shows; each carries only what that kind uses.
@@ -196,6 +206,7 @@ pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
         drafts: flag(v, "drafts")?
         link: if member(v, "link") is .Some(l) { .Some(Link { title: text_or(l, "title")?, url: text_or(l, "url")? }) } else { .None }
         header: if member(v, "header") is .Some(h) { .Some(read_header(h)?) } else { .None }
+        composer: if member(v, "composer") is .Some(c) { .Some(read_composer(c)?) } else { .None }
     }
 }
 
@@ -271,6 +282,20 @@ priv fn read_header(v: std.json.Value) -> Header fails { BadView } {
         body: text(v, "body")?
         caption: text(v, "caption")?
         aside: if member(v, "aside") is .Some(a) { .Some(Aside { label: text_or(a, "label")?, body: text_or(a, "body")? }) } else { .None }
+    }
+}
+
+priv fn read_composer(v: std.json.Value) -> Composer fails { BadView } {
+    if !v.is_object() { fail BadView { why: "`composer` must be an object" } }
+    let auto: Option<bool> = match member(v, "autoFocus") {
+        .None | .Some(.Null) => .None
+        .Some(.Bool(b)) => .Some(b)
+        _ => fail BadView { why: "`autoFocus` must be true or false" }
+    }
+    Composer {
+        placeholder: text(v, "placeholder")?
+        submit_title: text(v, "submitTitle")?
+        auto_focus: auto
     }
 }
 

@@ -1,0 +1,219 @@
+/// An inline message composer under a plugin's detail view or split list's detail panel.
+/// Explicit state machine: `Off` (view has no composer), `Ready` (visible, list/search has
+/// keyboard), `Active` (composer holds keyboard focus).
+namespace bloodtype
+
+/// Whether the top view's inline composer exists and holds keyboard focus.
+@derive(Copy, Eq, Show)
+pub enum ViewComposing { Off, Ready, Active }
+
+/// Messages driven by the inline composer bar and its shortcuts.
+pub enum ComposeMsg {
+    Typed { change: ui.FieldChange }
+    Focus
+    Blur
+    Toggle
+    Submit
+}
+
+/// Pure transition for the composer's focus state.
+@derive(Copy, Eq, Show)
+pub enum ComposeEvent { Landed { has: bool, auto_focus: bool }, Focus, Blur, Toggle }
+
+pub fn step_composing(now: ViewComposing, event: ComposeEvent) -> ViewComposing {
+    match event {
+        .Landed { has: false, .. } => .Off
+        .Landed { has: true, auto_focus } => match now {
+            .Off => if auto_focus { .Active } else { .Ready }
+            same => same
+        }
+        .Focus => match now { .Off => .Off, _ => .Active }
+        .Blur => match now { .Off => .Off, _ => .Ready }
+        .Toggle => match now { .Off => .Off, .Ready => .Active, .Active => .Ready }
+    }
+}
+
+/// Height of the composer bar including its top separator line.
+pub const COMPOSER_H: f32 = 52.0
+
+/// The top view's composer spec, when it has one and shows a detail or split list.
+pub fn composer_of(s: State) -> Option<bloodtype.views.Composer> {
+    if s.stack.is_empty() { return .None }
+    let .Ready(page) = s.stack[s.stack.len() - 1].content else { return .None }
+    let .Some(spec) = page.shows.composer else { return .None }
+    if page.shows.kind is .Detail { .. } || splits(s) { .Some(spec.clone()) } else { .None }
+}
+
+pub fn has_composer(s: State) -> bool { composer_of(s).is_some() }
+
+pub fn composing_active(s: State) -> bool {
+    if s.stack.is_empty() { return false }
+    s.stack[s.stack.len() - 1].composing is .Active && has_composer(s)
+}
+
+/// Whether `autoFocus` should start with the composer focused when a view first lands.
+pub fn composer_auto_focus(shows: bloodtype.views.View) -> bool {
+    let .Some(spec) = shows.composer else { return false }
+    spec.auto_focus ?? (shows.kind is .Detail { .. })
+}
+
+/// The UI widget id of the inline composer's text field.
+pub fn view_composer_id(s: State) -> ui.Id {
+    let base = kit.panel_id().child("content").child("view").child("page-${s.stack.len()}")
+    if splits(s) { base.child("split").child("pane").child("composer").child("field").child("input") }
+    else { base.child("detail-wrap").child("composer").child("field").child("input") }
+}
+
+/// Keys bound while the top view offers an inline composer.
+pub fn composer_keys(s: State, mut v: ui.View<Msg>) {
+    if !(s.phase is .Open(_)) || !has_composer(s) { return }
+    v.key(.Tab, ui.Mods {}, .Compose(.Toggle))
+}
+
+/// Handles Enter and Escape while the inline composer has keyboard focus.
+pub fn composer_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
+    if !(s.phase is .Open(_)) || !composing_active(s) { return false }
+    match key {
+        .Enter => { composer_submit(mut s, mut cmds); true }
+        .Escape => { composer_escape(mut s, mut cmds); true }
+        _ => false
+    }
+}
+
+priv fn composer_escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let top = s.stack.len() - 1
+    if !s.stack[top].composer.value.is_empty() {
+        s.stack[top].composer.set("")
+        return
+    }
+    if splits(s) {
+        s.stack[top].composing = step_composing(s.stack[top].composing, .Blur)
+        cmds.focus(query_id())
+        return
+    }
+    dispatch(mut s, .Escape(s.stack.len()), mut cmds)
+}
+
+pub fn composer_step(mut s: State, move does: ComposeMsg, mut cmds: ui.Cmds<Msg>) {
+    if s.stack.is_empty() || !has_composer(s) { return }
+    let top = s.stack.len() - 1
+    match move does {
+        .Typed(change) => {
+            s.stack[top].composing = step_composing(s.stack[top].composing, .Focus)
+            let _ = s.stack[top].composer.apply_change(change)
+        }
+        .Focus => {
+            s.stack[top].composing = step_composing(s.stack[top].composing, .Focus)
+            cmds.focus(view_composer_id(s))
+        }
+        .Blur => {
+            s.stack[top].composing = step_composing(s.stack[top].composing, .Blur)
+            cmds.focus(query_id())
+        }
+        .Toggle => {
+            if !splits(s) {
+                s.stack[top].composing = step_composing(s.stack[top].composing, .Focus)
+                cmds.focus(view_composer_id(s))
+                return
+            }
+            let next = step_composing(s.stack[top].composing, .Toggle)
+            s.stack[top].composing = next
+            cmds.focus(if next is .Active { view_composer_id(s) } else { query_id() })
+        }
+        .Submit => composer_submit(mut s, mut cmds)
+    }
+}
+
+/// Submits the composer's trimmed text to the plugin's `onCompose` hook.
+pub fn composer_submit(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.stack.is_empty() || !has_composer(s) { return }
+    let top = s.stack.len() - 1
+    let text = s.stack[top].composer.value.trim().clone()
+    if text.is_empty() { return }
+    s.stack[top].composer.set("")
+    let picked = picked_item_id(s)
+    compose_view(mut s, text, picked)
+    cmds.focus(view_composer_id(s))
+}
+
+/// The currently selected list item's id, if any.
+priv fn picked_item_id(s: State) -> Option<str> {
+    let row = s.phase.row()
+    if row >= s.rows.len() { return .None }
+    let .ViewItem(at) = s.rows[row].target else { return .None }
+    let .Ready(page) = s.stack[s.stack.len() - 1].content else { return .None }
+    if at < page.shows.items.len() { .Some(page.shows.items[at].id.clone()) } else { .None }
+}
+
+/// Footer bar hints when the top view has an inline composer.
+pub fn composer_hints(s: State) -> Option<Vec<kit.Hint>> {
+    let .Some(spec) = composer_of(s) else { return .None }
+    let toggle = kit.caps("cmd+k")
+    let send_label = spec.submit_title.clone() ?? "Send"
+    if composing_active(s) {
+        let out: Vec<kit.Hint> = [kit.Hint { title: send_label, caps: ["↵"] }]
+        if splits(s) { out.push(kit.Hint { title: "Chats", caps: ["⇥"] }) }
+        out.push(kit.Hint { title: "Actions", caps: toggle })
+        return .Some(out)
+    }
+    let actions = row_actions(s)
+    let out: Vec<kit.Hint> = []
+    if !actions.is_empty() { out.push(kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }) }
+    out.push(kit.Hint { title: "Reply", caps: ["⇥"] })
+    out.push(kit.Hint { title: "Actions", caps: toggle })
+    .Some(out)
+}
+
+/// Sets the composer's text programmatically (from CLI `type` or `form set composer`).
+pub fn set_composer_text(mut s: State, text: str) -> bool {
+    if s.stack.is_empty() || !has_composer(s) { return false }
+    let top = s.stack.len() - 1
+    s.stack[top].composer.set(text)
+    s.stack[top].composing = step_composing(s.stack[top].composing, .Focus)
+    true
+}
+
+/// Handles `bloodtype type TEXT`, routing into the inline composer while it holds focus.
+pub fn answer_type(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) -> bloodtype.control.Reply {
+    if s.phase is .Actions { .. } {
+        s.find.set(text)
+        dispatch(mut s, .FindEdited, mut cmds)
+        return .Done("${count(s)} rows")
+    }
+    if s.phase is .Open(_) && composing_active(s) {
+        let _ = set_composer_text(mut s, text)
+        return .Done("typed into composer")
+    }
+    if s.phase is .Open(_) | .Widget(_) {
+        type_query(mut s, text, mut cmds)
+        return .Done("${count(s)} rows")
+    }
+    .Error { code: .Busy, message: "a question is showing (submit or back)" }
+}
+
+/// Handles `bloodtype form set FIELD VALUE`, supporting `composer` on views with an inline composer.
+pub fn answer_form_set(mut s: State, field: str, value: std.json.Value) -> bloodtype.control.Reply {
+    if field == "composer" && has_composer(s) {
+        let text = value.as_str() ?? std.json.encode<std.json.Value>(value)
+        let _ = set_composer_text(mut s, text)
+        return .Done("set composer")
+    }
+    set_field(mut s, field, value)
+}
+
+/// Draws the inline composer bar under a detail view or split detail pane.
+pub fn composer_bar(s: State, spec: bloodtype.views.Composer, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let top = s.stack.len() - 1
+    let field = s.stack[top].composer.clone()
+    let active = s.stack[top].composing is .Active
+    let hint = spec.placeholder.clone() ?? "Write a message…"
+    let label = spec.submit_title.clone() ?? "Send"
+    kit.rule(look, mut v, "composer-rule", look.palette.of(.Background))
+    v.row("composer", ui.Box { w: .Fill, h: .Fixed(COMPOSER_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        v.on_click(.Compose(.Focus))
+        v.stack("field", ui.Box { w: .Fill, h: .Fixed(kit.FIELD_H) }) { mut v =>
+            kit.chip_field(look, mut v, "input", hint, field, look.style.types.body, kit.FIELD_H, active, { move change => .Compose(.Typed(change)) })
+        }
+        kit.plain_button(look, mut v, "send", label, .Compose(.Submit))
+    }
+}

@@ -5,6 +5,7 @@ fn in_form(s: State) -> bool { !s.stack.is_empty() && s.stack[s.stack.len() - 1]
 
 /// What has the keyboard while no menu does: the form's first field, else the search field.
 fn home_id(s: State) -> ui.Id {
+    if composing_active(s) { return view_composer_id(s) }
     if !s.stack.is_empty() {
         if s.stack[s.stack.len() - 1].content is .Ready(page) {
             if page.shows.is_form() {
