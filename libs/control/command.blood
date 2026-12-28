@@ -216,6 +216,8 @@ pub enum AppCommand {
     @std.Json(rename: "theme.motion") ThemeMotion { motion: str }
     /// What the launcher is made of: Liquid Glass unless the system asks for less transparency (`system`), clearer glass (`clear`), or solid (`off`).
     @std.Json(rename: "theme.glass") ThemeGlass { glass: str }
+    /// Whose accent colour buttons, links and the picked row have: the theme's (`theme`) or the system's (`system`).
+    @std.Json(rename: "theme.accent") ThemeAccent { accent: str }
     /// A theme as it draws (the one showing when left out): every colour, style setting and
     /// text style, and the user's changes to it.
     @std.Json(rename: "theme.show") ThemeShow { @std.Json(omit_empty: true) theme: Option<str> = .None }

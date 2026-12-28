@@ -323,7 +323,7 @@ pub fn picked_choice<Msg>(look: Look, mut v: ui.View<Msg>, w: f32, h: f32) {
 /// What leads the search field: Blood's drop, a magnifier, the theme's own text in its accent, or nothing.
 pub fn search_mark<Msg>(mut look: Look, mut v: ui.View<Msg>) {
     if look.names.search_icon.is_empty() { return }
-    if look.names.search_icon == "drop" { look.icons.draw(mut v, "glass", "bloodtype-drop", 22.0, look.palette.rgba(.Accent)); return }
+    if look.names.search_icon == "drop" { look.icons.draw(mut v, "glass", "bloodtype-drop", 22.0, look.brand); return }
     if look.names.search_icon == "magnifier" { look.icons.draw(mut v, "glass", "bloodtype-magnifier", 22.0, look.palette.rgba(.SecondaryText)); return }
     label(look, mut v, "glass", look.names.search_icon, Type { tracking: 0.0, slot: 0, ..look.style.types.search }, .Accent)
 }

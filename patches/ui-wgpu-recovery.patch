@@ -1,0 +1,103 @@
+--- a/ui/linux/wgpu_linux.c
++++ b/ui/linux/wgpu_linux.c
+@@ -421,12 +421,15 @@
+ // before recording or finishing so invalid encoders are never passed to wgpuCommandEncoderFinish.
+ static WGPUCommandEncoder create_encoder_checked(UiGpu *g) {
+     if (!g || !g->device || is_device_lost(g)) return NULL;
+-    bool failed = false;
+-    push_scopes(g);
+-    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->device, NULL);
+-    pop_scopes(g, &failed);
+-    if (!failed && enc && !is_device_lost(g)) return enc;
+-    if (enc) wgpuCommandEncoderRelease(enc);
++    // A failed allocation can be temporary. Never retry a confirmed device loss.
++    for (int attempt = 0; attempt < 2 && !is_device_lost(g); ++attempt) {
++        bool failed = false;
++        push_scopes(g);
++        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->device, NULL);
++        pop_scopes(g, &failed);
++        if (!failed && enc && !is_device_lost(g)) return enc;
++        if (enc) wgpuCommandEncoderRelease(enc);
++    }
+     mark_device_lost(g);
+     return NULL;
+ }
+@@ -888,6 +891,8 @@
+     g->surface_ok = false;
+     configure_targets(g);
+ }
++
++bool ui_gpu_unusable(const UiGpu *g) { return is_device_lost(g); }
+ 
+ void ui_gpu_retire_swapchain(UiGpu *g) {
+     if (g) g->surface_ok = false;
+@@ -2073,6 +2078,7 @@
+     (void)g; (void)width_pt; (void)height_pt; (void)scale;
+ }
+ 
++bool ui_gpu_unusable(const UiGpu *g) { (void)g; return false; }
+ void ui_gpu_retire_swapchain(UiGpu *g) { (void)g; }
+ 
+ uint64_t ui_gpu_render_scene(
+--- a/ui/linux/ui_linux.h
++++ b/ui/linux/ui_linux.h
+@@ -220,6 +220,7 @@
+ void     ui_gpu_enable_transparency(UiGpu *g);
+ void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
+ // The next frame builds a new swapchain, even at the same size.
++bool     ui_gpu_unusable(const UiGpu *g);
+ void     ui_gpu_retire_swapchain(UiGpu *g);
+ // Every slice is copied inside the call; answers the encode and submit time in microseconds.
+ uint64_t ui_gpu_render(
+--- a/ui/ui_host_abi.h
++++ b/ui/ui_host_abi.h
+@@ -75,6 +75,7 @@
+ // AppleEvent, or OS logout/shutdown); 0u means single-window close; a == 0. Matches ui.QUIT_APP
+ // in pkg/ui/host/abi.blood.
+ #define UI_QUIT_APP       1u
++#define UI_QUIT_RENDERER  2u
+ 
+ // Wire key codes carried in HostEvent.a (matching pkg/ui/shell_core.blood's HOST_KEY_*).
+ // Arrow, function (F1..F12), and navigation/editing keys use AppKit function-key scalars
+--- a/ui/host/abi.blood
++++ b/ui/host/abi.blood
+@@ -7,6 +7,7 @@
+ /// `ui.engine.EV_QUIT` `mods` bit set for app-level termination (`UI_QUIT_APP` in `ui_host_abi.h`).
+ /// Unset (`0`) indicates a single-window close request; `HostEvent.a` is `0`.
+ pub const QUIT_APP: u32 = 1u32
++pub const QUIT_RENDERER: u32 = 2u32
+ 
+ /// Dock/app reopen event kind (`UI_EV_REOPEN` in `ui_host_abi.h`).
+ /// `mods` bit 0 and `a` are `1` when visible windows exist, `0` otherwise.
+--- a/ui/linux/shell_linux.c
++++ b/ui/linux/shell_linux.c
+@@ -1693,6 +1693,11 @@
+         eff_strokes, eff_sn, eff_images, eff_in, eff_clips, eff_cn, (float)sidebar_w_milli / 256.0f
+     );
+     linux_oob_filter_free(&oob_owned);
++    // An ordinary skipped frame can recover. A lost device can never present again.
++    if (!offscreen_only && s->kind != UI_SURFACE_HEADLESS && ui_gpu_unusable(s->gpu)) {
++        push(s, (HostEvent){ .kind = EV_QUIT, .mods = UI_QUIT_APP | UI_QUIT_RENDERER, .t_ns = mono_ns() });
++        signal_wake(s);
++    }
+     // No frame, no commit: the compositor will never answer this request.
+     if (us == 0 && s->kind == UI_SURFACE_WAYLAND) wayland_drop_frame(s);
+     if (us > 0) s->wl_scale_pending = false;
+--- a/ui/app/runner.blood
++++ b/ui/app/runner.blood
+@@ -386,6 +386,7 @@
+     priv headless: bool = false
+     priv headless_scale: ui.BackingScale = ui.BackingScale.Retina2x
+     priv quit_flag: bool = false
++    pub renderer_failed: bool = false
+     priv quit_req: bool = false
+     priv wake_now_flag: bool = false
+     priv had_any_window: bool = false
+@@ -1997,6 +1998,7 @@
+             // Quit from the Dock or the menu bar means the whole app. `.Explicit` has no question to ask
+             // first; only a window's own close leaves the app running.
+             if (ev.mods & ui.QUIT_APP) != 0u32 && (r.quit_policy is .Explicit) {
++                r.renderer_failed = (ev.mods & ui.QUIT_RENDERER) != 0u32
+                 commit_all_carried_wakes(mut r)
+                 clear_pending_shell(mut r)
+                 r.quit_queued = false

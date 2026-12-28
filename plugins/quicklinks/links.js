@@ -46,6 +46,11 @@ function isBareHost(link) {
     return labels.length >= 2 && labels.every((l) => l.length > 0) && /^[a-zA-Z]{2,}$/.test(labels[labels.length - 1]);
 }
 
+/** A file link's path; one with a bare `%` in it was never encoded. @param {string} path */
+function decoded(path) {
+    try { return decodeURIComponent(path); } catch { return path; }
+}
+
 /**
  * What `link` opens, or undefined when it is none of a path, a URL or a website.
  * @param {string} link
@@ -56,7 +61,7 @@ function resolve(link) {
     if (!t) return undefined;
     if (isPath(t)) return { kind: "path", target: t };
     const s = scheme(t);
-    if (s === "file") return { kind: "path", target: decodeURIComponent(t.replace(/^file:\/\//, "")) };
+    if (s === "file") return { kind: "path", target: decoded(t.replace(/^file:\/\//, "")) };
     if (s) return { kind: "url", target: t };
     if (isBareHost(t)) return { kind: "url", target: `https://${t}` };
     return undefined;

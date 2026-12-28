@@ -10,7 +10,7 @@ pub shareable extern service Wake {
 
 /// Does jobs until the app closes the channel.
 pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: bloodtype.platform.Session, icons: str, resources: str, config: str)
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files, bloodtype.control.Poke } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Display, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files, bloodtype.control.Poke } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => break }
         let landed = perform(move job, session, icons, resources, config)
@@ -21,7 +21,7 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, session: b
     }
 }
 
-priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, resources: str, config: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files } {
+priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, resources: str, config: str) -> Option<Landed> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Display, bloodtype.os.Login, bloodtype.os.Hyper, bloodtype.os.Files } {
     match move job {
         .Scan => {
             let found = bloodtype.os.scan(session)
@@ -38,14 +38,14 @@ priv fn perform(move job: Job, session: bloodtype.platform.Session, icons: str, 
         .Theme(does) => .Some(.Theme(theme_job(move does, resources, config)))
         .Settings(does) => match move settings_job(session, does) { .Some(news) => .Some(.Settings(news)), .None => .None }
         // The service workers' (`run_services`).
-        .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) | .Program(_) => .None
+        .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Draw(_) | .Host(_) | .Program(_) => .None
         .Ai(does) => keep_ai(does)
         .Note(does) => .Some(.Note(note_work(session, move does)))
     }
 }
 
 /// Whether a job may take seconds, so belongs on a service worker.
-pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Host(_) => true, .Picture(key) => key.from.starts_with("http") || key.from.starts_with("site:"), _ => false } }
+pub fn Job.slow(j: Job) -> bool { match j { .Serve { .. } | .Native(_) | .Front | .Glance { .. } | .Draw(_) | .Host(_) => true, .Picture(key) => key.from.starts_with("http") || key.from.starts_with("site:"), _ => false } }
 
 /// Whether a job waits until the user answers macOS, a dialog or a page to sign in on, which may be
 /// never. It has workers of its own: on the others, a few open questions would hold up every plugin.

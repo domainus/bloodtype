@@ -15,14 +15,15 @@ pub struct Plugin {
 @derive(Eq)
 pub enum Purpose {
     /// A view's action, submit, change or selection: the answer may say where to go.
-    Nav { plugin: str }
+    /// Frame `from` (0 for none) called it: with that gone, or covered, it closes nothing.
+    Nav { from: u64 }
     /// A root command, item or fallback. The panel stays up until it settles, so a view it pushes
     /// lands in the open panel and a failure's toast can be read; with nowhere to go, it closes then.
     Root { plugin: str }
-    /// The data of frame `depth`, asked with the search text `query`.
-    Render { depth: u64, generation: u64, query: str }
-    /// A message written for `item` of frame `depth`.
-    Compose { plugin: str, depth: u64, item: Option<str>, text: str }
+    /// The data of frame `frame`, asked with the search text `query`.
+    Render { frame: u64, generation: u64, query: str }
+    /// A message written for `item` of frame `frame`, which shows `view` (`Frame.draft_key`).
+    Compose { frame: u64, view: str, item: Option<str>, text: str }
     /// Run `run` of background task `id`.
     Task { id: str, run: u64 }
     /// What a keyword `chars` characters long becomes.
@@ -245,7 +246,7 @@ priv fn stepped(mut s: State, plugin: str, move step: bloodtype.plugins.Step, mo
         sync_calc(mut s)
     }
     if move slice is .Some(items) {
-        if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { refresh(mut s) }
+        if s.catalog.publish(slice_name(plugin), move items) && s.stack.is_empty() { relist(mut s) }
     }
     if fresh { cards_changed(mut s, mut cmds) }
     if store is .Some(data) {
@@ -271,19 +272,19 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
     match purpose {
         .Task { id, run } => task_settled(mut s, plugin, id, run, result)
         .Expand { chars, .. } => expanded(mut s, plugin, chars, result)
-        .Render { depth, generation, query } => rendered(mut s, depth, generation, query, result, mut cmds)
+        .Render { frame, generation, query } => if frame_at(s, frame) is .Some(depth) { rendered(mut s, depth, generation, query, result, mut cmds) }
         .Widget(key) => card_answered(mut s, plugin, key, result)
         .Tool(run) => tool_answered(mut s, run, result, mut cmds)
         .WidgetAct(key) => {
             match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
             card_acted(mut s, key)
         }
-        .Compose { depth, item, text, .. } => match result {
-            .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
-            .Err(why) => { give_back(mut s, depth, item, text); failed(mut s, plugin, why) }
+        .Compose { frame, view, item, text } => match result {
+            .Ok(value) => navigate_from(mut s, frame, plugin, value, mut cmds)
+            .Err(why) => { give_back(mut s, frame, view, item, text); failed(mut s, plugin, why) }
         }
-        .Nav(_) => {
-            match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
+        .Nav(from) => {
+            match result { .Ok(value) => navigate_from(mut s, from, plugin, value, mut cmds), .Err(why) => failed(mut s, plugin, why) }
             cards_outdated(mut s, plugin)
         }
         .Root(_) => {
@@ -306,8 +307,22 @@ priv fn failed(mut s: State, plugin: str, why: str) {
 }
 
 /// Goes where an answer says. True when that pushed a view.
-fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool {
-    let nav = try { bloodtype.views.Nav.from_json(value)? } catch { bloodtype.views.BadView { .. } => bloodtype.views.Nav {} }
+fn navigate(mut s: State, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) -> bool { follow_nav(mut s, plugin, nav_of(value), mut cmds) }
+
+priv fn nav_of(value: std.json.Value) -> bloodtype.views.Nav { try { bloodtype.views.Nav.from_json(value)? } catch { bloodtype.views.BadView { .. } => bloodtype.views.Nav {} } }
+
+/// Goes where an answer to frame `from` says. The user may have left that view meanwhile: then it can
+/// still open something, but not close or empty what shows now.
+priv fn navigate_from(mut s: State, from: u64, plugin: str, value: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let nav = nav_of(value)
+    if from != 0 && from != top_frame(s) {
+        nav.clear_search = false
+        if !(nav.go is .Push { .. }) { return }
+    }
+    let _ = follow_nav(mut s, plugin, nav, mut cmds)
+}
+
+priv fn follow_nav(mut s: State, plugin: str, nav: bloodtype.views.Nav, mut cmds: ui.Cmds<Msg>) -> bool {
     let pushed = false
     // Popping restores the query below, which `clearSearchBar` then empties.
     match nav.go {
@@ -341,6 +356,8 @@ pub fn render(mut s: State, want: Want) {
     let top = s.stack.len() - 1
     let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
     s.stack[top].generation += 1
+    // This answer is newer than one that was held back.
+    s.stack[top].held = false
     let query = s.query.value.clone()
     let props = s.stack[top].props.clone()
     let filter: std.json.Value = if s.stack[top].filter is .Some(f) { .Str(f.clone()) } else { .Null }
@@ -350,7 +367,7 @@ pub fn render(mut s: State, want: Want) {
         .Search => (.Search, [q, props, filter])
         .LoadMore => (.LoadMore, [props, q, filter])
     }
-    invoke(mut s, plugin, .View { id: view_id, hook }, move args, .Render { depth: top, generation: s.stack[top].generation, query })
+    invoke(mut s, plugin, .View { id: view_id, hook }, move args, .Render { frame: s.stack[top].id, generation: s.stack[top].generation, query })
 }
 
 /// Frame `depth` has its answer for `query`. With more typed meanwhile, one is still to come.
@@ -362,7 +379,7 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
     if s.stack[depth].generation != generation { return }
     search_answered(mut s, depth, query)
     let first = !(s.stack[depth].content is .Ready(_))
-    if !first && s.phase is .Actions { .. } && depth + 1 == s.stack.len() { s.stack[depth].held = true; return }
+    if !first && s.phase is .Actions { .. } | .Dropdown { .. } && depth + 1 == s.stack.len() { s.stack[depth].held = true; return }
     let shows: Result<bloodtype.views.View, str> = match result {
         .Ok(value) => try { .Ok(bloodtype.views.View.from_json(value)?) } catch { bloodtype.views.BadView { why } => .Err("render returned bad data: ${why}") }
         .Err(why) => .Err(why.clone())
@@ -383,16 +400,21 @@ priv fn landed(mut s: State, depth: u64, first: bool, query: str, move page: blo
     let form = page.is_form()
     let text = page.search_text.clone()
     let goal = next_pick(mut s, depth, first, page)
+    let writes = page.composer.is_some()
     let seeds: std.json.Value = .Null
     if first && form { if s.stack[depth].source is .Plugin { plugin, view_id } { seeds = form_seeds(s, plugin, view_id, page.drafts) } }
     s.stack[depth].land(move page, seeds)
+    if first && writes { restore_drafts(mut s, depth) }
     if !on_top { return }
     if form { read_dates(mut s) }
     // A remembered pick replaces the plugin's default the first time the view lands.
     if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); go_home(s, mut cmds); render(mut s, .Render); return } }
     // Controlled search text: only a change the plugin made, never an echo of older typing.
     if text is .Some(t) { if t != query && t != s.query.value { s.query.set(t); dispatch(mut s, .QueryEdited, mut cmds) } }
+    // The rows change under a list that stays where it was scrolled to.
+    let at = s.list.scroller.offset()
     refresh(mut s)
+    if !first { let _ = s.list.scroller.scroll_to(at) }
     let found = match goal {
         .Asked(id) => pick_item(mut s, id, mut cmds)
         .Stay(id) => stay_on(mut s, id, mut cmds)
@@ -408,7 +430,7 @@ fn tell_filter(mut s: State, plugin: str, view_id: str, value: str) {
     let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
     if !info.has(.DropdownChange) { return }
     let props = s.stack[s.stack.len() - 1].props.clone()
-    invoke(mut s, plugin, .View { id: view_id.clone(), hook: .DropdownChange }, [.Str(value.clone()), props], .Nav(plugin.clone()))
+    invoke(mut s, plugin, .View { id: view_id.clone(), hook: .DropdownChange }, [.Str(value.clone()), props], .Nav(top_frame(s)))
 }
 
 /// Tells the plugin which row is picked, when that changed (`onSelectionChange`), and asks for the
@@ -418,6 +440,8 @@ pub fn told_selection(mut s: State) {
     let top = s.stack.len() - 1
     let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
     let .Some(info) = s.plugins.view_info(plugin, view_id) else { return }
+    // Without its rows nothing is picked, and nothing was unpicked either.
+    if !(s.stack[top].content is .Ready(_)) { return }
     let row = s.phase.row()
     let picked: Option<str> = .None
     if row < s.rows.len() { if s.rows[row].target is .ViewItem(at) { picked = .Some(item_id(s, at)) } }
@@ -432,7 +456,7 @@ pub fn told_selection(mut s: State) {
     if !info.has(.SelectionChange) { return }
     let id: std.json.Value = if picked is .Some(p) { .Str(p) } else { .Null }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .SelectionChange }, [id, props], .Nav(plugin.clone()))
+    invoke(mut s, plugin, .View { id: view_id, hook: .SelectionChange }, [id, props], .Nav(top_frame(s)))
 }
 
 /// How long typing must pause before a throttled `onSearch`.
@@ -461,12 +485,12 @@ pub fn view_action(mut s: State, id: str, item: Option<str>, date: Option<str> =
     let props = s.stack[top].props.clone()
     let args: Vec<std.json.Value> = [.Str(id.clone()), on, props]
     if date is .Some(d) { args.push(.Str(d.clone())) }
-    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, move args, .Nav(plugin.clone()))
+    invoke(mut s, plugin, .View { id: view_id, hook: .Action }, move args, .Nav(top_frame(s)))
 }
 
 /// Runs an action of the Files plugin's for a file root search found, as its own screen does.
 fn run_file_verb(mut s: State, verb: str, path: str) {
-    invoke(mut s, "files", .View { id: "search", hook: .Action }, [.Str(verb.clone()), .Str(path.clone()), .Null], .Nav("files"))
+    invoke(mut s, "files", .View { id: "search", hook: .Action }, [.Str(verb.clone()), .Str(path.clone()), .Null], .Nav(0))
 }
 
 /// Hands a form's values to its plugin.
@@ -474,7 +498,7 @@ pub fn submit_view(mut s: State, values: std.json.Value) {
     let top = s.stack.len() - 1
     let .Plugin { plugin, view_id } = s.stack[top].source.clone() else { return }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .Submit }, [values.clone(), props], .Nav(plugin.clone()))
+    invoke(mut s, plugin, .View { id: view_id, hook: .Submit }, [values.clone(), props], .Nav(top_frame(s)))
 }
 
 /// Hands an inline composer's text to its plugin (`onCompose`).
@@ -486,7 +510,7 @@ pub fn compose_view(mut s: State, text: str, item: Option<str>) {
     if !info.has(.Compose) { return }
     let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .Compose }, [.Str(text.clone()), on, props], .Compose { plugin: plugin.clone(), depth: top, item: item.clone(), text: text.clone() })
+    invoke(mut s, plugin, .View { id: view_id, hook: .Compose }, [.Str(text.clone()), on, props], .Compose { frame: s.stack[top].id, view: s.stack[top].draft_key(), item: item.clone(), text: text.clone() })
 }
 
 /// Tells a form's plugin that field `at` changed, when it listens.
@@ -501,7 +525,7 @@ pub fn field_changed(mut s: State, at: u64) {
         if at >= page.shows.fields.len() { return }
         args = [.Str(page.shows.fields[at].id.clone()), form_values(page.shows.fields, page.fields, s.host.clock), s.stack[top].props.clone()]
     }
-    if !args.is_empty() { invoke(mut s, plugin, .View { id: view_id, hook: .Change }, move args, .Nav(plugin.clone())) }
+    if !args.is_empty() { invoke(mut s, plugin, .View { id: view_id, hook: .Change }, move args, .Nav(top_frame(s))) }
 }
 
 /// Does what a row's or view's action says.

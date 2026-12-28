@@ -98,7 +98,7 @@ priv fn quiet(look: kit.Look, raised: ui.Color) -> ui.Color {
 fn card_icon(s: State, i: bloodtype.catalog.Icon, mut look: kit.Look, mut v: ui.View<Msg>) {
     let raised = look.palette.of(.Raised)
     let whole = match i {
-        .None => { look.icons.draw(mut v, "mark", "bloodtype-mark", CARD_TILE, look.palette.rgba(.Accent)); return }
+        .None => { look.icons.draw(mut v, "mark", "bloodtype-mark", CARD_TILE, look.brand); return }
         // It draws a tile of its own.
         .Glyph(_) | .File(_) => true
         .Image(image) => { let from = image.get(); match from.source { .Symbol(_) => false, .Glyph(_) => true, _ => from.tint is .None } }

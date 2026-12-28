@@ -7,6 +7,7 @@
 const plugin = require("@bloodtype/plugin");
 const { COMMANDS } = require("./actions");
 const { quittable, listed, named, percent } = require("./apps");
+const status = require("./status");
 
 const SAVE = "Apps with unsaved changes may ask you to save first.";
 
@@ -147,6 +148,43 @@ module.exports = plugin.defineLauncher((ctx) => {
         if (failed.length) Toast.Show(`Couldn't quit ${named(failed)}`);
         return { close: true };
     }
+
+    /** @param {string[]} program */
+    const printed = async ([name, ...args]) => (await ctx.GetService("Process").Run(name, args)).stdout;
+
+    async function monitor() {
+        const apps = mac ? ["/System/Applications/Utilities/Activity Monitor.app"] : ["org.kde.plasma-systemmonitor", "io.missioncenter.MissionCenter", "org.gnome.SystemMonitor"];
+        for (const app of apps) {
+            try {
+                if (mac) await Open.Path(app);
+                else if ((await ctx.GetService("Process").Run("gtk-launch", [app])).status) continue;
+                return { close: true };
+            } catch {
+                // The next one, if this one isn't here.
+            }
+        }
+        Toast.Show("No system monitor is installed");
+        return undefined;
+    }
+
+    ctx.AddWidget({
+        id: "battery",
+        title: "Battery",
+        description: mac ? "How full it is, and the time left." : "How full it is, or your wireless mouse's on a computer without one.",
+        icon: { symbol: "battery-full" },
+        every: "1m",
+        render: async () => status.batteryCard(status.battery(await printed(mac ? status.MAC_POWER : status.LINUX_POWER))),
+    });
+
+    ctx.AddWidget({
+        id: "use",
+        title: mac ? "This Mac" : "This Computer",
+        description: "The room left on the disk, and how much memory is in use.",
+        icon: { symbol: mac ? "laptop" : "monitor" },
+        every: "1m",
+        render: async () => ({ ...status.useCard(status.use(await printed(mac ? status.MAC_USE : status.LINUX_USE), mac)), actions: [{ id: "monitor", title: mac ? "Open Activity Monitor" : "Open System Monitor" }] }),
+        onAction: monitor,
+    });
 
     ctx.AddCommand({
         id: "quit-all",

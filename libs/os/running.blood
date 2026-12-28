@@ -331,7 +331,7 @@ pub enum Pasting {
 }
 
 pub fn Pasting.write(p: Pasting, session: bloodtype.platform.Session) needs { Clipboard } fails { Refused } {
-    match p { .Text(text) => Clipboard.write_text(session, text)?, .Rich { text, rich } => Clipboard.write_rich(session, text, rich, false)?, .Files(paths) => Clipboard.write_files(session, paths.clone())?, .Image(path) => Clipboard.write_image(session, path)? }
+    match p { .Text(text) => Clipboard.write_text(session, text)?, .Rich { text, rich } => Clipboard.write_rich(session, text, rich, false)?, .Files(paths) => Clipboard.write_files(session, paths.clone())?, .Image(path) => Clipboard.write_image(session, path, false)? }
 }
 
 /// Copies `what` and pastes it into the app `pid`, or into the one in front. `back` characters from a
@@ -348,15 +348,21 @@ pub fn paste_into(session: bloodtype.platform.Session, pid: Option<i64>, what: P
 }
 
 /// Replaces the `typed` characters before the caret with `text` (text expansion), by way of the
-/// clipboard, which gets back what it held. Neither step reaches clipboard history.
-pub fn replace_typed(session: bloodtype.platform.Session, typed: u64, text: str, rich: Rich, back: u64) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
+/// clipboard, which gets back what it held: a picture by way of the file `held`, which the caller
+/// deletes. Neither step reaches clipboard history.
+pub fn replace_typed(session: bloodtype.platform.Session, typed: u64, text: str, rich: Rich, back: u64, held: str) needs { Desktop, Clipboard, std.sys.Clock } fails { Refused } {
     let before: Clip = try { Clipboard.read(session)? } catch { Refused { .. } => Clip {} }
     let formatting: Rich = if before.rich { try { Clipboard.read_rich(session)? } catch { Refused { .. } => Rich {} } } else { Rich {} }
+    let picture = before.image is .Some(_) && (try { Clipboard.save_image(session, held)?; true } catch { Refused { .. } => false })
     Desktop.press_backspace(session, typed)?
     write_passing(session, text, rich)?
     let failure: Option<str> = try { Desktop.press_paste(session)?; caret_back(session, back)?; Option.None } catch { Refused { why } => .Some(why) }
     pause(READ_MS)
-    if !(before.origin is .Concealed) { if before.text is .Some(kept) { write_passing(session, kept, formatting)? } }
+    if !(before.origin is .Concealed) {
+        if !before.files.is_empty() { Clipboard.write_files(session, before.files.clone())? }
+        else if before.text is .Some(kept) { write_passing(session, kept, formatting)? }
+        else if picture { Clipboard.write_image(session, held, true)? }
+    }
     if failure is .Some(why) { fail Refused { why: why.clone() } }
 }
 

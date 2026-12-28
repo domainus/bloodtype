@@ -104,6 +104,14 @@ pub enum DragEffect {
 
 pub fn Dragging.now(d: Dragging) -> Option<Drag> { match d { .Resting => .None, .Held(drag) | .Moving(drag) => .Some(drag) } }
 
+/// What has the panel now, in a drag.
+pub fn Dragging.caught(d: Dragging) -> Option<Caught> { match d { .Moving(drag) => .Some(drag.caught), _ => .None } }
+
+/// Whether a guide caught the panel since `was`: felt under the fingers.
+pub fn Dragging.snapped_from(d: Dragging, was: Option<Caught>) -> bool {
+    match (was, d.caught()) { (.Some(.Loose), .Some(.Centred | .Home)) | (.Some(.Centred), .Some(.Home)) => true, _ => false }
+}
+
 pub fn drag_step(mut state: Dragging, monitors: [Monitor], e: Extent, event: DragEvent) -> Option<DragEffect> {
     if event is .Press { on, at, grab, now } {
         // What it already rests on has caught it, so it doesn't glow as the drag begins.

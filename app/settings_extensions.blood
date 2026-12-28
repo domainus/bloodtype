@@ -101,7 +101,7 @@ priv fn extension_line(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo],
     let caption = look.style.types.caption
     let pending = pending_permissions(s, p)
     v.on_click(plugin_msg(.Select(.Some(id.clone()))))
-    extension_tile(s, id, mut look, mut v, ground)
+    extension_tile(s, plugin_mark(s, id), mut look, mut v, ground)
     v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
         kit.label(look, mut v, "name", p.manifest.name, look.style.types.body, .Text, .Fill)
         kit.label(look, mut v, "about", extension_summary(p, tasks), caption, .SecondaryText, .Fill)
@@ -115,7 +115,7 @@ priv fn extension_line(s: State, p: Plugin, tasks: [bloodtype.control.TaskInfo],
 /// One that is off isn't loaded: all that is known of it is its name.
 priv fn off_line(s: State, id: str, name: str, mut look: kit.Look, mut v: ui.View<Msg>) {
     let (ground, builtin) = (kit.card_ground(look), s.plugins.builtin.contains(id))
-    extension_tile(s, id, mut look, mut v, ground)
+    extension_tile(s, plugin_mark(s, id), mut look, mut v, ground)
     v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
         kit.label(look, mut v, "name", name, look.style.types.body, .SecondaryText, .Fill)
         kit.label(look, mut v, "about", origin(builtin), look.style.types.caption, .SecondaryText, .Fill)
@@ -124,10 +124,9 @@ priv fn off_line(s: State, id: str, name: str, mut look: kit.Look, mut v: ui.Vie
 }
 
 /// The extension's own mark on a tile, or a puzzle piece's.
-priv fn extension_tile(s: State, id: str, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
+fn extension_tile(s: State, mark: bloodtype.catalog.Icon, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color) {
     let tile = look.palette.over(ground, .Control)
     let style = v.style(ui.Style { radius: std.num.min(look.style.icon_radius + 1.0, 14.0), corners: look.style.corners.shape(), bg: .Some(tile) })
-    let mark = plugin_mark(s, id)
     v.row("tile", ui.Box { style, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
         if mark is .None { look.icons.draw(mut v, "mark", "bloodtype-settings-puzzle", 16.0, look.palette.rgba(.SecondaryText)) }
         else { icon(s, mut look, mut v, "mark", mark, Slot.square(20.0, tile)) }
@@ -163,7 +162,7 @@ priv fn extension_detail(s: State, p: Plugin, mut look: kit.Look, mut v: ui.View
     let mine = [i for i in 0..tasks.len() if tasks[i].plugin == id]
 
     v.row("head", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-        extension_tile(s, id, mut look, mut v, ground)
+        extension_tile(s, plugin_mark(s, id), mut look, mut v, ground)
         v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
             kit.label(look, mut v, "name", p.manifest.name, look.style.types.section, .Text, .Fill)
             kit.label(look, mut v, "about", "${origin(p.builtin)} · Version ${p.manifest.version}", look.style.types.caption, .SecondaryText, .Fill)

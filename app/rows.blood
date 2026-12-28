@@ -104,7 +104,7 @@ priv fn ends_width(s: State, mut look: kit.Look, mut v: ui.View<Msg>, r: bloodty
         w += match a.content {
             .None => 0.0
             .Text(text) => look.texts.widths.of(mut v, text, t.row_detail)
-            .Date(ms) => look.texts.widths.of(mut v, ago(ms, s.now_ms.to_f64()), t.row_detail)
+            .Date(ms) => look.texts.widths.of(mut v, ago(ms, s.now_ms.to_f64(), s.ai.zone), t.row_detail)
             .Tag(text) => look.texts.widths.of(mut v, text, t.label) + 16.0
             .Keys(keys) => { let all: f32 = 0.0; for k in keys { all += std.num.max(look.texts.widths.of(mut v, k, t.cap) + 10.0, 20.0) + 3.0 }; all }
         }
@@ -137,7 +137,7 @@ priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at:
         match a.content {
             .None => {}
             .Text(t) => kit.words(mut v, "text", t, look.style.types.row_detail, kit.color(ink))
-            .Date(ms) => kit.words(mut v, "text", ago(ms, s.now_ms.to_f64()), look.style.types.row_detail, kit.color(ink))
+            .Date(ms) => kit.words(mut v, "text", ago(ms, s.now_ms.to_f64(), s.ai.zone), look.style.types.row_detail, kit.color(ink))
             .Tag(t) => kit.tag(look, mut v, "tag", t, ink, ground)
             .Keys(keys) => kit.keys(mut look, mut v, keys, ground)
         }
@@ -146,12 +146,12 @@ priv fn accessory(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at:
 }
 
 /// `at` (ms since 1970) relative to `now`, as Raycast's date accessories read: "now", "5m", "3h",
-/// "2d", then "Mar 4".
-pub fn ago(at: f64, now: f64) -> str {
+/// "2d", then "Mar 4" where the clock is `zone` seconds east of UTC.
+pub fn ago(at: f64, now: f64, zone: i64) -> str {
     let apart = (now - at) / 1000.0
     let secs = std.f64.abs(apart)
     if secs < 60.0 { return "now" }
-    if secs >= 7.0 * 86_400.0 { return month_day(at) }
+    if secs >= 7.0 * 86_400.0 { return month_day(at + zone.to_f64() * 1000.0) }
     let short = if secs < 3600.0 { "${(secs / 60.0).to_u64()}m" } else if secs < 86_400.0 { "${(secs / 3600.0).to_u64()}h" } else { "${(secs / 86_400.0).to_u64()}d" }
     if apart < 0.0 { "in ${short}" } else { short }
 }

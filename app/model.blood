@@ -81,6 +81,8 @@ pub enum Job {
     AppNotifications { bundle: str }
     /// Read what Quick Look shows of a file.
     Peek { path: str }
+    /// Have macOS draw what Quick Look shows of a file that is neither text nor a picture.
+    Draw { path: str }
     Theme { does: ThemeJob }
     Settings { does: SettingsJob }
     /// What plugin `plugin`'s service call asks for, in installed app `app` when it names one.

@@ -1,0 +1,52 @@
+/// Text picked in another app and handed over from its Services menu (macOS): the user chose the entry
+/// just now, so nothing asks again. Ask Blood Type attaches it to a Quick AI question; Search with Blood
+/// Type types it in the launcher.
+namespace bloodtype
+
+/// The most of a selection a search takes.
+priv const LONGEST_QUERY: u64 = 200
+
+/// Notes what the system handed over; links and text wait for a settled screen.
+fn take_handed(mut s: State, move what: bloodtype.os.Handed) {
+    match move what {
+        .Link(url) => s.host.links.push(url)
+        .Service { does, text } => s.host.handed.push((does, text))
+        // How it shows its apps was changed in its settings.
+        .Wishes => s.jobs.push(.Theme(.System))
+    }
+}
+
+fn follow_handed(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for (does, text) in move std.mem.replace(mut s.host.handed, []) {
+        if text.trim().is_empty() { show_hud(mut s, "Nothing is selected"); continue }
+        match does {
+            .Ask => ask_about(mut s, "Selection.txt", text, mut cmds)
+            .Search => {
+                // Over a view there is no root search to type in: it closes, as a summon would find it.
+                if !(s.phase is .Hidden) { dispatch(mut s, .Dismiss, mut cmds) }
+                if answer(mut s, .Panel(.Open { query: .Some(one_line(text)) }), mut cmds) is .Error { message, .. } { show_hud(mut s, message) }
+            }
+        }
+    }
+}
+
+/// Quick AI with `text` attached: to the question being written, else in a chat of its own.
+fn ask_about(mut s: State, name: str, text: str, mut cmds: ui.Cmds<Msg>) {
+    let writing = on_ai(s)
+    open_ai(mut s, .None, mut cmds)
+    if !writing && !s.ai.engine.live.chat.turns.is_empty() { tell(mut s, .New { now_ms: s.now_ms }, mut cmds) }
+    tell(mut s, .Attach { files: [.Text { name: name.clone(), text: text.clone() }] }, mut cmds)
+}
+
+/// A selection as a search: its words with single spaces between, cut at a whole character.
+priv fn one_line(text: str) -> str {
+    let line = std.text.join(text.split_whitespace(), " ")
+    let end = std.num.min(line.len(), LONGEST_QUERY)
+    while !line.is_char_boundary(end) { end -= 1 }
+    line[0..end].clone()
+}
+
+test "a selection becomes one line to search for" {
+    assert(one_line("  two\n\twords ") == "two words")
+    assert(one_line(std.text.repeat("é", 150)).len() == 200)
+}

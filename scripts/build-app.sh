@@ -75,6 +75,24 @@ plist() {
     <key>CFBundleURLName</key><string>$BUNDLE_ID</string>
     <key>CFBundleURLSchemes</key><array><string>bloodtype</string></array>
   </dict></array>
+  <key>NSServices</key><array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Ask $APP_NAME</string></dict>
+      <key>NSMessage</key><string>bloodtypeService</string>
+      <key>NSUserData</key><string>ask</string>
+      <key>NSPortName</key><string>$APP_NAME</string>
+      <key>NSSendTypes</key><array><string>NSStringPboardType</string><string>public.utf8-plain-text</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Search with $APP_NAME</string></dict>
+      <key>NSMessage</key><string>bloodtypeService</string>
+      <key>NSUserData</key><string>search</string>
+      <key>NSPortName</key><string>$APP_NAME</string>
+      <key>NSSendTypes</key><array><string>NSStringPboardType</string><string>public.utf8-plain-text</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSCameraUsageDescription</key><string>Open Camera shows a preview so you can check yourself, and takes a photo to Pictures or the clipboard.</string>

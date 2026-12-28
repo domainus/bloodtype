@@ -84,7 +84,7 @@ module.exports = function write(ctx, noAccess) {
             over((calendars) => {
                 const shown = said();
                 const half = 30 * MINUTE;
-                const names = calendars.map(draft.named);
+                const names = draft.names(calendars);
                 return {
                     kind: "form",
                     title: "Block Time",

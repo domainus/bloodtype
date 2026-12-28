@@ -1,0 +1,27 @@
+/// What macOS's Quick Look shows of a file, as a picture: any kind an app on this Mac can preview.
+namespace bloodtype.os
+
+/// The larger side of the picture, in pixels: enough for the launcher at twice the scale.
+priv const LOOK_PX: u64 = 1400
+
+/// Has `QLThumbnailGenerator` save its picture of `$1` as `$2`. `qlmanage` would do it too, but takes
+/// the keyboard as it starts, which closes the launcher.
+priv const LOOK: str = """
+ObjC.import("AppKit"); ObjC.import("QuickLookThumbnailing");
+function run([path, to, size]) {
+    const ask = $$.QLThumbnailGenerationRequest.alloc.initWithFileAtURLSizeScaleRepresentationTypes($$.NSURL.fileURLWithPath(path), $$.CGSizeMake(size / 2, size / 2), 2, $$.QLThumbnailGenerationRequestRepresentationTypeThumbnail);
+    let said = "wait";
+    $$.QLThumbnailGenerator.sharedGenerator.saveBestRepresentationForRequestToFileAtURLWithContentTypeCompletionHandler(ask, $$.NSURL.fileURLWithPath(to), "public.png", (e) => { said = e.isNil() ? "" : ObjC.unwrap(e.localizedDescription); });
+    const until = Date.now() + 6000;
+    while (said === "wait" && Date.now() < until) $$.NSRunLoop.currentRunLoop.runModeBeforeDate($$.NSDefaultRunLoopMode, $$.NSDate.dateWithTimeIntervalSinceNow(0.02));
+    if (said) throw new Error(said);
+}
+"""
+
+/// Has macOS draw the file at `path` into the folder `into`: the picture's own path, or none when
+/// nothing can preview it.
+pub fn quick_look(path: str, into: str) -> Option<str> needs { std.sys.Process } {
+    let to = "${into}/look.png"
+    let ran = try { run(Program { name: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", LOOK, path.clone(), to.clone(), "${LOOK_PX}"], timeout_ms: 8_000 })? } catch { Refused { .. } => return .None }
+    if ran.status == 0 { .Some(to) } else { .None }
+}

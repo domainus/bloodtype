@@ -85,7 +85,7 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
         .PasteFiles => .Bool(paste(session, front, .Files(files_there(session, call)?), 0, done)?)
         .PasteImage => .Bool(paste(session, front, .Image(files_there(session, call)?[0].clone()), 0, done)?)
         .ClipboardWriteFiles => { bloodtype.os.Clipboard.write_files(session, files_there(session, call)?)?; .Null }
-        .ClipboardWriteImage => { bloodtype.os.Clipboard.write_image(session, files_there(session, call)?[0])?; .Null }
+        .ClipboardWriteImage => { bloodtype.os.Clipboard.write_image(session, files_there(session, call)?[0], false)?; .Null }
         .ClipboardKeepImages => { bloodtype.os.drop_pictures(text_arg(call, 2), texts(arg(call, 0)), texts(arg(call, 1))); .Null }
         .ImagesText => .Str(bloodtype.os.image_text(expand_home(session, text_arg(call, 0)))?)
         .ImagesCodes => list_of_text(bloodtype.os.image_codes(expand_home(session, text_arg(call, 0)))?)

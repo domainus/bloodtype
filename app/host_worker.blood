@@ -55,7 +55,14 @@ pub enum HostDone {
     Heard { what: Heard }
 }
 
-pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> HostDone needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
+/// `held`: where a copied picture waits while the clipboard carries the text.
+priv fn expand_typed(session: bloodtype.platform.Session, held: str, chars: u64, text: str, html: str, back: u64) -> HostDone needs { std.sys.Fs, std.sys.Clock, bloodtype.os.Desktop, bloodtype.os.Clipboard } {
+    let done: HostDone = try { bloodtype.os.replace_typed(session, chars, text, bloodtype.os.Rich { html: std.bytes.of_str(html) }, back, held)?; .Nothing } catch { bloodtype.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
+    try { std.sys.Fs.remove(held)? } catch { std.sys.IoError { .. } => {} }
+    done
+}
+
+pub fn host_work(session: bloodtype.platform.Session, cache: str, move job: HostJob) -> HostDone needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
     match move job {
         .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { bloodtype.os.Refused { .. } => [] })
         .Zones { load, tz, sets, good } => {
@@ -68,7 +75,7 @@ pub fn host_work(session: bloodtype.platform.Session, move job: HostJob) -> Host
             let paths = try { bloodtype.os.Files.pick(pick)? } catch { bloodtype.os.Refused { why: said } => { why = said; [] } }
             .Chosen { depth, at, paths: if paths.is_empty() { .None } else { .Some(paths) }, why }
         }
-        .Expand { chars, text, html, back } => try { bloodtype.os.replace_typed(session, chars, text, bloodtype.os.Rich { html: std.bytes.of_str(html) }, back)?; .Nothing } catch { bloodtype.os.Refused { why } => .Trouble { plugin: "", why: "text expansion: ${why}" } }
+        .Expand { chars, text, html, back } => expand_typed(session, "${cache}/clipboard-held.png", chars, text, html, back)
         .Erase { chars, plugin, value } => try { bloodtype.os.Desktop.press_backspace(session, chars)?; .Erased { plugin, value } } catch { bloodtype.os.Refused { why } => .Trouble { plugin, why: "text expansion: ${why}" } }
         .ReadStore { plugin, path } => try { .StoreRead { plugin, text: std.sys.Fs.read_text(path)? } } catch { _ => .Nothing }
         .StampPlugin { id, folder } => { let stamp = plugin_stamp(folder); .PluginStamped { id, stamp } }

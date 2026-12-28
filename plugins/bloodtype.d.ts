@@ -726,7 +726,7 @@ interface WidgetSpec {
 interface WidgetData {
     /** The heading, in place of the widget's title. */
     title?: string;
-    /** The one thing to read at a glance, drawn large. */
+    /** The one thing to read at a glance, drawn as large as it fits. */
     value?: string;
     /** A quieter line under it. */
     subtitle?: string;
@@ -734,7 +734,9 @@ interface WidgetData {
     lines?: string[];
     /** From 0 to 1, drawn as a bar at the card's foot. */
     progress?: number;
-    /** A picture at the card's left, such as a cover. */
+    /** The bar's colour; the accent when left out. */
+    tint?: Color;
+    /** A picture at the card's left, such as a cover. A `symbol` instead stands large at the right, beside the value. */
     image?: Image;
     /** A moment (ms since the epoch) drawn from now at the card's top right: "in 12m", "3h". */
     date?: number;
@@ -2117,6 +2119,8 @@ declare namespace BloodType {
         "theme.motion": { args: Args<"theme.motion">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** Liquid Glass unless the system asks for less transparency, clearer glass, or solid windows. Needs `bloodtype` in `permissions`. */
         "theme.glass": { args: Args<"theme.glass">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
+        /** The theme's own accent colour, or the one picked in the system's settings. Needs `bloodtype` in `permissions`. */
+        "theme.accent": { args: Args<"theme.accent">; reply: Extract<Reply, { reply: "done" } | { reply: "unchanged" }> };
         /** A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. Only reads: needs no permission. */
         "theme.show": { args: Args<"theme.show">; reply: Extract<Reply, { reply: "theme" }> };
         /** Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. Needs `bloodtype` in `permissions`. */

@@ -107,8 +107,9 @@ function days(text, now) {
     m = /^([a-z]{3,9})\.?(?: (\d{1,2}))?(?:,? (\d{4}))?$/.exec(t);
     const at = m ? MONTHS.findIndex((x) => x === m[1] || x.slice(0, 3) === m[1]) : -1;
     if (at < 0) return undefined;
-    // A month not come yet is last year's.
-    const year = m[3] ? Number(m[3]) : now.getUTCFullYear() - (at > now.getUTCMonth() ? 1 : 0);
+    // A month or a day not come yet is last year's.
+    const later = at > now.getUTCMonth() || (at === now.getUTCMonth() && Number(m[2] || 0) > now.getUTCDate());
+    const year = m[3] ? Number(m[3]) : now.getUTCFullYear() - (later ? 1 : 0);
     return m[2] ? [Date.UTC(year, at, Number(m[2])), Date.UTC(year, at, Number(m[2]) + 1)] : month(year, at);
 }
 

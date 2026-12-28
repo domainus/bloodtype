@@ -33,6 +33,8 @@ pub struct Page {
 }
 
 pub struct Frame {
+    /// Tells it from every other one, before and after: an answer for a view that is gone finds none.
+    pub id: u64 = 0
     pub source: Source
     pub title: str
     pub props: std.json.Value = .Null

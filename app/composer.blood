@@ -157,17 +157,9 @@ pub fn Frame.turn_draft(mut f: Frame, from: Option<str>, to: Option<str>) {
     f.composer.set(text)
 }
 
-priv fn Frame.keep_draft(mut f: Frame, item: Option<str>, text: str) {
+fn Frame.keep_draft(mut f: Frame, item: Option<str>, text: str) {
     f.drafts.retain { d => d.item != item }
     if !text.trim_view().is_empty() { f.drafts.push(Begun { item: item.clone(), text: text.clone() }) }
-}
-
-/// A message the plugin refused goes back where it was written, unless something new is there.
-pub fn give_back(mut s: State, depth: u64, item: Option<str>, text: str) {
-    if depth >= s.stack.len() { return }
-    if s.stack[depth].selection == item {
-        if s.stack[depth].composer.value.is_empty() { s.stack[depth].composer.set(text) }
-    } else if !s.stack[depth].drafts.any({ d => d.item == item }) { s.stack[depth].keep_draft(item, text) }
 }
 
 /// The currently selected list item's id, if any.

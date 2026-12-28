@@ -1,0 +1,97 @@
+/// Answers that come late: the user has moved on, and what shows now stays as it is.
+namespace bloodtype
+
+priv fn late_state() -> State {
+    let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/nowhere/bloodtype-frame-test", mode: .ReadOnly }, "resources", "/nowhere", 1_700_000_000_000, 1) }
+    s.phase = .Open(0)
+    s
+}
+
+priv fn late_frame(view: str) -> Frame { Frame { source: .Plugin { plugin: "demo", view_id: view.clone() }, title: view.clone(), saved_query: "", saved_row: 0 } }
+
+priv fn late_json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+/// A list of `n` rows, `r0` and on, with a composer.
+priv fn late_list(n: u64) -> std.json.Value {
+    late_json("{\"kind\":\"list\",\"composer\":{},\"items\":[${std.text.join(["{\"id\":\"r${i}\",\"title\":\"r${i}\"}" for i in 0..n], ",")}]}")
+}
+
+priv fn late_answer(mut s: State, purpose: Purpose, value: std.json.Value, mut cmds: ui.Cmds<Msg>) {
+    let id = s.plugins.next
+    s.plugins.next += 1
+    s.plugins.calls.insert(id, purpose.clone())
+    settled(mut s, "demo", id, .Ok(value.clone()), mut cmds)
+}
+
+priv fn late_ask(s: State) -> Purpose { .Render { frame: top_frame(s), generation: s.stack[s.stack.len() - 1].generation, query: "" } }
+
+test "a slow view's rows never show under another view's title" {
+    let (s, cmds) = (late_state(), ui.Cmds.new<Msg>())
+    push(mut s, late_frame("slow"), mut cmds)
+    let late = late_ask(s)
+    pop(mut s, mut cmds)
+    push(mut s, late_frame("other"), mut cmds)
+    late_answer(mut s, late, late_list(3), mut cmds)
+    assert(s.stack[0].content is .Loading && s.rows.is_empty())
+    late_answer(mut s, late_ask(s), late_list(2), mut cmds)
+    assert(s.rows.len() == 2)
+}
+
+test "an answer closes only the view that asked" {
+    let (s, cmds) = (late_state(), ui.Cmds.new<Msg>())
+    push(mut s, late_frame("list"), mut cmds)
+    push(mut s, late_frame("form"), mut cmds)
+    let form = top_frame(s)
+    pop(mut s, mut cmds)
+    late_answer(mut s, .Nav(form), late_json("{\"pop\":true}"), mut cmds)
+    late_answer(mut s, .Nav(form), late_json("{\"close\":true}"), mut cmds)
+    assert(s.stack.len() == 1 && s.phase is .Open(_))
+    late_answer(mut s, .Nav(top_frame(s)), late_json("{\"pop\":true}"), mut cmds)
+    assert(s.stack.is_empty())
+}
+
+test "a message half written is there when its view opens again, and in no other" {
+    let (s, cmds) = (late_state(), ui.Cmds.new<Msg>())
+    push(mut s, late_frame("chat"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(2), mut cmds)
+    s.stack[0].composer.set("wait for")
+    // Another app was clicked.
+    dispatch(mut s, .Dismiss, mut cmds)
+    assert(s.stack.is_empty())
+    dispatch(mut s, .Summon, mut cmds)
+    push(mut s, late_frame("other"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(2), mut cmds)
+    assert(s.stack[0].composer.value.is_empty())
+    pop(mut s, mut cmds)
+    push(mut s, late_frame("chat"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(2), mut cmds)
+    assert(s.stack[0].composer.value == "wait for")
+}
+
+test "a message that wasn't sent goes back to its own conversation" {
+    let (s, cmds) = (late_state(), ui.Cmds.new<Msg>())
+    push(mut s, late_frame("a"), mut cmds)
+    let (id, view) = (top_frame(s), s.stack[0].draft_key())
+    pop(mut s, mut cmds)
+    push(mut s, late_frame("b"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(1), mut cmds)
+    give_back(mut s, id, view, .Some("r0"), "for a")
+    assert(s.stack[0].composer.value.is_empty())
+    pop(mut s, mut cmds)
+    push(mut s, late_frame("a"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(1), mut cmds)
+    // As `told_selection` does for a plugin that is there.
+    s.stack[0].turn_draft(.None, .Some("r0"))
+    assert(s.stack[0].composer.value == "for a")
+}
+
+test "new data leaves a list where it was scrolled" {
+    let (s, cmds) = (late_state(), ui.Cmds.new<Msg>())
+    push(mut s, late_frame("long"), mut cmds)
+    late_answer(mut s, late_ask(s), late_list(60), mut cmds)
+    s.list.roll(400.0)
+    let at = s.list.scroller.offset()
+    assert(at > 0)
+    late_answer(mut s, late_ask(s), late_list(80), mut cmds)
+    assert(s.list.scroller.offset() == at && s.rows.len() == 80)
+}

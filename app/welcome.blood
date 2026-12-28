@@ -68,7 +68,7 @@ priv const LESSON_H: f32 = 39.0
 pub fn welcome_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let p = look.palette
     let ground = p.on_panel(.Control, 0.5)
-    let side = look.style.list_inset + 8.0
+    let side = look.style.list_inset
     v.col("welcome", ui.Box { w: .Fill, h: .Fixed(WELCOME_H), pad: ui.Insets { left: side, right: side, top: 6.0, bottom: 4.0, specified: true } }) { mut v =>
         let card = v.style(ui.Style { radius: look.style.card_radius, corners: look.style.corners.shape(), bg: .Some(ground) })
         v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>

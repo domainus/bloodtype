@@ -11,7 +11,7 @@ priv layer Formatted(clip: Clip): Clipboard {
     fn read_rich(_session: bloodtype.platform.Session) -> Rich fails { Refused } { Rich { html: [1, 2] } }
     fn write_rich(_session: bloodtype.platform.Session, _text: str, _rich: Rich, _transient: bool) fails { Refused } {}
     fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
-    fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn write_image(_session: bloodtype.platform.Session, _path: str, _transient: bool) fails { Refused } {}
     fn save_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
     fn changed(_session: bloodtype.platform.Session, mut _watch: ClipWatch) -> bool { true }
     fn stop(mut _watch: ClipWatch) {}

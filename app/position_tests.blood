@@ -123,6 +123,11 @@ test "the compact window is a search bar until something is typed or asked for" 
     s.native.position.compact = true
     assert(folds(s))
     assert(window_h(s) < whole / 4.0)
+    // The keys reach no row it folds away.
+    s.rows = [bloodtype.launcher.Row { target: .AskAi, title: "a", detail: "", icon: .None, group: .Section(0), kind: "" }]
+    s.phase = .Open(0)
+    assert(folds(s) && !has_digits(s))
+    s.phase = .Hidden
     s.query.value = "a"
     assert(!folds(s) && window_h(s) == whole)
     s.query.value = ""

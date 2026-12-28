@@ -5,7 +5,7 @@
 
 const plugin = require("@bloodtype/plugin");
 const { minutes, span, MINUTE } = require("../shared/lengths");
-const { lock, status, next } = require("./awake");
+const { lock, clock, status, next } = require("./awake");
 
 /** @typedef {import("./awake").Stretch} Stretch */
 
@@ -167,6 +167,31 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     /** @param {number} n */
     const lasting = (n) => on({ until: Date.now() + n * MINUTE });
+
+    ctx.AddWidget({
+        id: "awake",
+        title: "Caffeinate",
+        description: "Whether the computer is kept awake, for how long, and a click to change it.",
+        icon: { symbol: "coffee" },
+        every: "1m",
+        async render() {
+            const s = held && stretch();
+            const image = { symbol: "coffee", tint: s ? "orange" : "secondaryText" };
+            if (!s) return { value: "Off", subtitle: "May sleep as usual", image, actions: [{ id: "on", title: "Caffeinate" }, { kind: "Push", title: "Caffeinate For…", view: "lengths", icon: { symbol: "timer" } }] };
+            return {
+                value: s.until === null ? "Awake" : `${span(s.until - Date.now())} left`,
+                subtitle: s.until === null ? status(s, Date.now()) : `Awake until ${clock(s.until)}`,
+                image,
+                expires: s.until === null ? undefined : s.until,
+                actions: [{ id: "off", title: "Decaffeinate" }, ...(s.until === null ? [] : [{ id: "more", title: `${MORE} More Minutes`, icon: { symbol: "plus" } }])],
+            };
+        },
+        async onAction(action) {
+            const s = stretch();
+            if (action === "off") await off();
+            else await on({ until: action === "more" && s && s.until !== null ? s.until + MORE * MINUTE : null });
+        },
+    });
 
     // ---- the commands
 

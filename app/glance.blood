@@ -55,11 +55,7 @@ fn glanced(mut s: State, move wanted: Wanted, seen: Result<bloodtype.os.WindowTe
                 go(mut s, it, mut cmds)
             }
             .QuickAi => {
-                // Another window joins the question being written; else it starts a chat of its own.
-                let writing = on_ai(s)
-                open_ai(mut s, .None, mut cmds)
-                if !writing && !s.ai.engine.live.chat.turns.is_empty() { tell(mut s, .New { now_ms: s.now_ms }, mut cmds) }
-                tell(mut s, .Attach { files: [.Text { name: chip_name(window), text: window.page() }] }, mut cmds)
+                ask_about(mut s, chip_name(window), window.page(), mut cmds)
             }
         }
     }

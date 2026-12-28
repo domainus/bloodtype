@@ -100,7 +100,7 @@ pub fn with_links(text: str) -> Vec<(str, bool)> {
         let end = at
         while end < text.len() && text.byte(end) > ' ' { end += 1 }
         // A sentence's own punctuation isn't part of the address.
-        while end > at && ".,;:!?)'\"".contains(text[end - 1..end]) { end -= 1 }
+        while end > at && text.byte(end - 1) < 0x80 && ".,;:!?)'\"".contains(text[end - 1..end]) { end -= 1 }
         if at > from { out.push((text[from..at].clone(), false)) }
         out.push((text[at..end].clone(), true))
         from = end

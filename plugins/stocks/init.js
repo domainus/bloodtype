@@ -190,6 +190,33 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
+    ctx.AddWidget({
+        id: "watched",
+        title: "Stocks",
+        description: "The first shares of your watchlist, with today's change.",
+        icon: ICON,
+        every: "10m",
+        async render() {
+            const all = watched().slice(0, 3);
+            /** @type {ActionSpec} */
+            const add = { kind: "Push", title: "Find a Share", view: "find", icon: { symbol: "plus" } };
+            if (!all.length) return { subtitle: "Click to choose a share", actions: [add] };
+            const key = await Preferences.GetSecret("key");
+            if (!key) return { subtitle: "Needs a free key from twelvedata.com", actions: [{ kind: "Push", title: "Show How", view: "watchlist" }] };
+            // One share that has no price doesn't take the others' away; none at all is a failure.
+            const quotes = await Promise.allSettled(all.map((w) => get(`/quote?${asked(w.symbol)}`, key).then(quote)));
+            const [first] = quotes;
+            if (quotes.every((q) => q.status === "rejected") && first.status === "rejected") throw first.reason;
+            /** @type {ActionSpec[]} */
+            const actions = [{ kind: "Push", title: "Open Watchlist", view: "watchlist" }, add];
+            if (all.length === 1 && first.status === "fulfilled") {
+                const q = first.value;
+                return { title: q.name, value: price(q.price), subtitle: `${percent(q.percent)} today`, image: { symbol: q.move < 0 ? "trending-down" : "trending-up", tint: q.move < 0 ? "red" : "green" }, actions };
+            }
+            return { lines: quotes.map((q, i) => (q.status === "fulfilled" ? `${all[i].symbol}   ${price(q.value.price)}   ${percent(q.value.percent)}` : `${all[i].symbol}   No price`)), actions };
+        },
+    });
+
     /** @param {string} query @returns {Promise<ViewData>} */
     async function find(query) {
         /** @type {ViewData} */

@@ -162,6 +162,8 @@ pub struct ThemesReport {
     pub motion: str
     /// `system`, `clear` or `off`.
     pub glass: str
+    /// Whose accent colour: `theme` or `system`.
+    pub accent: str
     /// Where the user's theme files live.
     pub folder: str
     pub themes: Vec<ThemeInfo>

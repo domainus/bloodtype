@@ -171,7 +171,7 @@ priv layer Empty: Clipboard {
     fn read_rich(_session: bloodtype.platform.Session) -> Rich fails { Refused } { Rich { html: [1, 2] } }
     fn write_rich(_session: bloodtype.platform.Session, _text: str, _rich: Rich, _transient: bool) fails { Refused } {}
     fn write_files(_session: bloodtype.platform.Session, _paths: Vec<str>) fails { Refused } {}
-    fn write_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
+    fn write_image(_session: bloodtype.platform.Session, _path: str, _transient: bool) fails { Refused } {}
     fn save_image(_session: bloodtype.platform.Session, _path: str) fails { Refused } {}
     fn changed(_session: bloodtype.platform.Session, mut _watch: ClipWatch) -> bool { true }
     fn stop(mut _watch: ClipWatch) {}
@@ -181,6 +181,6 @@ test "a paste goes ahead when the app won't come forward, and says when it fails
     provide { Desktop = Quiet, Clipboard = Empty, std.sys.Clock = std.sys.Clock.Fixed } {
         let session = bloodtype.platform.Session { home: "/", data_dirs: [], desktops: [], display: .X11, pictures: "", shell: "", path: [] }
         assert((try { paste_into(session, .Some(4), .Text("x"), 0)?; "" } catch { Refused { why } => why }) == "paste")
-        assert((try { replace_typed(session, 3, "x", Rich {}, 0)?; "" } catch { Refused { why } => why }) == "paste")
+        assert((try { replace_typed(session, 3, "x", Rich {}, 0, "/h.png")?; "" } catch { Refused { why } => why }) == "paste")
     }
 }

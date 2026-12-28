@@ -26,7 +26,7 @@ priv struct Start {
 priv enum Paint { Raw, Native }
 
 fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Display, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let session = bloodtype.platform.Session.resolve()
     let mode: bloodtype.store.Mode = if start.mode is .Window { .Keep } else { .ReadOnly }
     let state = State.load(bloodtype.store.Store { dir: paths.data.clone(), mode }, start.resources, paths.config, now_ms(), std.sys.Process.pid())
@@ -40,7 +40,7 @@ fn run_app(start: Start, paths: bloodtype.platform.Paths, host: std.sync.Atomic<
     state.browser.root = bloodtype.platform.set(bloodtype.platform.HOME_ENV)
     let source = try { std.sys.Fs.read_text("${start.resources}/lucide/icons.txt")? } catch { _ => "" }
     let shown = state.theme.themes.shown(state.theme.showing()).resolve()
-    let look = kit.Look { palette: shown.palette, style: shown.style, names: shown.names.clone(), icons: kit.Icons.new(move source, 2.0) }
+    let look = kit.Look { palette: shown.palette, brand: shown.palette.rgba(.Accent), style: shown.style, names: shown.names.clone(), icons: kit.Icons.new(move source, 2.0) }
     let icons = "${paths.cache}/icons"
 
     // Rung when there is an order for the plugins' programs.
@@ -255,7 +255,7 @@ fn settle(mut s: State, mut look: kit.Look, mut worn: u64, resources: str, mut w
 }
 
 fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders: Orders, done: std.sync.Channel<Landed>, host: std.sync.Atomic<u64>, asked: std.sync.Channel<bloodtype.control.Asked>, keys: Option<bloodtype.os.HotkeyPort>, wires: Wires) -> u8
-    needs { walk.DarwinBulkSys, std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
+    needs { std.sys.Stdio, walk.DarwinBulkSys, std.os.Libc, ui.WindowHost, std.sys.Clock, Looks, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Display, bloodtype.os.Changes, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.KeyMonitor, bloodtype.os.Gestures } {
     bloodtype.os.Desktop.stay_responsive()
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -338,7 +338,14 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
     }
     for h in move held { let Held { asked: one, .. } = move h; one.reply(.Error { code: .NotRunning, message: "Blood Type is quitting" }) }
     host.store(0, .Release)
-    0
+    exit_code(r.renderer_failed)
+}
+
+/// Without a renderer the Linux service has to start again, once the shutdown has written what waited.
+priv fn exit_code(renderer_failed: bool) -> u8 needs { std.sys.Stdio } {
+    if !renderer_failed { return 0 }
+    std.sys.Stdio.eprintln("Blood Type: GPU renderer unavailable, exiting for restart")
+    1
 }
 
 /// The windows showing now.
@@ -456,7 +463,7 @@ fn play(scene: str) -> Vec<Msg> {
             "pagedown" => steps.push(.Key(.PageDown))
             "settings" | "hotkeys" => steps.push(.Settings(.Preview(.Hotkeys)))
             "general" | "appearance" | "aliases" | "widgets" | "extensions" => steps.push(.Settings(.Preview(Tab.parse(step) ?? .General)))
-            "light" => steps.push(.Settings(.Mode(.Light)))
+            "light" => steps.push(.Settings(.Look(.Mode(.Light))))
             "hotkey-hides" => steps.push(.Settings(.HotkeyHides(false)))
             // An open extension's settings.
             "extension" => { steps.push(.Settings(.Preview(.Extensions))); steps.push(.Settings(.Plugin(.Select(.Some("backup"))))) }
@@ -483,7 +490,7 @@ priv fn typing(text: str) -> ui.FieldChange { ui.FieldChange { operation: .Type,
 
 /// Runs the one live Blood Type and its command line, or summons the one already running.
 fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, bloodtype.os.Cf, bloodtype.os.MainSys } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Display, bloodtype.os.Camera, bloodtype.os.Clipboard, std.sys.Stdio, std.tasks.Tasks, Wake, Looks, bloodtype.os.Login, bloodtype.os.Hyper, std.os.Libc, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let paths = bloodtype.platform.Paths.resolve()
     let start = Start { mode: .Window, resources: move resources }
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(16)
@@ -524,7 +531,7 @@ fn live(move resources: str, host: std.sync.Atomic<u64>) -> u8
 /// Draws one picture and leaves. Nobody can send it commands, the camera is a test card, and the
 /// calendar and the contacts are made up.
 fn still(start: Start, host: std.sync.Atomic<u64>) -> u8
-    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
+    needs { walk.DarwinBulkSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Icons, bloodtype.os.Hotkeys, bloodtype.os.Accessibility, bloodtype.os.Desktop, bloodtype.os.Display, bloodtype.os.Camera, bloodtype.os.Clipboard, std.tasks.Tasks, Wake, std.sys.Stdio, Looks, std.os.Libc, bloodtype.os.Login, bloodtype.os.Hyper, std.sys.Net, std.sys.Random, bloodtype.os.PipeSys, bloodtype.os.Links, bloodtype.os.Calendars, bloodtype.os.StatusItems, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets, bloodtype.os.Changes, bloodtype.os.KeyMonitor, bloodtype.os.Gestures, std.sys.Poll, bloodtype.os.Cf, bloodtype.os.MainSys } {
     let asked = std.sync.Channel.new<bloodtype.control.Asked>(1)
     let code: u8 = provide { PokeWindow(host), bloodtype.os.Camera.TestCard(std.sync.Atomic.new<bool>(false)), bloodtype.os.Calendars.Sample, bloodtype.os.Contacts.Sample } { run_app(start, bloodtype.platform.Paths.resolve(), host, asked) }
     for one in move std.sync.Channel.into_vec(move asked) { one.reply(.Error { code: .NotRunning, message: "" }) }

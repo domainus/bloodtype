@@ -167,7 +167,7 @@ fn mac_clip_write_files(paths: [str]) needs { Cf, ClipSys } fails { Refused } {
     if ClipSys.write_objects(b, list) == 0 { fail Refused { why: "The clipboard didn't take the files" } }
 }
 
-fn mac_clip_write_image(path: str) needs { Cf, ClipSys } fails { Refused } {
+fn mac_clip_write_image(path: str, transient: bool) needs { Cf, ClipSys } fails { Refused } {
     if !(std.os.target() is .MacOs) { return }
     let pool = Cf.pool_push()
     defer Cf.pool_pop(pool)
@@ -176,6 +176,7 @@ fn mac_clip_write_image(path: str) needs { Cf, ClipSys } fails { Refused } {
     let b = board()
     let _ = ClipSys.clear(b)
     if ClipSys.set_data(b, data, ns(PNG)) == 0 { fail Refused { why: "The clipboard didn't take the picture" } }
+    if transient { let _ = ClipSys.set_string(b, ns(""), ns(TRANSIENT)) }
 }
 
 /// `NSBitmapImageFileTypePNG`.

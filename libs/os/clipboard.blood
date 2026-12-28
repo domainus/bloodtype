@@ -86,7 +86,8 @@ pub shareable service Clipboard {
     fn write_rich(session: bloodtype.platform.Session, text: str, rich: Rich, transient: bool) fails { Refused }
     fn write_files(session: bloodtype.platform.Session, paths: Vec<str>) fails { Refused }
     /// Puts the picture in the file at `path` on the clipboard: a PNG as it is, on macOS any other as one.
-    fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused }
+    /// `transient` as for `write_transient`.
+    fn write_image(session: bloodtype.platform.Session, path: str, transient: bool) fails { Refused }
     /// Saves the picture on the clipboard as a PNG file at `path`.
     fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused }
     /// Waits up to half a second and answers whether there may be something new.
@@ -128,8 +129,9 @@ pub layer Clipboard.Native: Clipboard needs { Cf, ClipSys, LoginSys, AppSys, FdS
         if std.os.macos() { mac_clip_write_files(paths)?; return }
         linux_clip_write(session, "text/uri-list", std.text.join([file_url(p) for p in paths], "\r\n"))?
     }
-    fn write_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
-        if std.os.macos() { mac_clip_write_image(path)? } else { linux_clip_write_file(session, picture_type(path), path)? }
+    // Elsewhere a picture is known by what it is, so the same one again is no new copy.
+    fn write_image(session: bloodtype.platform.Session, path: str, transient: bool) fails { Refused } {
+        if std.os.macos() { mac_clip_write_image(path, transient)? } else { linux_clip_write_file(session, picture_type(path), path)? }
     }
     fn save_image(session: bloodtype.platform.Session, path: str) fails { Refused } {
         if std.os.macos() { mac_clip_save(path)? } else { linux_clip_save(session, path)? }

@@ -113,6 +113,21 @@ priv fn window_name(c: AppCommand) -> str {
     match c { .WindowScreen { .. } => "window.screen", .WindowCompact { .. } => "window.compact", _ => "window.reset" }
 }
 
+priv fn theme_name(c: AppCommand) -> str {
+    match c {
+        .ThemeList => "theme.list"
+        .ThemeSet { .. } => "theme.set"
+        .ThemeAppearance { .. } => "theme.appearance"
+        .ThemeMotion { .. } => "theme.motion"
+        .ThemeGlass { .. } => "theme.glass"
+        .ThemeAccent { .. } => "theme.accent"
+        .ThemeShow { .. } => "theme.show"
+        .ThemeChange { .. } => "theme.change"
+        .ThemeReset { .. } => "theme.reset"
+        _ => "theme.customize"
+    }
+}
+
 priv fn app_name(c: AppCommand) -> str {
     match c {
         .SettingsOpen { .. } => "settings.open"
@@ -124,15 +139,7 @@ priv fn app_name(c: AppCommand) -> str {
         .WelcomeReset => "welcome.reset"
         .WindowReset | .WindowScreen { .. } | .WindowCompact { .. } => window_name(c)
         .DiagCapture { .. } => "diag.capture"
-        .ThemeList => "theme.list"
-        .ThemeSet { .. } => "theme.set"
-        .ThemeAppearance { .. } => "theme.appearance"
-        .ThemeMotion { .. } => "theme.motion"
-        .ThemeGlass { .. } => "theme.glass"
-        .ThemeShow { .. } => "theme.show"
-        .ThemeChange { .. } => "theme.change"
-        .ThemeReset { .. } => "theme.reset"
-        .ThemeCustomize { .. } => "theme.customize"
+        .ThemeList | .ThemeSet { .. } | .ThemeAppearance { .. } | .ThemeMotion { .. } | .ThemeGlass { .. } | .ThemeAccent { .. } | .ThemeShow { .. } | .ThemeChange { .. } | .ThemeReset { .. } | .ThemeCustomize { .. } => theme_name(c)
         .Login { .. } => "login"
         .Hyper { .. } => "hyper"
         .CameraOpen => "camera.open"

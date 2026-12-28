@@ -4,6 +4,8 @@ namespace bloodtype.kit
 /// What everything draws with: the theme showing, and the icons drawn so far.
 pub struct Look {
     pub palette: Palette
+    /// What the drop is drawn in, `0xRRGGBBAA`: the theme's own accent, whoever picked the other one.
+    pub brand: u32 = 0
     pub style: Style = Style {}
     pub names: Names = Names {}
     pub icons: Icons
@@ -32,7 +34,7 @@ pub fn Look.mark(look: Look, surface: Surface) -> u8 { if look.wears[surface.ind
 fn Look.caret(look: Look) -> ui.Color { if look.caret_on { look.palette.of(.Text) } else { ui.Color.clear() } }
 
 /// The same look for another window: pictures belong to the window they were uploaded to.
-pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: look.style, names: look.names.clone(), icons: look.icons.fresh(), wears: look.wears, list_shaded: look.list_shaded, glides: look.glides, glass: look.glass, side: look.side } }
+pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, brand: look.brand, style: look.style, names: look.names.clone(), icons: look.icons.fresh(), wears: look.wears, list_shaded: look.list_shaded, glides: look.glides, glass: look.glass, side: look.side } }
 
 /// Text in one of the theme's styles, on one line.
 pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {

@@ -65,7 +65,8 @@ pub fn run_services(jobs: std.sync.Channel<Job>, done: std.sync.Sink<Landed>, se
                 let seen: Result<bloodtype.os.WindowText, str> = try { .Ok(read_window(session, front)?) } catch { bloodtype.os.Refused { why } => .Err(why) }
                 .Glance { wanted, seen }
             }
-            .Host(job) => .Host(host_work(session, move job))
+            .Draw(path) => .Peek { holds: read_drawn(expand_home(session, path), cache), path }
+            .Host(job) => .Host(host_work(session, cache, move job))
             _ => continue
         }
         if done.send(move landed) is .Err(_) { break }

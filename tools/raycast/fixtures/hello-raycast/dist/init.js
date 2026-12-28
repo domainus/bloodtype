@@ -1626,12 +1626,22 @@ function action(node, panel) {
       return null;
   }
 }
+function filePath(url) {
+  const path = url.replace(/^file:(\/\/(localhost)?)?/i, "");
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
 async function openTarget(target, app) {
   if (isDeeplink(target))
     return followDeeplink(target);
   if (app)
     return call("Open", "With", target, app);
-  return call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target.replace(/^file:\/\//, ""));
+  if (/^file:/i.test(target))
+    return call("Open", "Path", filePath(target));
+  return call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target);
 }
 function list(nodes, panel, inSubmenu) {
   const out = [];

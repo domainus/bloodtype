@@ -243,6 +243,15 @@ fn plugin_rows() -> Vec<Def> {
             ]
         }
         Def {
+            name: "theme.accent", usage: "theme accent theme|system", example: "theme accent system"
+            about: "the theme's own accent colour, or the one picked in the system's settings"
+            ai: .Act, plugin: .Act, args: "{\"accent\":\"system\"}"
+            tool: "Whose accent colour buttons, links and the picked row have: the theme's own (`theme`), or the one picked in the system's settings (`system`)."
+            params: [
+                Param { name: "accent", kind: .Text, required: true, about: "`theme` or `system`." }
+            ]
+        }
+        Def {
             name: "theme.show", usage: "theme show [THEME...]", example: "theme show luxe"
             about: "a theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it"
             ai: .Read, plugin: .Read, args: "{\"theme\":\"luxe\"}", reply: "theme"

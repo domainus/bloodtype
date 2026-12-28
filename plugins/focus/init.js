@@ -102,7 +102,9 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "clock",
         on: "start",
         run(event) {
-            const s = send({ on: "tick" });
+            // Up again after the battery ran out asleep: nothing said the computer woke.
+            const was = state();
+            const s = send({ on: event.on === "start" && was.phase === "paused" && was.by === "sleep" ? "wake" : "tick" });
             if (event.on === "start" && s.phase === "running") enforce().catch(fault);
             const next = session.next(s), left = session.left(s, Date.now());
             // Once a minute while a session runs down, for the time left in root search.
@@ -308,7 +310,7 @@ module.exports = plugin.defineLauncher((ctx) => {
                 return {
                     title: s.session.setup.goal || "Focus", value: left === null ? session.span(time) : session.span(left), subtitle: s.phase === "paused" ? "Paused" : status(s).split(" · ").pop(),
                     ...(left === null ? {} : { progress: time / Math.max(1, time + left) }),
-                    actions: [s.phase === "running" ? { id: "pause", title: "Pause" } : { id: "resume", title: "Resume" }, { id: "complete", title: "Complete" }],
+                    actions: [s.phase === "running" ? { id: "pause", title: "Pause", icon: { symbol: "pause" } } : { id: "resume", title: "Resume", icon: { symbol: "play" } }, { id: "complete", title: "Complete", icon: { symbol: "check" } }],
                 };
             },
             /** @param {string} id */

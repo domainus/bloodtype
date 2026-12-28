@@ -7,10 +7,8 @@ pub struct Theming {
     pub themes: kit.Themes
     /// The system's own appearance. Dark until it has said.
     pub system_dark: bool = true
-    /// Whether the system asks for less motion.
-    pub system_calm: bool = false
-    /// Whether the system asks for less transparency.
-    pub system_dense: bool = false
+    /// Less motion or transparency, more contrast, and the system's accent.
+    pub wishes: bloodtype.os.Wishes = bloodtype.os.Wishes {}
     /// Which change is showing, from 1. A window's `Look` keeps the one it was dressed for.
     pub turn: u64 = 1
     /// Its shaders and effects.
@@ -19,7 +17,7 @@ pub struct Theming {
 
 /// Theme work for the disk worker.
 pub enum ThemeJob {
-    /// Asks the system whether it is dark, and whether it asks for less motion and transparency.
+    /// Asks the system whether it is dark, and how else it asks its apps to look.
     System
     /// Reads every theme file again.
     Files
@@ -28,7 +26,7 @@ pub enum ThemeJob {
 }
 
 pub enum ThemeNews {
-    System { dark: bool, calm: bool, dense: bool }
+    System { dark: bool, wishes: bloodtype.os.Wishes }
     /// `pick` is a theme to use now that it can be read.
     Files { built_in: kit.Found, user: kit.Found, pick: Option<str> }
     /// The watcher saw a theme file or the system's settings saved.
@@ -54,10 +52,16 @@ pub fn Theming.load(store: bloodtype.store.Store, resources: str, config: str) -
 pub fn Theming.showing(t: Theming) -> kit.Appearance { t.themes.choice.mode.shows(t.system_dark) }
 
 /// How much every window moves.
-pub fn Theming.motion(t: Theming) -> ui.MotionPref { t.themes.choice.motion.shows(t.system_calm) }
+pub fn Theming.motion(t: Theming) -> ui.MotionPref { t.themes.choice.motion.shows(t.wishes.less_motion) }
+
+/// A theme's colours as the system and the user's accent want them.
+fn Theming.worn(t: Theming, p: kit.Palette) -> kit.Palette {
+    let out = match (t.themes.choice.accent, t.wishes.accent) { (.System, .Some(rgb)) => p.accented(rgb), _ => p }
+    if t.wishes.more_contrast { out.sharpened() } else { out }
+}
 
 /// What windows that let the desktop through are made of.
-priv fn Theming.pane(t: Theming) -> kit.Pane { t.themes.choice.glass.shows(t.system_dense) }
+priv fn Theming.pane(t: Theming) -> kit.Pane { t.themes.choice.glass.shows(t.wishes.less_glass) }
 
 /// What is wrong with the theme files, and with what the theme showing would draw.
 fn Theming.broken(t: Theming) -> Vec<str> {
@@ -90,7 +94,8 @@ priv fn dressed(t: Theming, glass: kit.Pane, mut look: kit.Look, mut worn: u64, 
     worn = t.turn
     let now = t.themes.shown(t.showing()).resolve()
     let fonts = first || look.names != now.names || look.style.types != now.style.types
-    look.palette = now.palette.on_glass(glass)
+    look.palette = t.worn(now.palette).on_glass(glass)
+    look.brand = now.palette.rgba(.Accent)
     look.glass = glass
     look.style = now.style
     look.names = now.names.clone()
@@ -148,6 +153,8 @@ fn choose_motion(mut s: State, motion: kit.Motion) -> kit.Answer { let answer = 
 
 fn choose_glass(mut s: State, glass: kit.Glass) -> kit.Answer { let answer = s.theme.themes.set_glass(glass); choice_made(mut s); answer }
 
+fn choose_accent(mut s: State, accent: kit.Accent) -> kit.Answer { let answer = s.theme.themes.set_accent(accent); choice_made(mut s); answer }
+
 priv fn choice_made(mut s: State) {
     save(mut s, s.store.save("appearance", s.theme.themes.choice))
     restyle(mut s)
@@ -178,11 +185,10 @@ fn customize(mut s: State, a: kit.Appearance) -> str {
 
 fn theme_landed(mut s: State, move news: ThemeNews) {
     match move news {
-        .System { dark, calm, dense } => {
-            s.theme.system_calm = calm
-            let same = dark == s.theme.system_dark && dense == s.theme.system_dense
+        .System { dark, wishes } => {
+            let same = dark == s.theme.system_dark && wishes == bloodtype.os.Wishes { less_motion: wishes.less_motion, ..s.theme.wishes }
             s.theme.system_dark = dark
-            s.theme.system_dense = dense
+            s.theme.wishes = wishes
             // On Linux whether the desktop blurs may have changed as well, which only laying the glass again tells.
             if !same || !std.os.macos() { restyle(mut s) }
         }
@@ -196,11 +202,11 @@ fn theme_landed(mut s: State, move news: ThemeNews) {
 }
 
 /// Off the UI thread.
-fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs { std.sys.Fs, std.sys.Process } {
+fn theme_job(move job: ThemeJob, resources: str, config: str) -> ThemeNews needs { std.sys.Fs, std.sys.Process, bloodtype.os.Display } {
     let folder = themes_folder(config)
     let pick: Option<str> = .None
     match move job {
-        .System => return .System { dark: system_is_dark(), calm: bloodtype.os.less_motion(), dense: bloodtype.os.less_glass() }
+        .System => return .System { dark: system_is_dark(), wishes: bloodtype.os.Display.wishes() }
         .Files => {}
         .Custom { id, text } => {
             let path = "${folder}/${id}.toml"
@@ -259,13 +265,30 @@ fn end_watch(door: str, now_ms: u64) needs { std.sys.Fs } { std.sys.Fs.write_ato
 
 // The command line.
 
+/// What is chosen beside the themes themselves.
+@derive(Copy)
+pub enum LookChoice { Mode { mode: kit.Mode }, Motion { motion: kit.Motion }, Glass { glass: kit.Glass }, Accent { accent: kit.Accent } }
+
+fn choose_look(mut s: State, does: LookChoice) -> kit.Answer {
+    match does { .Mode(m) => choose_mode(mut s, m), .Motion(m) => choose_motion(mut s, m), .Glass(g) => choose_glass(mut s, g), .Accent(a) => choose_accent(mut s, a) }
+}
+
+/// The choice a command names, or why there is no such one.
+priv fn look_choice(command: bloodtype.control.AppCommand) -> Result<LookChoice, str> {
+    match command {
+        .ThemeAppearance { mode } => if kit.Mode.parse(mode) is .Some(m) { .Ok(.Mode(m)) } else { .Err("no appearance `${mode}` (system, light, dark)") }
+        .ThemeMotion { motion } => if kit.Motion.parse(motion) is .Some(m) { .Ok(.Motion(m)) } else { .Err("no motion `${motion}` (system, full, less, off)") }
+        .ThemeGlass { glass } => if kit.Glass.parse(glass) is .Some(g) { .Ok(.Glass(g)) } else { .Err("no glass `${glass}` (system, clear, off)") }
+        .ThemeAccent { accent } => if kit.Accent.parse(accent) is .Some(a) { .Ok(.Accent(a)) } else { .Err("no accent `${accent}` (theme, system)") }
+        _ => .Err("")
+    }
+}
+
 fn theme_answer(mut s: State, command: bloodtype.control.AppCommand) -> Option<bloodtype.control.Reply> {
     let answer: kit.Answer = match command {
         .ThemeList => return .Some(.Themes(theme_list(s)))
         .ThemeSet { theme } => choose_theme(mut s, theme)
-        .ThemeAppearance { mode } => match kit.Mode.parse(mode) { .Some(m) => choose_mode(mut s, m), .None => .Invalid("no appearance `${mode}` (system, light, dark)") }
-        .ThemeMotion { motion } => match kit.Motion.parse(motion) { .Some(m) => choose_motion(mut s, m), .None => .Invalid("no motion `${motion}` (system, full, less, off)") }
-        .ThemeGlass { glass } => match kit.Glass.parse(glass) { .Some(g) => choose_glass(mut s, g), .None => .Invalid("no glass `${glass}` (system, clear, off)") }
+        .ThemeAppearance(_) | .ThemeMotion(_) | .ThemeGlass(_) | .ThemeAccent(_) => match look_choice(command) { .Ok(does) => choose_look(mut s, does), .Err(why) => .Invalid(why) }
         .ThemeShow { theme } => match s.theme.themes.find(theme ?? "", s.theme.showing()) { .Ok(at) => return .Some(.Theme(theme_report(s, at))), .Err(why) => why }
         .ThemeChange { set } => {
             let keys = [k.clone() for k in set.keys()]
@@ -303,6 +326,7 @@ priv fn theme_list(s: State) -> bloodtype.control.ThemesReport {
         appearance: std.text.lower(t.choice.mode.title())
         motion: std.text.lower(t.choice.motion.title())
         glass: std.text.lower(t.choice.glass.title())
+        accent: std.text.lower(t.choice.accent.title())
         folder: themes_folder(s.config)
         themes: [bloodtype.control.ThemeInfo {
             id: t.all[i].id.clone(), name: t.all[i].name.clone(), appearance: t.all[i].appearance.word()

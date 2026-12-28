@@ -126,14 +126,14 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         "activate" => { bloodtype.os.Desktop.activate(session, number(words, 1)?)?; "" }
         "quit" => { bloodtype.os.Desktop.quit(number(words, 1)?, false)?; "" }
         "paste" => { bloodtype.os.paste_into(session, .Some(number(words, 1)?), bloodtype.os.Pasting.Text { text: word(words, 2)? }, 0)?; "" }
-        "expand" => { bloodtype.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, bloodtype.os.Rich {}, 0)?; "" }
+        "expand" => { bloodtype.os.replace_typed(session, number(words, 1)?.to_u64(), word(words, 2)?, bloodtype.os.Rich {}, 0, "/tmp/bloodtype-held.png")?; "" }
         "clip" => "${bloodtype.os.Clipboard.read(session)?}"
         "copy" => { bloodtype.os.Clipboard.write_text(session, word(words, 1)?)?; "" }
         "copy-rich" => { bloodtype.os.Clipboard.write_rich(session, word(words, 1)?, bloodtype.os.Rich { html: std.bytes.of_str(word(words, 2)?) }, false)?; "" }
         "clip-html" => std.text.from_utf8_lossy(bloodtype.os.Clipboard.read_rich(session)?.html)
         "codes" => std.text.join(bloodtype.os.image_codes(word(words, 1)?)?, "\n")
         "copy-files" => { bloodtype.os.Clipboard.write_files(session, words[1..words.len()].to_vec())?; "" }
-        "copy-image" => { bloodtype.os.Clipboard.write_image(session, word(words, 1)?)?; "" }
+        "copy-image" => { bloodtype.os.Clipboard.write_image(session, word(words, 1)?, false)?; "" }
         "save-image" => { bloodtype.os.Clipboard.save_image(session, word(words, 1)?)?; "" }
         "watch-clip" => {
             // For as many seconds as asked.

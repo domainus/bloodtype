@@ -10,17 +10,12 @@ const CODES = {
 };
 const NAMES = Object.keys(CODES);
 
-/** The language a word names: its name, or the start of one, from three letters. @param {string} word */
-function named(word) {
-    const w = word.trim().toLowerCase();
-    if (w.length < 3) return undefined;
-    return NAMES.find((n) => n.toLowerCase() === w) || NAMES.find((n) => n.toLowerCase().startsWith(w));
-}
-
 /** "hello in german" as its text and its language; the whole text when it names none. @param {string} typed @returns {{ text: string, to?: string }} */
 function split(typed) {
     const m = /^([\s\S]+)\s+(?:in|into|to)\s+([\p{L}() ]+)$/u.exec(typed.trim());
-    const to = m && named(m[2]);
+    // Only a whole name: "sail the ship to port" is a sentence, not a word in Portuguese.
+    const word = m ? m[2].trim().toLowerCase() : "";
+    const to = m && NAMES.find((n) => n.toLowerCase() === word || n.toLowerCase().replace(/ \(.*/, "") === word);
     return to ? { text: m[1].trim().replace(/^["“](.*)["”]$/s, "$1"), to } : { text: typed.trim() };
 }
 
@@ -49,4 +44,4 @@ function read(answer, from, to) {
     return m ? { from: m[1].trim(), to: m[2].trim(), text: m[3].trim() } : { from: from || "", to, text: answer.trim() };
 }
 
-module.exports = { CODES, NAMES, named, split, prompt, read };
+module.exports = { CODES, NAMES, split, prompt, read };

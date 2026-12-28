@@ -17,8 +17,8 @@ pub enum Heard {
     Keys { keywords: Vec<str>, on: Result<bloodtype.os.KeyPort, str> }
     /// Keyword `keyword`, `chars` characters long, was just typed.
     Typed { keyword: str, chars: u64 }
-    /// A `bloodtype://` link was opened.
-    Link { url: str }
+    /// A `bloodtype://` link was opened, text came from another app, or the system's wishes changed.
+    Handed { what: bloodtype.os.Handed }
     /// A row of a menu bar item was picked.
     Picked { pick: bloodtype.os.StatusPick }
     /// These folders couldn't be watched.
@@ -273,7 +273,10 @@ fn listen(ears: std.sync.Channel<Ear>, done: std.sync.Sink<Landed>, session: blo
     loop {
         match try { ears.recv()? } catch { std.sync.ChannelClosed {} => return } {
             .Changes(port) => hear_changes(session, port, done)
-            .Links(port) => while bloodtype.os.Links.next(port) is .Some(url) { let _ = done.send(.Host(.Heard(.Link(url)))); bloodtype.control.Poke.poke() }
+            .Links(port) => while bloodtype.os.Links.next(port) is .Some(it) {
+                let _ = done.send(.Host(.Heard(.Handed(it))))
+                bloodtype.control.Poke.poke()
+            }
             .Menu(port) => {
                 let watch = bloodtype.os.StatusWatch.new()
                 while bloodtype.os.StatusItems.next(session, port, mut watch) is .Some(pick) { let _ = done.send(.Host(.Heard(.Picked(pick)))); bloodtype.control.Poke.poke() }

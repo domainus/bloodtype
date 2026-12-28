@@ -41,4 +41,4 @@ function next(s, now) {
     return now + ((s.until - now) % MINUTE || MINUTE) + 50;
 }
 
-module.exports = { lock, status, next };
+module.exports = { lock, clock, status, next };

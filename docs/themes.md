@@ -19,6 +19,14 @@ Settings → Appearance → Liquid Glass is Off, or when it is System and macOS 
 The action bar, the ⌘K menu, toasts and alerts are pieces of glass over the panel: they take `raised` as their tint, and a
 lit edge in place of their border and shadow. Code: `libs/kit/glass.blood` and `app/themes.blood`.
 
+## What the system asks for
+
+Settings → Appearance → Accent Color, or `bloodtype theme accent theme|system`, puts the system's own accent in place of
+the theme's, with the picked row and the focus ring where those are the accent. macOS, Plasma and GNOME have one.
+Increase Contrast on macOS, or GNOME's High Contrast, makes quiet text louder and lines and fills more solid in every theme.
+Reduce Motion and Reduce Transparency are followed too. On macOS a change shows at once, elsewhere at the next summon.
+Code: `libs/os/calm.blood`, `libs/kit/wishes.blood`.
+
 ## Surfaces
 
 `panel` (the launcher's whole panel), `settings` (the Settings window), `search` (the field's

@@ -111,6 +111,11 @@ Still to try:
 - Paste Screenshot. An AI command on selected text, pasted back.
 - Export, then Import, quit and reopen: settings are back.
 - Liquid Glass over a busy window, dark and light: a toast, and the sidebars of Settings and the chat window. System, Clear and Off in Settings → Appearance; Reduce Transparency makes System solid at the next summon.
+- Services: select text in Safari, TextEdit and Mail, then right-click → Services → Ask Blood Type (a chip in Quick AI) and Search with Blood Type (typed in the launcher). After an update they may take a login to show.
+- Accent Color on System: change it in System Settings while the launcher shows; the same with Increase Contrast.
+- Drag the launcher slowly over its guides on a trackpad: a tick as it is caught, none as it leaves.
+- ⌘Y on a PDF, a Pages document, a 3D model and a zip: a drawing of the first three, the facts alone for the last.
+- A snippet's keyword typed while a picture, and then files, are copied: a paste after it still gives those, and clipboard history has them once.
 - A styled note, typed in: the caret's height and place in a heading, in bold and in code; an accent from a held key; Japanese input (the candidate window under the words, the words composed inside bold); ⇧⌘S with Speech's own shortcut on.
 - In a note: a click on a task's box, ⌘-click on a link, ⌘K with the arrows, ↵ and esc, ⌘[ and ⌘] between notes.
 - Dictation with a real microphone and Whisper: the style of Mail and of Slack, a word from the vocabulary, Press Return in a chat, Dictate to Note, Dictate to Quick AI.

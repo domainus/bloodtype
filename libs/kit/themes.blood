@@ -25,6 +25,7 @@ pub struct Choice {
     pub light: str = "bloodtype-light"
     pub motion: Motion = .System
     pub glass: Glass = .System
+    pub accent: Accent = .Theme
 }
 
 pub fn Mode.title(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
@@ -179,6 +180,12 @@ pub fn Themes.set_glass(mut t: Themes, glass: Glass) -> Answer {
     if t.choice.glass == glass { return .Unchanged("glass is already ${glass.title()}") }
     t.choice.glass = glass
     .Done("glass: ${glass.title()}")
+}
+
+pub fn Themes.set_accent(mut t: Themes, accent: Accent) -> Answer {
+    if t.choice.accent == accent { return .Unchanged("accent is already the ${std.text.lower(accent.title())}'s") }
+    t.choice.accent = accent
+    .Done("accent: the ${std.text.lower(accent.title())}'s")
 }
 
 /// Uses a theme for its appearance; with a fixed appearance, switches to it so it shows.

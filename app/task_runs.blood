@@ -153,7 +153,7 @@ fn heard(mut s: State, move what: Heard) {
             let home = s.home.clone()
             fire_tasks(mut s) { g => if g.kind == "files" { files_fire(home, g, paths) } else { .None } }
         }
-        .Link(url) => s.host.links.push(url)
+        .Handed(what) => take_handed(mut s, move what)
         .Picked(pick) => s.host.menu_bar.picked.push(pick)
         .Lost(folders) => for f in folders { note(mut s, "", .Warning, "${f} can't be watched") }
         .Keys { keywords, on } => {

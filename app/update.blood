@@ -75,10 +75,10 @@ priv fn land(mut s: State, move done: Landed, mut cmds: ui.Cmds<Msg>) {
             }
             if s.catalog.publish("apps", move slice) {
                 save(mut s, s.store.save("apps", found))
-                refresh(mut s)
+                relist(mut s)
             }
         }
-        .Pages(slice) => if s.catalog.publish("settings", move slice) { refresh(mut s) }
+        .Pages(slice) => if s.catalog.publish("settings", move slice) { relist(mut s) }
         .Picture { key, picture } => s.decoded.push((key, picture))
         .Failed(why) => s.toast = .Some(why)
         .Peek { path, holds } => peek_landed(mut s, move path, move holds)
@@ -189,7 +189,8 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
 /// Another row's text, or another view's, starts at its top, and a conversation at its newest.
 priv fn turn_reader(mut s: State, before: bloodtype.launcher.Phase, event: bloodtype.launcher.Event) {
     if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0; s.tail = .AtNewest }
-    if before is .Actions { .. } && s.phase is .Open(_) { render_held(mut s) }
+    if before is .Actions { .. } | .Dropdown { .. } && s.phase is .Open(_) { render_held(mut s) }
+    if s.host.rows_wait && !rows_in_use(s) { relist(mut s) }
 }
 
 /// Steps the launcher's machine and does what it asks.
@@ -214,7 +215,7 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
                 else if bloodtype.launcher.submenu(does).is_empty() { run_action(mut s, does, mut cmds) }
             }
             .PopView => pop(mut s, mut cmds)
-            .ClearStack => if !s.stack.is_empty() { s.stack.clear(); refresh(mut s) }
+            .ClearStack => if !s.stack.is_empty() { clear_stack(mut s); refresh(mut s) }
             .PickFilter(at) => pick_filter(mut s, at, mut cmds)
             .Preview => load_peek(mut s)
             .ClosePreview => s.preview = .Closed
@@ -269,6 +270,7 @@ pub fn refresh(mut s: State) {
     let rows: Vec<bloodtype.launcher.Row> = if s.stack.is_empty() { with_extensions(s, mention_rows(s.ai.engine.servers.list, s.ai.engine.tools.list, s.query.value)) ?? root_list(s) }
         else { match s.stack[s.stack.len() - 1].content { .Ready(page) => page.rows(s.query.value, s.now_ms), _ => [] } }
     s.rows = move rows
+    s.host.rows_wait = false
     layout_rows(mut s)
 }
 
@@ -352,6 +354,7 @@ fn save(mut s: State, move change: Option<bloodtype.store.Change>) {
 
 /// Runs row `at` as Enter does, and remembers that it was opened.
 priv fn run_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    if at >= s.rows.len() { return }
     let target = s.rows[at].target.clone()
     match target {
         .Action(id) => {

@@ -16,6 +16,9 @@ test "a message's links are apart from its words" {
     assert(with_links("(http://a.b)") == [("(", false), ("http://a.b", true), (")", false)])
     assert(with_links("xhttps://a.b") == [("xhttps://a.b", false)])
     assert(with_links("").is_empty())
+    // An address may end in any letter.
+    assert(with_links("https://a.b/東京") == [("https://a.b/東京", true)])
+    assert(with_links("https://a.b/café.") == [("https://a.b/café", true), (".", false)])
 }
 
 test "the time over a message names its day the shortest way" {

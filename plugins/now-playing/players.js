@@ -11,19 +11,25 @@
  */
 
 const MAC = `function run([wanted, control]) {
-    let paused = null;
+    let paused = null, refused = null, answered = false;
     for (const name of wanted ? [wanted] : ["Music", "Spotify"]) {
         let app;
         try { app = Application(name); if (!app.running()) continue; } catch { continue; }
         if (control) { ({ toggle: () => app.playpause(), next: () => app.nextTrack(), previous: () => app.previousTrack() })[control](); return ""; }
-        const state = app.playerState();
-        if (state !== "playing" && state !== "paused") continue;
-        const t = app.currentTrack;
-        const now = { player: name, playing: state === "playing", title: t.name(), artist: t.artist(), position: app.playerPosition(), length: name === "Spotify" ? t.duration() / 1000 : t.duration() };
-        if (name === "Spotify") now.art = t.artworkUrl();
+        let now;
+        try {
+            const state = app.playerState();
+            answered = true;
+            if (state !== "playing" && state !== "paused") continue;
+            const t = app.currentTrack;
+            now = { player: name, playing: state === "playing", title: t.name(), artist: t.artist(), position: app.playerPosition(), length: name === "Spotify" ? t.duration() / 1000 : t.duration() };
+            if (name === "Spotify") now.art = t.artworkUrl();
+        } catch (e) { refused = refused || e; continue; }
         if (now.playing) return JSON.stringify(now);
         paused = paused || now;
     }
+    // One player that may not be asked doesn't hide the other; with no answer at all, say why.
+    if (refused && !answered) throw refused;
     return paused ? JSON.stringify(paused) : "";
 }`;
 

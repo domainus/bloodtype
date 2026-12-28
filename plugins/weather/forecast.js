@@ -30,6 +30,9 @@ function sky(code, day = true) {
     return c ? { text: c[1], icon: day ? c[2] : c[3] } : { text: "Unknown", icon: "cloud" };
 }
 
+/** The colour of a sky's icon. @param {string} icon @returns {ColorName} */
+const skyTint = (icon) => (/sun|lightning/.test(icon) ? "yellow" : /rain|drizzle|hail/.test(icon) ? "blue" : /moon/.test(icon) ? "purple" : "secondaryText");
+
 /** @typedef {{ name: string, where: string, latitude: number, longitude: number }} Place */
 
 /** @param {string} name */
@@ -106,4 +109,4 @@ function read(j) {
     };
 }
 
-module.exports = { sky, searchUrl, places, forecastUrl, read };
+module.exports = { sky, skyTint, searchUrl, places, forecastUrl, read };

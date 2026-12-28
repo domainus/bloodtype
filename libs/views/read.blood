@@ -68,8 +68,8 @@ fn icon(v: std.json.Value, key: str = "icon") -> bloodtype.catalog.Icon fails { 
     try { bloodtype.catalog.Icon.from_json(inner)? } catch { bloodtype.catalog.BadImage { why } => fail BadView { why } }
 }
 
-fn color(v: std.json.Value) -> Option<bloodtype.catalog.Color> fails { BadView } {
-    let .Some(inner) = member(v, "color") else { return .None }
+fn color(v: std.json.Value, key: str = "color") -> Option<bloodtype.catalog.Color> fails { BadView } {
+    let .Some(inner) = member(v, key) else { return .None }
     try { .Some(bloodtype.catalog.Color.from_json(inner)?) } catch { bloodtype.catalog.BadImage { why } => fail BadView { why } }
 }
 

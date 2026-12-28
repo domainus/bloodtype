@@ -2,7 +2,7 @@
 // CC BY 4.0, which the views credit). The user says which place: nothing looks up where they are.
 
 const plugin = require("@bloodtype/plugin");
-const { searchUrl, places, forecastUrl, read } = require("./forecast");
+const { searchUrl, places, forecastUrl, read, skyTint } = require("./forecast");
 const { asked, called, body } = require("./asks");
 
 /** @typedef {import("./forecast").Place} Place */
@@ -110,14 +110,19 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     /** What the open search found, by row. @type {Place[]} */
     let found = [];
+    /** Counts the searches: an older one that answers late changes nothing. */
+    let searches = 0;
 
     /** @param {string} query @returns {Promise<ViewData>} */
     async function search(query) {
         /** @type {ViewData} */
         const view = { kind: "list", placeholder: "Search a city or a postal code", searchable: true, throttle: true, items: [] };
+        const mine = ++searches;
         if (query.trim().length < 2) return { ...view, emptyView: { icon: { symbol: "map-pin" }, title: "Search a Place", description: home() ? undefined : "The one you pick becomes your place, and the widget shows its weather." } };
         try {
-            found = places(await get(searchUrl(query)));
+            const answer = places(await get(searchUrl(query)));
+            if (mine !== searches) return view;
+            found = answer;
         } catch (e) {
             return { ...view, emptyView: { icon: { symbol: "cloud-off" }, title: "Couldn't Search", description: why(e) } };
         }
@@ -166,7 +171,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         },
     });
 
-    /** What the calculator was told, by the words that ask it. @type {Map<string, { at: number, body: string }>} */
+    /** What the calculator was told, by the words that ask it. @type {Map<string, { at: number, body: string, by: string }>} */
     let told = new Map();
 
     // "humidity in paris" in root search: fetched once typing pauses, then answered by the calculator.
@@ -175,12 +180,14 @@ module.exports = plugin.defineLauncher((ctx) => {
         on: { typed: ["weather", "temperature", "humidity", "wind", "precipitation"] },
         async run(event) {
             const ask = asked(event.text || "");
-            const fresh = new Map([...told].filter(([, t]) => Date.now() - t.at < FRESH));
+            // Another home place or other units make every earlier answer a wrong one.
+            const by = JSON.stringify([home(), Preferences.Get("units")]);
+            const fresh = new Map([...told].filter(([, t]) => t.by === by && Date.now() - t.at < FRESH));
             if (!ask || fresh.has(ask.pattern)) return;
             try {
                 const place = ask.place ? called(places(await get(searchUrl(ask.place))), ask.place) : home();
                 if (!place) return;
-                fresh.set(ask.pattern, { at: Date.now(), body: body(ask, await forecast(place)) });
+                fresh.set(ask.pattern, { at: Date.now(), by, body: body(ask, await forecast(place)) });
             } catch {
                 // Offline or refused: no answer row, as for anything else the calculator can't read.
             }
@@ -204,12 +211,9 @@ module.exports = plugin.defineLauncher((ctx) => {
                 const choose = { kind: "Push", title: "Choose Place", view: "places" };
                 if (!place) return { title: "Weather", subtitle: "Click to choose your place", actions: [choose] };
                 const actions = [{ kind: "Push", title: "Open Weather", view: "forecast" }, choose];
-                try {
-                    const f = await forecast(place);
-                    return { title: place.name, value: f.temperature, subtitle: `${f.text} · ${f.days[0].low} – ${f.days[0].high}`, actions };
-                } catch {
-                    return { title: place.name, value: "—", subtitle: "No forecast", actions };
-                }
+                // One that fails keeps the last weather it showed, marked as from before.
+                const f = await forecast(place);
+                return { title: place.name, value: f.temperature, subtitle: `${f.text} · ${f.days[0].low} – ${f.days[0].high}`, image: { symbol: f.icon, tint: skyTint(f.icon) }, actions };
             },
         });
     }

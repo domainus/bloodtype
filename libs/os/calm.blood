@@ -1,15 +1,99 @@
-/// Whether the system asks for less: motion, transparency.
+/// How the system asks its apps to look: less motion or transparency, more contrast, and its accent.
 namespace bloodtype.os
+
+@derive(Copy, Eq, Show)
+pub struct Wishes {
+    pub less_motion: bool = false
+    pub less_glass: bool = false
+    pub more_contrast: bool = false
+    /// The user's accent colour as `0xRRGGBB`, where the desktop has one.
+    pub accent: Option<u32> = .None
+}
+
+pub shareable service Display {
+    /// Quick on macOS; Linux asks a few programs, so call it on a worker.
+    fn wishes() -> Wishes
+    /// The trackpad's tick for something that snaps into place, as Finder and Keynote give. Main thread.
+    fn tick()
+}
+
+pub layer Display.Native: Display needs { Cf, IconSys, CalendarSys, WishSys, std.sys.Process } {
+    fn wishes() -> Wishes { if std.os.macos() { mac_wishes() } else { linux_wishes() } }
+    fn tick() {
+        // `NSHapticFeedbackPatternAlignment`, now.
+        if std.os.target() is .MacOs { WishSys.perform(WishSys.performer(WishSys.haptic_class()), 1, 1) }
+    }
+}
+
+@target(os: "macos")
+pub shareable extern service WishSys {
+    @objc("accessibilityDisplayShouldReduceMotion") fn less_motion(workspace: Ref) -> u8
+    @objc("accessibilityDisplayShouldReduceTransparency") fn less_glass(workspace: Ref) -> u8
+    @objc("accessibilityDisplayShouldIncreaseContrast") fn more_contrast(workspace: Ref) -> u8
+    @objc_class("NSColor") fn color_class() -> Ref
+    @objc("controlAccentColor") fn accent(class: Ref) -> Option<Ref>
+    @objc_class("NSHapticFeedbackManager") fn haptic_class() -> Ref
+    @objc("defaultPerformer") fn performer(class: Ref) -> Ref
+    @objc("performFeedbackPattern:performanceTime:") fn perform(performer: Ref, pattern: i64, time: u64)
+}
+
+priv fn mac_wishes() -> Wishes needs { Cf, IconSys, CalendarSys, WishSys } {
+    if !(std.os.target() is .MacOs) { return Wishes {} }
+    let pool = Cf.pool_push()
+    defer Cf.pool_pop(pool)
+    let workspace = IconSys.shared_workspace(IconSys.workspace_class())
+    Wishes { less_motion: WishSys.less_motion(workspace) != 0, less_glass: WishSys.less_glass(workspace) != 0, more_contrast: WishSys.more_contrast(workspace) != 0, accent: mac_accent() }
+}
+
+priv fn mac_accent() -> Option<u32> needs { CalendarSys, WishSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let .Some(color) = WishSys.accent(WishSys.color_class()) else { return .None }
+    let .Some(c) = CalendarSys.in_space(color, CalendarSys.srgb(CalendarSys.space_class())) else { return .None }
+    .Some(hex_byte(CalendarSys.red(c)) << 16 | hex_byte(CalendarSys.green(c)) << 8 | hex_byte(CalendarSys.blue(c)))
+}
+
+priv fn hex_byte(part: f64) -> u32 { std.f64.round(std.num.clamp(part, 0.0, 1.0) * 255.0).to_u32() }
 
 priv fn asked(name: str, move args: Vec<str>) -> str needs { std.sys.Process } { try { run_ok(name, move args)?.trim().clone() } catch { Refused { .. } => "" } }
 
-/// macOS's Reduce Motion (kept only once it was turned on), GNOME's Animation Effects off, or Plasma's
-/// animation speed at Instant.
-pub fn less_motion() -> bool needs { std.sys.Process } {
-    if std.os.macos() { return asked("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) == "1" }
-    asked("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]) == "false"
+/// GNOME's settings, which Plasma mirrors in part, and Plasma's own.
+priv fn linux_wishes() -> Wishes needs { std.sys.Process } {
+    let still = asked("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]) == "false"
         || asked("kreadconfig6", ["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"]) == "0"
+    let plasma = asked("kreadconfig6", ["--file", "kdeglobals", "--group", "General", "--key", "AccentColor"])
+    // Without one of its own Plasma takes its colour scheme's.
+    if plasma.is_empty() { plasma = asked("kreadconfig6", ["--file", "kdeglobals", "--group", "Colors:Selection", "--key", "BackgroundNormal"]) }
+    Wishes {
+        less_motion: still
+        more_contrast: asked("gsettings", ["get", "org.gnome.desktop.a11y.interface", "high-contrast"]) == "true"
+        accent: if plasma_color(plasma) is .Some(rgb) { .Some(rgb) } else { gnome_color(asked("gsettings", ["get", "org.gnome.desktop.interface", "accent-color"])) }
+    }
 }
 
-/// macOS's Reduce Transparency. Linux's desktops have none to ask: one that blurs nothing gets no glass.
-pub fn less_glass() -> bool needs { std.sys.Process } { std.os.macos() && asked("defaults", ["read", "com.apple.universalaccess", "reduceTransparency"]) == "1" }
+/// `61,174,233`, as Plasma writes a colour.
+fn plasma_color(text: str) -> Option<u32> {
+    let parts = text.split(",")
+    if parts.len() < 3 { return .None }
+    let out: u32 = 0
+    for i in 0..3u64 {
+        let n = std.num.parse_u64(parts[i].trim()) ?? 256
+        if n > 255 { return .None }
+        out = out << 8 | n.to_u32()
+    }
+    .Some(out)
+}
+
+/// GNOME's accents by name, quoted as `gsettings` prints them.
+fn gnome_color(text: str) -> Option<u32> {
+    match text {
+        "'blue'" => .Some(0x3584e4), "'teal'" => .Some(0x2190a4), "'green'" => .Some(0x3a944a), "'yellow'" => .Some(0xc88800), "'orange'" => .Some(0xed5b00)
+        "'red'" => .Some(0xe62d42), "'pink'" => .Some(0xd56199), "'purple'" => .Some(0x9141ac), "'slate'" => .Some(0x6f8396), _ => .None
+    }
+}
+
+test "a desktop's accent reads as a colour" {
+    assert(plasma_color("61,174,233") == .Some(0x3daee9))
+    assert(plasma_color("61, 174,233,255") == .Some(0x3daee9))
+    for bad in ["", "61,174", "61,x,2", "300,0,0"] { assert(plasma_color(bad) is .None) }
+    assert(gnome_color("'teal'") == .Some(0x2190a4) && gnome_color("") is .None)
+}

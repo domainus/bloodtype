@@ -2,6 +2,12 @@
 /// manager. Each call waits for a short program, so call it on a worker.
 namespace bloodtype.os
 
+/// How long starting a program may take: the shell that does it ends at once.
+priv const START_MS: u64 = 10_000
+
+/// Runs `$1…` in the first terminal there is. Each has its own word for "the rest is the program".
+priv const IN_TERMINAL: str = "for t in xdg-terminal-exec konsole ptyxis gnome-terminal kitty alacritty foot wezterm xterm x-terminal-emulator; do command -v \"$$t\" >/dev/null 2>&1 || continue; case $$t in konsole|alacritty|xterm|x-terminal-emulator) set -- -e \"$$@\" ;; ptyxis|gnome-terminal) set -- -- \"$$@\" ;; wezterm) set -- start -- \"$$@\" ;; esac; setsid \"$$t\" \"$$@\" </dev/null >/dev/null 2>&1 & exit 0; done; exit 1"
+
 /// Opens the app at `path` (or brings it forward), handing it `file` (a path or URL) when given.
 pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
     if std.os.macos() {
@@ -14,9 +20,11 @@ pub fn launch(path: str, file: Option<str>) needs { std.sys.Fs, std.sys.Process 
     let words = split_exec(exec, file)
     if words.is_empty() { fail Refused { why: "${path} has an empty Exec line" } }
     if e.is_true("Terminal") {
-        let inside: Vec<str> = ["x-terminal-emulator", "-e"]
+        let inside: Vec<str> = ["-c", IN_TERMINAL, "sh"]
         inside.append_move(move words)
-        words = move inside
+        let ran = run(Program { name: "/bin/sh", args: move inside, timeout_ms: START_MS })?
+        if ran.status != 0 { fail Refused { why: "No terminal app is installed" } }
+        return
     }
     spawn_detached(words)?
 }
@@ -42,8 +50,7 @@ priv fn mac_open(move args: Vec<str>) needs { std.sys.Process } fails { Refused 
 /// Starts `words` in a session of its own, so it outlives Blood Type. A shell does the detaching and
 /// is reaped at once, leaving no zombie.
 priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {
-    let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "command -v \"$$1\" >/dev/null || exit 127; setsid \"$$@\" </dev/null >/dev/null 2>&1 &", "bloodtype"] { std.sys.arg(mut cmd, a) }
-    for w in words { std.sys.arg(mut cmd, w) }
-    try { let _ = std.sys.Process.run(cmd)? } catch { _ => fail Refused { why: "Can't start ${words[0]}" } }
+    let args: Vec<str> = ["-c", "command -v \"$$1\" >/dev/null || exit 126; setsid \"$$@\" </dev/null >/dev/null 2>&1 &", "sh"]
+    for w in words { args.push(w.clone()) }
+    if run(Program { name: "/bin/sh", args: move args, timeout_ms: START_MS })?.status != 0 { fail Refused { why: "`${words[0]}` is not installed" } }
 }

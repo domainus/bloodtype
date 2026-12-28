@@ -2,7 +2,7 @@
 namespace bloodtype
 
 fn widgets_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    kit.caption(look, mut v, "about", "Cards over root search while nothing is typed: ↑ from the first row reaches them. Up to three show.")
+    kit.caption(look, mut v, "about", "Cards over root search while nothing is typed: ↑ from the first row reaches them. Up to three show, and stay up to date while the launcher is open.")
     let all = widget_offers(s)
     if all.is_empty() && s.cards.is_empty() { kit.card(mut look, mut v, "none") { mut look, mut v => kit.note(look, mut v, "text", "No plugin offers a widget") }; return }
     let ground = kit.card_ground(look)
@@ -11,13 +11,14 @@ fn widgets_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             for i in 0..s.cards.len() {
                 let key = s.cards[i].key.clone()
                 let about = about_widget(all, key)
-                kit.setting(mut look, mut v, "on-${key}", kit.Words { title: s.cards[i].title.clone(), about, first: i == 0 }) { mut look, mut v =>
+                kit.plain_row(mut look, mut v, "on-${key}", i == 0, { mut look, mut v =>
+                    widget_words(s, key, s.cards[i].icon, s.cards[i].title, about, mut look, mut v)
                     if s.cards.len() > 1 {
-                        step_button(s, mut look, mut v, "arrow-up", "Move left", if i > 0 { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: true })) } else { .None }, ground)
-                        step_button(s, mut look, mut v, "arrow-down", "Move right", if i + 1 < s.cards.len() { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: false })) } else { .None }, ground)
+                        step_button(s, mut look, mut v, "arrow-left", "Move left", if i > 0 { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: true })) } else { .None }, ground)
+                        step_button(s, mut look, mut v, "arrow-right", "Move right", if i + 1 < s.cards.len() { Option.Some(Msg.Settings(.MoveWidget { key: key.clone(), left: false })) } else { .None }, ground)
                     }
                     kit.switch(look, mut v, "switch", true, .Some(.Settings(.Widget { key: key.clone(), on: false })), ground)
-                }
+                }, ICON_LEAD)
             }
         }
     }
@@ -27,12 +28,27 @@ fn widgets_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     kit.section(mut look, mut v, "Available") { mut look, mut v =>
         for n in 0..rest.len() {
             let o = all[rest[n]]
-            kit.setting(mut look, mut v, "off-${o.key}", kit.Words { title: o.info.title.clone(), about: o.info.description.clone() ?? (if o.plugin == o.info.title { "" } else { o.plugin.clone() }), first: n == 0 }) { mut look, mut v =>
+            let about = o.info.description.clone() ?? (if o.plugin == o.info.title { "" } else { o.plugin.clone() })
+            kit.plain_row(mut look, mut v, "off-${o.key}", n == 0, { mut look, mut v =>
+                widget_words(s, o.key, o.info.icon, o.info.title, about, mut look, mut v)
                 kit.switch(look, mut v, "switch", false, if full { .None } else { Option.Some(Msg.Settings(.Widget { key: o.key.clone(), on: true })) }, ground)
-            }
+            }, ICON_LEAD)
         }
     }
     if full { kit.caption(look, mut v, "full", "Turn one off to make room for another.") }
+}
+
+/// How far in a line's words start, after its icon.
+priv const ICON_LEAD: f32 = 40.0
+
+/// A widget's icon on a tile, and what it is.
+priv fn widget_words(s: State, key: str, raw: std.json.Value, title: str, about: str, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let own = plugin_icon(raw)
+    extension_tile(s, if own is .None { plugin_mark(s, parts(key).0) } else { own }, mut look, mut v, kit.card_ground(look))
+    v.col("words", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+        kit.label(look, mut v, "title", title, look.style.types.body, .Text, .Fill)
+        if !about.is_empty() { kit.paragraph(look, mut v, "about", about, look.style.types.caption, .SecondaryText) }
+    }
 }
 
 priv fn about_widget(all: [Offer], key: str) -> str {

@@ -1939,7 +1939,7 @@
         {
           "name": "value",
           "type": "string",
-          "doc": "The one thing to read at a glance, drawn large.",
+          "doc": "The one thing to read at a glance, drawn as large as it fits.",
           "optional": true
         },
         {
@@ -1961,9 +1961,15 @@
           "optional": true
         },
         {
+          "name": "tint",
+          "type": "Color",
+          "doc": "The bar's colour; the accent when left out.",
+          "optional": true
+        },
+        {
           "name": "image",
           "type": "Image",
-          "doc": "A picture at the card's left, such as a cover.",
+          "doc": "A picture at the card's left, such as a cover. A `symbol` instead stands large at the right, beside the value.",
           "optional": true
         },
         {

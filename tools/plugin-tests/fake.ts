@@ -16,7 +16,7 @@ export function load(id: string, services: Services, prefs: Record<string, unkno
         Toast: { Show: () => {} },
         ...services,
     };
-    const ctx = { GetService: (n: string) => all[n] ?? {}, AddCommand: add, AddView: add, AddBackgroundTask: add, AddPreference: () => {} };
+    const ctx = { GetService: (n: string) => all[n] ?? {}, AddCommand: add, AddWidget: add, AddView: add, AddBackgroundTask: add, AddPreference: () => {} };
     require(`../../plugins/${id}/init.js`)(ctx);
     return { added, store };
 }

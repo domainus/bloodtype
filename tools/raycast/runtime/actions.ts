@@ -132,10 +132,17 @@ function action(node: Node, panel: Panel): any {
   }
 }
 
+/** A file URL as a path; one that was never encoded as it is. */
+function filePath(url: string): string {
+  const path = url.replace(/^file:(\/\/(localhost)?)?/i, "");
+  try { return decodeURIComponent(path); } catch { return path; }
+}
+
 export async function openTarget(target: string, app?: string): Promise<void> {
   if (isDeeplink(target)) return followDeeplink(target);
   if (app) return host.call("Open", "With", target, app);
-  return host.call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target.replace(/^file:\/\//, ""));
+  if (/^file:/i.test(target)) return host.call("Open", "Path", filePath(target));
+  return host.call("Open", /^[a-z][a-z0-9+.-]+:/i.test(target) ? "Url" : "Path", target);
 }
 
 function list(nodes: Node[], panel: Panel, inSubmenu: boolean): any[] {

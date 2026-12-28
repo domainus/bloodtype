@@ -68,7 +68,8 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Char('b'), control, .Key(.Left))
         v.key(.Char('f'), control, .Key(.Right))
     }
-    if s.phase is .Open(_) | .Widget(_) {
+    // Not those of a row the compact window hides.
+    if s.phase is .Open(_) | .Widget(_) && !folds(s) {
         let actions = row_actions(s)
         for i in 0..actions.len() {
             if actions[i].shortcut is .Some(chord) {

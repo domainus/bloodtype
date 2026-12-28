@@ -1,21 +1,39 @@
-/// The `bloodtype://` links macOS hands the app (`CFBundleURLTypes` in its Info.plist), as Apple events
-/// on the main thread. On Linux the desktop starts `bloodtype URL` instead, which passes the link on
-/// over the control socket.
+/// What macOS hands the app on the main thread: `bloodtype://` links (`CFBundleURLTypes` in its
+/// Info.plist) as Apple events, text from other apps' Services menus (`mac_services.blood`), and word
+/// that the accessibility display settings changed. On Linux the desktop starts `bloodtype URL` instead,
+/// which passes the link on over the control socket.
 namespace bloodtype.os
 
 @derive(Copy, Eq)
 pub struct LinkPort { pipe: Pipe }
 
+@derive(Eq, Show)
+pub enum Handed {
+    Link { url: str }
+    /// The user picked one of Blood Type's services on selected text.
+    Service { does: ServiceKind, text: str }
+    /// Ask `Display.wishes` again.
+    Wishes
+}
+
+@derive(Copy, Eq, Show)
+pub enum ServiceKind { Ask, Search }
+
+priv const LINKED: u32 = 1
+const SERVICE_ASK: u32 = 2
+const SERVICE_SEARCH: u32 = 3
+priv const WISHED: u32 = 4
+
 pub shareable service Links {
     /// Main thread, and before the app opens its first window.
     fn open() -> LinkPort fails { Refused }
-    /// Waits for the next link, or `.None` once closed: call it on a worker of its own.
-    fn next(port: LinkPort) -> Option<str>
+    /// Waits for the next one, or `.None` once closed: call it on a worker of its own.
+    fn next(port: LinkPort) -> Option<Handed>
     /// Main thread.
     fn close(port: LinkPort)
 }
 
-pub layer Links.Native: Links needs { AeSys, std.os.Libc, std.sys.Net } {
+pub layer Links.Native: Links needs { Cf, ObserveSys, IconSys, ServeSys, AeSys, std.os.Libc, std.sys.Net } {
     fn open() -> LinkPort fails { Refused } {
         if !(std.os.target() is .MacOs) { fail Refused { why: "Links come over the command line here" } }
         let pipe = pipe_open()?
@@ -25,11 +43,14 @@ pub layer Links.Native: Links needs { AeSys, std.os.Libc, std.sys.Net } {
             close_raw(pipe.read)
             fail Refused { why: "macOS wouldn't hand over links" }
         }
+        offer_services(pipe)
+        let _ = observe(workspace_center(), "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", pipe, WISHED)
         LinkPort { pipe }
     }
-    fn next(port: LinkPort) -> Option<str> {
+    fn next(port: LinkPort) -> Option<Handed> {
         let .Some(m) = pipe_next(port.pipe) else { close_raw(port.pipe.read); return .None }
-        .Some(std.text.from_utf8_lossy(m.body))
+        let text = std.text.from_utf8_lossy(m.body)
+        .Some(match m.kind { SERVICE_ASK => .Service { does: .Ask, text }, SERVICE_SEARCH => .Service { does: .Search, text }, WISHED => .Wishes, _ => .Link(text) })
     }
     fn close(port: LinkPort) {
         if std.os.target() is .MacOs { let _ = AeSys.remove(GET_URL, GET_URL, AeSys.link_handler(), 0) }
@@ -60,7 +81,7 @@ pub fn on_link(event: Option<Ref>, _reply: Option<Ref>, data: Option<Ref>) -> i1
         let text: [u8; 4200] = [0u8; 4200]
         let size: i64 = 0
         if AeSys.parameter(event, DIRECT, UTF8, .None, mut text[0..ROOM], ROOM.to_i64(), mut size) == 0 && size > 0 {
-            pipe_send(Pipe { read: -1, write: data.raw.to_i32() }, 1, text[0..std.num.min(size.to_u64(), ROOM)])
+            pipe_send(Pipe { read: -1, write: data.raw.to_i32() }, LINKED, text[0..std.num.min(size.to_u64(), ROOM)])
         }
         0
     }

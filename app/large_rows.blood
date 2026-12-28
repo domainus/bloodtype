@@ -27,7 +27,7 @@ fn large_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64,
     let ends: Vec<u64> = []
     let ends_w: f32 = 0.0
     for k in 0..accessories.len() {
-        if date is .None { if accessories[k].content is .Date(ms) { date = .Some(ago(ms, s.now_ms.to_f64())); continue } }
+        if date is .None { if accessories[k].content is .Date(ms) { date = .Some(ago(ms, s.now_ms.to_f64(), s.ai.zone)); continue } }
         ends.push(k)
         ends_w += 8.0 + large_end_w(accessories[k], mut look, mut v)
     }
@@ -60,19 +60,19 @@ fn large_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64,
 
 priv fn at_left(left: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }
 
-priv fn end_text(a: bloodtype.views.Accessory, now_ms: u64) -> str {
-    match a.content { .Text(t) | .Tag(t) => t.clone(), .Date(ms) => ago(ms, now_ms.to_f64()), .Keys(keys) => std.text.join(keys, ""), .None => "" }
+priv fn end_text(a: bloodtype.views.Accessory, now_ms: u64, zone: i64) -> str {
+    match a.content { .Text(t) | .Tag(t) => t.clone(), .Date(ms) => ago(ms, now_ms.to_f64(), zone), .Keys(keys) => std.text.join(keys, ""), .None => "" }
 }
 
 priv fn large_end_w(a: bloodtype.views.Accessory, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
-    let text = end_text(a, 0)
+    let text = end_text(a, 0, 0)
     let w = look.texts.widths.of(mut v, text, COUNT)
     (if a.icon is .None { 0.0 } else { 14.0 }) + (if a.content is .Tag(_) { std.num.max(std.f32.ceil(w) + 12.0, COUNT_H) } else { w })
 }
 
 priv fn large_end(s: State, a: bloodtype.views.Accessory, ground: ui.Color, picked: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
-    let text = end_text(a, s.now_ms)
+    let text = end_text(a, s.now_ms, s.ai.zone)
     if a.content is .Tag(_) {
         // A count, solid as on an app's icon.
         let fill = kit.color(ink | 0xff)

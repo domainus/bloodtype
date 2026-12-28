@@ -45,6 +45,8 @@ pub fn subheading_of(s: State, row: bloodtype.launcher.Row) -> str {
 pub fn push(mut s: State, move frame: Frame, mut cmds: ui.Cmds<Msg>) {
     // A hotkey or the command line can ask for a view while the panel is away.
     if s.phase is .Hidden { dispatch(mut s, .Summon, mut cmds) }
+    frame.id = s.plugins.next
+    s.plugins.next += 1
     s.stack.push(move frame)
     // A search the screen below still waited to ask for isn't this one's.
     s.host.search += 1
@@ -58,7 +60,9 @@ pub fn pop(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let gone = try { s.stack.pop()? } catch { std.NotFound { .. } => return }
     s.host.search += 1
     s.query.set(gone.saved_query)
-    dispatch(mut s, .Popped(gone.saved_row), mut cmds)
+    let row = gone.saved_row
+    keep_drafts(mut s, move gone)
+    dispatch(mut s, .Popped(row), mut cmds)
     // The view underneath may be stale (a form above it saved something): its rows stay until the
     // new ones land.
     render(mut s, .Render)

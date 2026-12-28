@@ -52,6 +52,16 @@ pub enum WidgetMsg {
     /// Card `at` was clicked, or button `action` on it.
     Click { at: u64 }
     Act { at: u64, action: u64 }
+    /// The clock, while cards show.
+    Tick
+}
+
+/// How often the clock looks at the cards, and the soonest it asks one again.
+priv const LIVE_S: f64 = 10.0
+
+/// Cards stay true while they show: a song that changes, a meeting that nears.
+pub fn cards_clock(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    if !(s.phase is .Hidden) && !cards_showing(s).is_empty() { sh.every("widgets", std.time.millis(10_000), .Widget(.Tick)) }
 }
 
 pub fn load_cards(store: bloodtype.store.Store) -> Vec<Card> needs { std.sys.Fs } {
@@ -116,12 +126,16 @@ pub fn Card.is_old(c: Card, seconds: f64, now_ms: u64) -> bool {
 }
 
 /// The launcher opens, or a plugin's widgets are new: asks each card whose data is old.
-pub fn refresh_cards(mut s: State) {
+pub fn refresh_cards(mut s: State) { ask_old_cards(mut s, false) }
+
+/// `live`: the launcher shows already, so one that just failed waits for the next open.
+priv fn ask_old_cards(mut s: State, live: bool) {
     for i in 0..s.cards.len() {
+        if live && s.cards[i].failed is .Some(_) { continue }
         let .Some(info) = offer(s, s.cards[i].key) else { continue }
         s.cards[i].title = info.title.clone()
         s.cards[i].icon = info.icon.clone()
-        if s.cards[i].is_old(info.seconds, s.now_ms) && s.cards[i].asking is .Idle { step_card(mut s, i, .Wanted) }
+        if s.cards[i].is_old(if live { std.num.max(info.seconds, LIVE_S) } else { info.seconds }, s.now_ms) && s.cards[i].asking is .Idle { step_card(mut s, i, .Wanted) }
     }
 }
 
@@ -270,11 +284,11 @@ pub fn run_card(mut s: State, does: bloodtype.launcher.WidgetDoes, mut cmds: ui.
 
 pub fn widget_step(mut s: State, msg: WidgetMsg, mut cmds: ui.Cmds<Msg>) {
     let count = cards_showing(s).len()
-    let at = match msg { .Click(at) | .Act { at, .. } => at }
+    let at = match msg { .Tick => { ask_old_cards(mut s, true); return }, .Click(at) | .Act { at, .. } => at }
     dispatch(mut s, .ToWidgets { index: at, count }, mut cmds)
     if !(s.phase is .Widget(_)) { return }
     let actions = card_actions(s)
-    let n = match msg { .Click(_) => 0, .Act { action, .. } => action }
+    let n = match msg { .Act { action, .. } => action, _ => 0 }
     if n < actions.len() { if actions[n].does is .Widget(does) { run_card(mut s, does.clone(), mut cmds) } }
 }
 

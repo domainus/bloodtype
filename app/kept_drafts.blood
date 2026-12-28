@@ -1,0 +1,67 @@
+/// Messages half written: what a conversation held when its view went away, for when it comes back. A
+/// click in another app closes the launcher, and mustn't take what was typed with it.
+namespace bloodtype
+
+/// Views whose drafts are kept, the newest last.
+priv const MOST_KEPT: u64 = 24
+
+/// The messages begun in one view.
+pub struct KeptDrafts { pub view: str, pub drafts: Vec<Begun> }
+
+/// Tells the view of `f` from every other: its plugin's, with the same props.
+fn Frame.draft_key(f: Frame) -> str {
+    match f.source { .Plugin { plugin, view_id } => "${plugin}/${view_id} ${std.json.encode<std.json.Value>(f.props)}", _ => "" }
+}
+
+/// Keeps what `f` holds as it goes away.
+fn keep_drafts(mut s: State, move f: Frame) {
+    f.keep_draft(f.selection.clone(), f.composer.value.clone())
+    let key = f.draft_key()
+    if key.is_empty() { return }
+    s.host.drafts.retain { d => d.view != key }
+    if f.drafts.is_empty() { return }
+    s.host.drafts.push(KeptDrafts { view: key, drafts: std.mem.replace(mut f.drafts, []) })
+    if s.host.drafts.len() > MOST_KEPT { try { let _ = s.host.drafts.remove(0)? } catch { std.NotFound { .. } => {} } }
+}
+
+/// Puts back what was being written in frame `depth`, which just landed.
+fn restore_drafts(mut s: State, depth: u64) {
+    let key = s.stack[depth].draft_key()
+    let kept: Vec<Begun> = []
+    for d in s.host.drafts { if d.view == key { kept = [Begun { item: b.item.clone(), text: b.text.clone() } for b in d.drafts] } }
+    if kept.is_empty() { return }
+    s.host.drafts.retain { d => d.view != key }
+    let now = s.stack[depth].selection.clone()
+    for b in kept { if b.item == now && s.stack[depth].composer.value.is_empty() { s.stack[depth].composer.set(b.text) } }
+    s.stack[depth].drafts = move kept
+}
+
+/// A message the plugin refused goes back where it was written, unless something new is there: to frame
+/// `frame`, or with that gone to view `view`'s drafts.
+fn give_back(mut s: State, frame: u64, view: str, item: Option<str>, text: str) {
+    if frame_at(s, frame) is .Some(depth) {
+        if s.stack[depth].selection == item {
+            if s.stack[depth].composer.value.is_empty() { s.stack[depth].composer.set(text) }
+        } else if !s.stack[depth].drafts.any({ d => d.item == item }) { s.stack[depth].keep_draft(item, text) }
+        return
+    }
+    let begun = Begun { item: item.clone(), text: text.clone() }
+    for i in 0..s.host.drafts.len() {
+        if s.host.drafts[i].view != view { continue }
+        if !s.host.drafts[i].drafts.any({ d => d.item == item }) { s.host.drafts[i].drafts.push(begun) }
+        return
+    }
+    s.host.drafts.push(KeptDrafts { view: view.clone(), drafts: [begun] })
+}
+
+/// Closes every view over root search.
+fn clear_stack(mut s: State) { for f in move std.mem.replace(mut s.stack, []) { keep_drafts(mut s, move f) } }
+
+/// Where frame `id` is in the stack, if it is still there.
+fn frame_at(s: State, id: u64) -> Option<u64> {
+    for i in 0..s.stack.len() { if s.stack[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The frame showing; 0 in root search.
+fn top_frame(s: State) -> u64 { if s.stack.is_empty() { 0 } else { s.stack[s.stack.len() - 1].id } }

@@ -13,7 +13,9 @@ pub struct WidgetData {
     pub lines: Vec<str> = []
     /// From 0 to 1.
     pub progress: Option<f64> = .None
-    /// Stands at the card's left (a cover, a sky).
+    /// The progress bar's colour, in place of the accent.
+    pub tint: Option<bloodtype.catalog.Color> = .None
+    /// A picture stands at the card's left (a cover), a symbol at its right (a sky).
     pub image: bloodtype.catalog.Icon = .None
     /// A time, drawn from now ("in 12m"), in ms since 1970.
     pub date: Option<f64> = .None
@@ -42,7 +44,7 @@ pub fn WidgetData.from_json(v: std.json.Value) -> WidgetData fails { BadView } {
     WidgetData {
         title: brief(text(v, "title")?), value: brief(text(v, "value")?), subtitle: brief(text(v, "subtitle")?)
         lines: [brief(.Some(l.clone())) ?? "" for l in lines]
-        progress, image: icon(v, "image")?, date: number(v, "date")?, expires: number(v, "expires")?, actions
+        progress, tint: color(v, "tint")?, image: icon(v, "image")?, date: number(v, "date")?, expires: number(v, "expires")?, actions
     }
 }
 

@@ -430,6 +430,7 @@ What `BloodType.Run(command, args)` may send: Blood Type's own commands, the sam
 | `theme.appearance` | `bloodtype` | `done`, `unchanged` | Follow the system's appearance, or always show light or dark. |
 | `theme.motion` | `bloodtype` | `done`, `unchanged` | Follow the system's Reduce Motion, or always move fully, less (fades only) or not at all. |
 | `theme.glass` | `bloodtype` | `done`, `unchanged` | Liquid Glass unless the system asks for less transparency, clearer glass, or solid windows. |
+| `theme.accent` | `bloodtype` | `done`, `unchanged` | The theme's own accent colour, or the one picked in the system's settings. |
 | `theme.show` | nothing | `theme` | A theme as it draws (the one showing when left out): every colour, style setting and text style, and your changes to it. |
 | `theme.change` | `bloodtype` | `done`, `unchanged` | Change only what KEY names in the theme showing (a colour like accent, a style setting like row_height, a text style like row); VALUE is JSON, else text. |
 | `theme.reset` | `bloodtype` | `done`, `unchanged` | Drop every change to a theme (the one showing when left out), so it looks as it comes. |
@@ -1102,11 +1103,12 @@ What a widget's card shows. Text stays on one line and is cut where the card end
 | Field | Type | Description |
 |---|---|---|
 | `title?` | `string` | The heading, in place of the widget's title. |
-| `value?` | `string` | The one thing to read at a glance, drawn large. |
+| `value?` | `string` | The one thing to read at a glance, drawn as large as it fits. |
 | `subtitle?` | `string` | A quieter line under it. |
 | `lines?` | `string[]` | Up to three small lines, for a card that is a short list. A card has room for a `value`, a `subtitle` and one line, or for three lines. |
 | `progress?` | `number` | From 0 to 1, drawn as a bar at the card's foot. |
-| `image?` | `Image` | A picture at the card's left, such as a cover. |
+| `tint?` | `Color` | The bar's colour; the accent when left out. |
+| `image?` | `Image` | A picture at the card's left, such as a cover. A `symbol` instead stands large at the right, beside the value. |
 | `date?` | `number` | A moment (ms since the epoch) drawn from now at the card's top right: "in 12m", "3h". |
 | `expires?` | `number` | A moment (ms since the epoch) from which the data no longer holds: the card stays empty until `render` answered again. |
 | `actions?` | `ActionSpec[]` | Up to three. The first runs on ↵ and on a click; those with an icon also draw as buttons. Every kind but Submenu, PickDate and ToggleQuickLook. |

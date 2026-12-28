@@ -22,7 +22,7 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [Focus](https://manual.raycast.com/focus) | New: apps and websites, categories, history. It can't read Firefox's tabs | Apps only |
 | [Screenshots](https://manual.raycast.com/screenshots) | New: browse, and search the text in them | Yes |
 | [Translate](https://manual.raycast.com/translate) | New: through Quick AI or a LibreTranslate server of yours | Yes |
-| [Widgets](https://manual.raycast.com/widgets) | New: next event, now playing, weather, focus | Yes |
+| [Widgets](https://manual.raycast.com/widgets) | New: next event, now playing, weather, focus, battery, disk and memory, Caffeinate, stocks | Yes |
 | [Auto Quit](https://manual.raycast.com/auto-quit) | New: 5 minutes to 8 hours for each app, set from the app's row too. It waits while the app plays or records (macOS 14.2) | No |
 | Coffee, an extension | Built in as Caffeinate: until you turn it off, for a time, until a time, or while an app runs | Yes, by `systemd-inhibit` |
 | Deeplinks | New: `bloodtype://`, which asks before it runs anything | While Blood Type is running |

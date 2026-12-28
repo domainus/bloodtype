@@ -1,0 +1,44 @@
+/// Blood Type's entries in every other app's Services menu (the right-click menu and the app's own), which
+/// hand it the selected text without any permission. The Info.plist names them (`NSServices`); macOS
+/// then calls `bloodtypeService:userData:error:` of the object given here, on the main thread.
+namespace bloodtype.os
+
+@target(os: "macos")
+pub shareable extern service ServeSys {
+    fn add(class: Ref, selector: Ref, work: std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    @c_symbol("bloodtype_os_service") fn work() -> std.ffi.CFn<fn(Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>, Option<Ref>) -> ()>
+    @objc_class("NSApplication") fn app_class() -> Ref
+    @objc("sharedApplication") fn app(class: Ref) -> Ref
+    @objc("setServicesProvider:") fn provide_with(app: Ref, object: Ref)
+    @objc("stringForType:") fn string(board: Ref, kind: Ref) -> Option<Ref>
+}
+
+/// More than anyone asks about at once; the rest is left out.
+priv const SERVED_TEXT: u64 = 200_000
+
+/// Tells `pipe` what is picked, from now until the app quits.
+fn offer_services(pipe: Pipe) needs { Cf, ObserveSys, ServeSys } {
+    if !(std.os.target() is .MacOs) { return }
+    let .Some(class) = ObserveSys.new_class(ObserveSys.object_class(), c"BloodTypeServices", 0) else { return }
+    // Nothing back; itself, the selector, the pasteboard, the user data, and where an error would go.
+    let _ = ServeSys.add(class, ObserveSys.selector(c"bloodtypeService:userData:error:"), ServeSys.work(), c"v@:@@^@")
+    ObserveSys.register(class)
+    let .Some(object) = ObserveSys.create(class, 8) else { return }
+    poke(ObserveSys.memory(object), 0, pipe.write.to_u64())
+    ServeSys.provide_with(ServeSys.app(ServeSys.app_class()), object)
+}
+
+@c_fn("bloodtype_os_service")
+pub fn on_service(object: Option<Ref>, _selector: Option<Ref>, board: Option<Ref>, which: Option<Ref>, _error: Option<Ref>) {
+    if !(std.os.target() is .MacOs) { return }
+    let (.Some(me), .Some(board)) = (object, board) else { return }
+    provide { Cf, ObserveSys, ServeSys, std.os.Libc } {
+        let pool = Cf.pool_push()
+        defer Cf.pool_pop(pool)
+        let .Some(text) = text_of(ServeSys.string(board, ns(TEXT))) else { return }
+        let end = std.num.min(text.len(), SERVED_TEXT)
+        while !text.is_char_boundary(end) { end -= 1 }
+        let kind = if text_of(which) == .Some("search") { SERVICE_SEARCH } else { SERVICE_ASK }
+        pipe_send(Pipe { read: -1, write: peek(ObserveSys.memory(me), 0).to_i32() }, kind, text[0..end])
+    }
+}

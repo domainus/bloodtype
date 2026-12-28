@@ -8,8 +8,14 @@ const REMINDERS = { None: null, "When it starts": 0, "5 minutes before": 5, "10 
 /** An event doesn't say what reminders it has. */
 const KEEP = "As it is";
 
-/** A calendar as the form lists it. @param {CalendarInfo} c */
-const named = (c) => `${c.title} · ${c.source}`;
+/** The calendars as a form lists them: two of one name are told apart by a number. @param {CalendarInfo[]} calendars @returns {string[]} */
+function names(calendars) {
+    const all = calendars.map((c) => `${c.title} · ${c.source}`);
+    return all.map((name, i) => {
+        const before = all.slice(0, i).filter((n) => n === name).length;
+        return before ? `${name} (${before + 1})` : name;
+    });
+}
 
 /** The last moment that is still the event's: an all-day one may end at the next midnight. @param {CalendarEvent} e */
 const lastOf = (e) => (e.allDay ? Math.max(e.start, e.end - 1) : e.end);
@@ -30,14 +36,15 @@ const linked = (text) => (!text || /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `h
 function fields(calendars, e, errors, now) {
     const half = 30 * MINUTE;
     const start = e ? e.start : Math.ceil(now / half) * half;
-    const own = e && calendars.find((c) => c.id === e.calendar);
+    const listed = names(calendars);
+    const own = e ? calendars.findIndex((c) => c.id === e.calendar) : -1;
     /** @type {FormField[]} */
     const all = [
         { id: "title", title: "Title", type: "text", placeholder: "Lunch with Sam", value: e ? e.title : "", error: errors.title, autoFocus: true },
         { id: "allDay", title: "All Day", type: "checkbox", placeholder: "It takes whole days", value: !!(e && e.allDay) },
         { id: "start", title: "Starts", type: "datetime", value: local.iso(start), error: errors.start },
         { id: "end", title: "Ends", type: "datetime", value: local.iso(e ? lastOf(e) : start + 2 * half), error: errors.end },
-        { id: "calendar", title: "Calendar", type: "dropdown", options: calendars.map(named), value: named(own || calendars[0]), storeValue: !e, error: errors.calendar },
+        { id: "calendar", title: "Calendar", type: "dropdown", options: listed, value: listed[Math.max(own, 0)], storeValue: !e, error: errors.calendar },
         { id: "location", title: "Location", type: "text", value: (e && e.location) || "" },
         { id: "url", title: "Link", type: "text", placeholder: "https://", value: (e && e.url) || "" },
         { id: "reminder", title: "Reminder", type: "dropdown", options: [...(e ? [KEEP] : []), ...Object.keys(REMINDERS)], value: e ? KEEP : "None", storeValue: !e },
@@ -57,7 +64,7 @@ function read(values, calendars, e) {
     const errors = {};
     const text = (/** @type {string} */ id) => String(values[id] || "").trim();
     const allDay = values.allDay === true;
-    const calendar = calendars.find((c) => named(c) === values.calendar);
+    const calendar = calendars[names(calendars).indexOf(values.calendar)];
     const [from, to] = [moment(values.start), moment(values.end)];
     if (!text("title")) errors.title = "It needs a title";
     if (!isFinite(from)) errors.start = "Give a day and time";
@@ -82,4 +89,4 @@ function read(values, calendars, e) {
     return { errors, draft };
 }
 
-module.exports = { fields, read, named, REMINDERS, KEEP };
+module.exports = { fields, read, names, REMINDERS, KEEP };

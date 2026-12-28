@@ -336,7 +336,7 @@ pub fn keep_photo(session: bloodtype.platform.Session, picture: bloodtype.os.Pic
         // The clipboard takes pictures as files; the runtime folder is this user's alone.
         let file = "${session.runtime}/bloodtype-photo.png"
         write_photo(file, bytes)?
-        bloodtype.os.Clipboard.write_image(session, file)?
+        bloodtype.os.Clipboard.write_image(session, file, false)?
         return file
     }
     if session.pictures.is_empty() { fail bloodtype.os.Refused { why: "there's no Pictures folder" } }

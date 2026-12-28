@@ -63,6 +63,8 @@ Package {
             "EKAlarm", "EKEvent", "addAlarm:", "alarmWithRelativeOffset:", "calendarWithIdentifier:", "eventWithEventStore:"
             "hasRecurrenceRules", "removeEvent:span:commit:error:", "saveEvent:span:commit:error:", "setAlarms:"
             "setAllDay:", "setCalendar:", "setEndDate:", "setLocation:", "setNotes:", "setStartDate:", "setURL:"
+            "NSColor", "NSHapticFeedbackManager", "accessibilityDisplayShouldIncreaseContrast", "accessibilityDisplayShouldReduceMotion"
+            "accessibilityDisplayShouldReduceTransparency", "controlAccentColor", "defaultPerformer", "performFeedbackPattern:performanceTime:", "setServicesProvider:"
             "NSImage", "NSMenu", "NSMenuItem", "NSStatusBar", "addItem:", "alloc", "button", "initWithContentsOfFile:"
             "removeStatusItem:", "separatorItem", "setAction:", "setAutoenablesItems:", "setEnabled:", "setImage:"
             "setImagePosition:", "setMenu:", "setSize:", "setTag:", "setTarget:", "setTemplate:", "setToolTip:"

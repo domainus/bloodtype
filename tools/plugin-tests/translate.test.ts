@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { CODES, NAMES, named, prompt, read, split } from "../../plugins/translate/languages.js";
+import { CODES, NAMES, prompt, read, split } from "../../plugins/translate/languages.js";
 import * as libre from "../../plugins/translate/libre.js";
 
-test("a language is named by its name or its start", () => {
-  expect(["german", "jap", "Port"].map(named)).toEqual(["German", "Japanese", "Portuguese"]);
-  expect(["de", "klingon"].map(named)).toEqual([undefined, undefined]);
+test("a sentence that ends like a language stays whole", () => {
+  expect(split("sail the ship to port")).toEqual({ text: "sail the ship to port" });
+  expect(split("give food to cat")).toEqual({ text: "give food to cat" });
+  expect(split("hello in Chinese").to).toBe("Chinese (Simplified)");
 });
 
 test("typed text may end with its language", () => {

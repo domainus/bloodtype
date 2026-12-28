@@ -1,0 +1,66 @@
+/// What the system asks of the colours: its own accent in place of the theme's, and more contrast.
+namespace bloodtype.kit
+
+/// Whose accent colour buttons, links and the picked row have.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Accent {
+    @std.Json(rename_all: "lowercase") Theme
+    /// The one picked in the system's settings; the theme's where there is none.
+    System
+}
+
+pub fn Accent.title(a: Accent) -> str { match a { .Theme => "Theme", .System => "System" } }
+
+/// The choice `word` names, in any case.
+pub fn Accent.parse(word: str) -> Option<Accent> {
+    match std.text.lower(word.trim()) { "theme" => .Some(.Theme), "system" => .Some(.System), _ => .None }
+}
+
+/// The palette with `rgb` (`0xRRGGBB`) wherever it has its accent, each as see-through as it was.
+pub fn Palette.accented(p: Palette, rgb: u32) -> Palette {
+    let own = p.rgba(.Accent) >> 8
+    let out = p
+    for token in [Token.Accent, .Focus, .Selection] { if p.rgba(token) >> 8 == own { out.set(token, rgb << 8 | p.rgba(token) & 0xff) } }
+    out
+}
+
+/// The palette for eyes that need more: quiet text is louder, and lines and fills twice as solid.
+pub fn Palette.sharpened(p: Palette) -> Palette {
+    let out = p
+    out.set(.TertiaryText, p.rgba(.SecondaryText))
+    out.set(.SecondaryText, mixed(p.rgba(.SecondaryText), p.rgba(.Text), 0.6))
+    for token in [Token.Border, .Separator, .Control, .Selection] {
+        let rgba = p.rgba(token)
+        out.set(token, rgba & 0xffff_ff00 | std.num.min((rgba & 0xff) * 2, 255))
+    }
+    out
+}
+
+/// `a` with `k` of `b` in it, by each channel.
+priv fn mixed(a: u32, b: u32, k: f32) -> u32 {
+    let out: u32 = 0
+    for i in 0..4u32 {
+        let shift = 24 - 8 * i
+        let (x, y) = ((a >> shift & 0xff).to_f32(), (b >> shift & 0xff).to_f32())
+        out = out << 8 | std.f32.round(x + (y - x) * k).to_u32()
+    }
+    out
+}
+
+test "the system's accent takes the place of the theme's, and of nothing else" {
+    let p = Palette.base(.Dark)
+    let blue = p.accented(0x007aff)
+    assert(blue.rgba(.Accent) == 0x007affff && blue.rgba(.Selection) == 0x007aff40 && blue.rgba(.Focus) == 0x007affb3)
+    assert(blue.rgba(.Red) == p.rgba(.Red) && blue.rgba(.Text) == p.rgba(.Text))
+    // A theme whose picked row isn't its accent's keeps it.
+    p.set(.Selection, 0xffffff20)
+    assert(p.accented(0x007aff).rgba(.Selection) == 0xffffff20)
+}
+
+test "more contrast brings quiet text nearer to loud" {
+    for a in [Appearance.Dark, .Light] {
+        let (p, q) = (Palette.base(a), Palette.base(a).sharpened())
+        assert(q.rgba(.TertiaryText) == p.rgba(.SecondaryText) && q.rgba(.SecondaryText) != p.rgba(.SecondaryText))
+        assert(q.rgba(.Separator) & 0xff == 2 * (p.rgba(.Separator) & 0xff))
+    }
+}

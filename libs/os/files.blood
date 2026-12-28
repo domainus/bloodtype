@@ -110,14 +110,12 @@ pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str
     let until = std.sys.Clock.now() + SEARCH_NS
     if !std.os.macos() {
         // `--` last: a name may start with a dash.
-        let args: Vec<str> = ["-i", "-b", "-l", "${MOST_LINES}", "--", text.clone()]
-        let lines = try { first_lines("plocate", args, until, stop)? } catch {
-            Refused { .. } => try { first_lines("locate", args, until, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate`: run Set Up Linux Tools" } }
+        let args: Vec<str> = ["-i", "-b", "--", text.clone()]
+        // It knows the whole disk, so its first lines may all be the system's: only the user's count.
+        let lines = try { first_lines("plocate", args, until, scope, stop)? } catch {
+            Refused { .. } => try { first_lines("locate", args, until, scope, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate`: run Set Up Linux Tools" } }
         }
-        for line in lines {
-            let path = usual_path(line, scope.folders)
-            if scope.folders.any({ f => within(path, f) }) { keep(path, scope, mut found) }
-        }
+        for line in lines { keep(usual_path(line, scope.folders), scope, mut found) }
         return found
     }
     for tier in TIERS {
@@ -126,7 +124,7 @@ pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str
         let args: Vec<str> = []
         for f in scope.folders { args.push("-onlyin"); args.push(f.clone()) }
         args.push(tier.predicate(text))
-        for line in first_lines("/usr/bin/mdfind", args, std.num.min(now + TIER_NS, until), stop)? { keep(line, scope, mut found) }
+        for line in first_lines("/usr/bin/mdfind", args, std.num.min(now + TIER_NS, until), scope, stop)? { keep(line, scope, mut found) }
         // Nothing a looser question finds would rank above a full list of exact names.
         if tier is .Exact && found.len() >= want { break }
     }
@@ -145,9 +143,9 @@ priv fn keep(path: str, scope: FileScope, mut found: Vec<str>) {
 /// The index of the home folder that `plugins/linux-tools` keeps where the system has none.
 priv const OWN_INDEX: str = "db=\"$${XDG_DATA_HOME:-$$HOME/.local/share}/bloodtype/files.db\"; if [ \"$$0\" = plocate ] && [ -r \"$$db\" ]; then set -- -d \"$$db\" \"$$@\"; fi; "
 
-/// What `name` prints, up to `MOST_LINES`, until it ends, `until` passes or `stop` says so. It is
-/// stopped however this answers.
-priv fn first_lines(name: str, args: [str], until: u64, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
+/// The files `name` prints that are in `scope`, up to `MOST_LINES`, until it ends, `until` passes or
+/// `stop` says so. It is stopped however this answers.
+priv fn first_lines(name: str, args: [str], until: u64, scope: FileScope, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
     let cmd = std.sys.command("/bin/sh")
     for a in ["-c", "command -v \"$$0\" >/dev/null 2>&1 || exit 127; ${OWN_INDEX}exec \"$$0\" \"$$@\" 2>/dev/null", name.clone()] { std.sys.arg(mut cmd, a) }
     for a in args { std.sys.arg(mut cmd, a) }
@@ -155,16 +153,16 @@ priv fn first_lines(name: str, args: [str], until: u64, stop: || -> bool) -> Vec
     how.stdin = .Null
     let child = try { std.sys.spawn_io(cmd, how)? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't start ${name}" } }
     let printed = std.bytes.Bytes.new()
-    let (lines, ended): (u64, bool) = (0, false)
-    while lines < MOST_LINES && !stop() {
+    let ended = false
+    let out: Vec<str> = []
+    while out.len() < MOST_LINES && !stop() {
         let now = std.sys.Clock.now()
         if now >= until { break }
-        let before = printed.len()
         let got = try { child.read_stdout_within(mut printed, std.num.min(until - now, 20_000_000))? } catch {
             std.sys.IoError { kind, .. } => { if kind is .TimedOut { continue }; 0 }
         }
         if got == 0 { ended = true; break }
-        for i in before..printed.len() { if printed.view_of()[i] == '\n' { lines += 1 } }
+        take_lines(mut printed, scope, mut out)
     }
     if ended {
         let exit: Option<std.sys.Exit> = try { .Some(child.close_exit()?) } catch { std.sys.IoError { .. } => .None }
@@ -172,13 +170,25 @@ priv fn first_lines(name: str, args: [str], until: u64, stop: || -> bool) -> Vec
     } else {
         child.abort()
     }
-    let out: Vec<str> = []
-    let whole = std.text.from_utf8_lossy(printed.view_of())
-    for line in whole.lines() { if !line.is_empty() && out.len() < MOST_LINES { out.push(line.clone()) } }
-    // The last line may be cut short.
-    if !ended && !whole.ends_with("\n") && !out.is_empty() { out.truncate(out.len() - 1) }
     out
 }
+
+/// Moves the whole lines of `printed` that `scope` has to `out`, leaving the last one that isn't over.
+priv fn take_lines(mut printed: std.bytes.Bytes, scope: FileScope, mut out: Vec<str>) {
+    let all = printed.view_of()
+    let end = all.len()
+    while end > 0 && all[end - 1] != '\n' { end -= 1 }
+    if end == 0 { return }
+    let whole = std.text.from_utf8_lossy(all[0..end])
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(all[end..all.len()])
+    for line in whole.lines() { if out.len() < MOST_LINES && scope.has(usual_path(line, scope.folders)) { out.push(line.clone()) } }
+    printed = move rest
+}
+
+/// Whether `path` is in one of the folders searched, and not left out. Spotlight only looked in those, and
+/// may name them by where a link leads.
+fn FileScope.has(scope: FileScope, path: str) -> bool { (std.os.macos() || scope.folders.any({ f => within(path, f) })) && !scope.skips(path) }
 
 /// A path query's entries: the path itself when it exists, then (when it names nothing, or ends in
 /// `/`) its folder's children whose name starts with the last part. Hidden ones only when that part

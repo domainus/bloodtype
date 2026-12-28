@@ -3,7 +3,7 @@ namespace bloodtype.os
 
 pub bundle Native = {
     Icons.Native, Hotkeys.Native, Desktop.Native, Clipboard.Native, Login.Native, Accessibility.Native, Files.Native, KeyMonitor.Native, Gestures.Native, Hyper.Native,
-    Links.Native, Changes.Native, Contacts.Native, StatusItems.Native, StatusSys, Camera.Native, Notices.Native, Secrets.Native,
+    Links.Native, Display.Native, Changes.Native, Contacts.Native, StatusItems.Native, StatusSys, Camera.Native, Notices.Native, Secrets.Native,
     AeSys, Cf, IconSys, Carbon, AppSys, KeySys, MediaSys, SoundSys, ClipSys, LoginSys, AxSys, FileSys, MetaSys, MainSys, TapSys, LockSys,
-    ObserveSys, PowerSys, NetSys, CalendarSys, ContactSys, EventSys, CameraSys, NoticeSys, SecretSys, FdSys, std.os.Libc
+    ObserveSys, PowerSys, NetSys, CalendarSys, WishSys, ServeSys, ContactSys, EventSys, CameraSys, NoticeSys, SecretSys, FdSys, std.os.Libc
 }

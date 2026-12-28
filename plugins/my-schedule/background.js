@@ -88,7 +88,7 @@ module.exports = function background(ctx, app) {
                 done.add(due.event.id);
                 if (due.joins) {
                     HUD.Show(`Joining “${due.event.title}”`);
-                    await app.join(due.event, app.cameraFirst());
+                    await app.join(due.event, app.cameraFirst()).catch((/** @type {Error} */ e) => HUD.Show(e.message));
                 } else ask(due.event);
                 due = agenda.due(events, settings, now, done);
             }

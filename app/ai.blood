@@ -173,7 +173,7 @@ pub fn ai_landed(mut s: State, move done: AiLanded, mut cmds: ui.Cmds<Msg>) {
             load_plugins(mut s)
             // Back to root search with the new command showing.
             if !(s.phase is .Hidden) {
-                s.stack.clear()
+                clear_stack(mut s)
                 s.query.set(program.title)
                 dispatch(mut s, .Popped(0), mut cmds)
                 cmds.focus(query_id())

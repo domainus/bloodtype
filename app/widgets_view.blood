@@ -7,7 +7,11 @@ priv const CARD_H: f32 = 98.0
 priv const WIDGET_GAP: f32 = 8.0
 priv const WIDGET_PAD: f32 = 12.0
 priv const COVER: f32 = 46.0
+/// A symbol at the card's right.
+priv const SIGN: f32 = 38.0
 priv const BUTTON: f32 = 22.0
+/// The one thing to read: large, or as large as a long one fits.
+priv const VALUES: [kit.Type; 3] = [kit.Type { size: 24.0, weight: 600.0, line_height: 28.0 }, kit.Type { size: 18.0, weight: 600.0, line_height: 23.0 }, kit.Type { size: 15.0, weight: 600.0, line_height: 19.0 }]
 
 pub fn draw_widgets(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let all = cards_showing(s)
@@ -41,26 +45,36 @@ priv fn widget_card(s: State, c: Card, at: u64, picked: bool, w: f32, mut look: 
             v.on_click(.Widget(.Click(at)))
             card_head(s, c, d, at, picked, ground, quiet, room, mut look, mut v)
             v.row("body", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                let sign = is_sign(d.image)
                 let words = room
-                if !(d.image is .None) { icon(s, mut look, mut v, "cover", d.image, Slot { w: COVER, h: COVER, cover: true, selected: picked, round: 8.0, ground }); words -= COVER + 10.0 }
-                v.col("words", ui.Box { w: .Fixed(words), h: .Fill, gap: 2.0, justify: if d.image is .None { .Start } else { .Center } }) { mut v => card_words(s, c, d, gone, ink, quiet, words, mut look, mut v) }
+                if sign { words -= SIGN + 10.0 } else if !(d.image is .None) { icon(s, mut look, mut v, "cover", d.image, Slot { w: COVER, h: COVER, cover: true, selected: picked, round: 8.0, ground }); words -= COVER + 10.0 }
+                v.col("words", ui.Box { w: .Fixed(words), h: .Fill, gap: 1.0, justify: if d.image is .None || sign { .Start } else { .Center } }) { mut v => card_words(c, d, gone, ink, quiet, ground, words, mut look, mut v) }
+                if sign { icon(s, mut look, mut v, "sign", d.image, Slot.square(SIGN, ground, picked)) }
             }
         }
-        if d.progress is .Some(k) { progress_bar(look, mut v, k, w, ground) }
+        if d.progress is .Some(k) { progress_bar(look, mut v, k, d.tint, w, ground) }
     }
 }
+
+priv fn is_sign(i: bloodtype.catalog.Icon) -> bool { match i { .Image(image) => image.get().source is .Symbol(_), _ => false } }
 
 /// The icon, the heading, when it is, and a button for each action that has an icon.
 priv fn card_head(s: State, c: Card, d: bloodtype.views.WidgetData, at: u64, picked: bool, ground: ui.Color, quiet: ui.Color, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let t = look.style.types
-    let when = if d.date is .Some(ms) { ago(ms, s.now_ms.to_f64()) } else { "" }
+    let when = if d.date is .Some(ms) { ago(ms, s.now_ms.to_f64(), s.ai.zone) } else { "" }
     let buttons = [i for i in 0..d.actions.len() if !(d.actions[i].icon is .None)]
-    let left = room - 16.0 - 7.0 - buttons.len().to_f32() * (BUTTON + 2.0) - (if when.is_empty() { 0.0 } else { look.texts.widths.of(mut v, when, t.label) + 8.0 })
+    // What it shows is from before: the last ask failed.
+    let stale = c.failed is .Some(_) && !shows_nothing(d)
+    let left = room - 16.0 - 7.0 - (if stale { 21.0 } else { 0.0 }) - buttons.len().to_f32() * (BUTTON + 2.0) - (if when.is_empty() { 0.0 } else { look.texts.widths.of(mut v, when, t.label) + 8.0 })
     v.row("head", ui.Box { w: .Fill, h: .Fixed(BUTTON), gap: 7.0, align: .Center }) { mut v =>
         let own = plugin_icon(c.icon)
         icon(s, mut look, mut v, "icon", if own is .None { plugin_mark(s, parts(c.key).0) } else { own }, Slot.square(16.0, ground, picked))
         let title = look.texts.widths.cut(mut v, d.title ?? c.title, t.label, left)
         kit.words(mut v, "title", title, t.label, quiet, .Fill)
+        if stale {
+            v.row("stale", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "icon", "cloud-off", 13.0, look.palette.rgba(.TertiaryText)) }
+            tip(s, mut v, "Couldn't refresh: ${c.failed ?? ""}")
+        }
         if !when.is_empty() { kit.words(mut v, "when", when, t.label, if picked { quiet } else { look.palette.of(.Accent) }) }
         if !buttons.is_empty() {
             v.row("buttons", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
@@ -77,15 +91,35 @@ priv fn card_head(s: State, c: Card, d: bloodtype.views.WidgetData, at: u64, pic
     }
 }
 
-priv fn card_words(s: State, c: Card, d: bloodtype.views.WidgetData, gone: bool, ink: ui.Color, quiet: ui.Color, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
+priv fn shows_nothing(d: bloodtype.views.WidgetData) -> bool { d.value is .None && d.subtitle is .None && d.lines.is_empty() && d.image is .None }
+
+/// `value` in the largest type it fits in whole, else cut.
+priv fn value_type(mut look: kit.Look, mut v: ui.View<Msg>, text: str, room: f32) -> kit.Type {
+    for t in VALUES { if look.texts.widths.of(mut v, text, t) <= room { return t } }
+    VALUES[2]
+}
+
+priv fn card_words(c: Card, d: bloodtype.views.WidgetData, gone: bool, ink: ui.Color, quiet: ui.Color, ground: ui.Color, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) {
     let t = look.style.types
-    if d.value is .None && d.subtitle is .None && d.lines.is_empty() && d.image is .None {
-        let why = if c.failed is .Some(_) { "Couldn't load" } else if c.asking is .Idle && !gone && c.at_ms > 0 { "Nothing now" } else { "" }
-        kit.words(mut v, "none", why, t.body, quiet)
+    if shows_nothing(d) {
+        if c.failed is .Some(_) {
+            kit.words(mut v, "none", "Couldn't load", t.body, ink)
+            kit.words(mut v, "retry", "Click to try again", t.label, quiet)
+        } else if c.asking is .Idle && !gone && c.at_ms > 0 { kit.words(mut v, "none", "Nothing now", t.body, quiet) }
+        else {
+            // Where the words will be, until they come.
+            v.col("coming", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
+                bar(mut v, "first", room * 0.45, 12.0, look.palette.over(ground, .Control, 0.6))
+                bar(mut v, "second", room * 0.75, 8.0, look.palette.over(ground, .Control, 0.6))
+            }
+        }
         return
     }
-    let big = kit.Type { size: 15.0, weight: 600.0 }
-    if d.value is .Some(text) { kit.words(mut v, "value", look.texts.widths.cut(mut v, text, big, room), big, ink) }
+    if d.value is .Some(text) {
+        // Leaves room for the lines under it and the bar.
+        let big = if d.subtitle is .Some(_) && !d.lines.is_empty() { VALUES[2] } else { value_type(mut look, mut v, text, room) }
+        kit.words(mut v, "value", look.texts.widths.cut(mut v, text, big, room), big, ink)
+    }
     if d.subtitle is .Some(text) { kit.words(mut v, "subtitle", look.texts.widths.cut(mut v, text, t.label, room), t.label, quiet) }
     // What a card has room for.
     let most: u64 = if d.value is .None { 3 } else if d.subtitle is .None { 2 } else { 1 }
@@ -93,11 +127,11 @@ priv fn card_words(s: State, c: Card, d: bloodtype.views.WidgetData, gone: bool,
 }
 
 /// How far along, at the card's foot.
-priv fn progress_bar(look: kit.Look, mut v: ui.View<Msg>, k: f64, w: f32, ground: ui.Color) {
+priv fn progress_bar(look: kit.Look, mut v: ui.View<Msg>, k: f64, tint: Option<bloodtype.catalog.Color>, w: f32, ground: ui.Color) {
     let all = w - 2.0 * WIDGET_PAD
-    v.col("progress", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: WIDGET_PAD, right: WIDGET_PAD, top: 0.0, bottom: 5.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        v.stack("track", ui.Box { w: .Fixed(all), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(look.palette.over(ground, .Control)), blocks_input: false }) }) { mut v =>
-            v.rect("done", ui.Box { w: .Fixed(all * k.to_f32()), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(look.palette.of(.Accent)), blocks_input: false }) })
+    v.col("progress", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: WIDGET_PAD, right: WIDGET_PAD, top: 0.0, bottom: 7.0, specified: true }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.stack("track", ui.Box { w: .Fixed(all), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(look.palette.over(ground, .Text, 0.16)), blocks_input: false }) }) { mut v =>
+            v.rect("done", ui.Box { w: .Fixed(all * k.to_f32()), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(if tint is .Some(c) { kit.color(hue(c, look.palette)) } else { look.palette.of(.Accent) }), blocks_input: false }) })
         }
     }
 }

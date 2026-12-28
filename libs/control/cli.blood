@@ -294,6 +294,7 @@ priv fn theme(w: [str]) -> Command fails { Usage } {
         "appearance" if n == 3 => .App(.ThemeAppearance { mode: w[2].clone() })
         "motion" if n == 3 => .App(.ThemeMotion { motion: w[2].clone() })
         "glass" if n == 3 => .App(.ThemeGlass { glass: w[2].clone() })
+        "accent" if n == 3 => .App(.ThemeAccent { accent: w[2].clone() })
         "show" => .App(.ThemeShow { theme: named })
         "reset" => .App(.ThemeReset { theme: named })
         "customize" if n < 4 => .App(.ThemeCustomize { appearance: named })

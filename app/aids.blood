@@ -62,8 +62,8 @@ fn aids_hush(mut s: State, msg: Msg) {
 
 // The digits.
 
-/// Whether a list shows whose rows digits can reach. A grid's cells have no place for them.
-fn has_digits(s: State) -> bool { s.phase is .Open(_) && !s.rows.is_empty() && !on_ai(s) && grid_of(s) is .None }
+/// Whether a list shows whose rows digits can reach: a compact window folds its rows away. A grid's cells have no place for them.
+fn has_digits(s: State) -> bool { s.phase is .Open(_) && !s.rows.is_empty() && !on_ai(s) && grid_of(s) is .None && !folds(s) }
 
 /// The number row `n` shows while ⌘ is held.
 fn digit_of(s: State, n: u64) -> Option<u64> { if s.aids.digits.reveal is .Shown && n < bloodtype.launcher.DIGITS && has_digits(s) { .Some(n + 1) } else { .None } }

@@ -81,7 +81,7 @@ pub struct Host {
     pub search: u64 = 0
     /// `plugin/view` → the dropdown choice remembered for it (`storeValue`).
     pub filters: std.json.Value = .Null
-    /// Plugin → view → what is remembered of its form (`drafts.blood`).
+    /// Plugin → view → what is remembered of its form (`kept_drafts.blood`).
     pub forms: std.json.Value = .Null
     pub reader: DateReader = .Unasked
     /// What the calculator was last given, and which load that was: an older one landing late is dropped.
@@ -97,6 +97,12 @@ pub struct Host {
     pub menu_bar: MenuBar = MenuBar {}
     /// Links opened and not followed yet (`links.blood`).
     pub links: Vec<str> = []
+    /// Text other apps handed over from their Services menus, waiting for a settled screen.
+    pub handed: Vec<(bloodtype.os.ServiceKind, str)> = []
+    /// Messages half written in views that are closed (`kept_drafts.blood`).
+    pub drafts: Vec<KeptDrafts> = []
+    /// New root rows came while a menu was open over the old ones.
+    pub rows_wait: bool = false
     pub promises: Promises = Promises {}
     /// The plugins start again at the end of this update.
     pub reload: bool = false
@@ -140,6 +146,7 @@ fn host_msg(mut s: State, msg: HostMsg, mut cmds: ui.Cmds<Msg>) {
 fn host_settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
     for a in move std.mem.replace(mut s.host.gate.said, []) { set_grant(mut s, a.0, a.1, a.2, mut cmds) }
     if !s.host.links.is_empty() { follow_links(mut s, mut cmds) }
+    if !s.host.handed.is_empty() { follow_handed(mut s, mut cmds) }
     if !s.host.menu_bar.picked.is_empty() { follow_picks(mut s, mut cmds) }
     if s.host.reload { s.host.reload = false; reload_plugins(mut s, mut cmds) }
     if move std.mem.replace(mut s.toast, .None) is .Some(text) { toast_event(mut s, .Show(Toast { title: text.clone() })) }

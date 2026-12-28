@@ -24,6 +24,8 @@ pub enum PeekBody {
     Folder { entries: Vec<str>, more: u64 }
     /// The app draws the file itself.
     Picture
+    /// macOS drew it, as Finder's Quick Look would: a picture in the cache.
+    Drawn { picture: str }
     /// Anything else: only its facts show.
     Binary
     Failed { why: str }
@@ -32,6 +34,9 @@ pub enum PeekBody {
 /// The most of a text file read for its preview, and the most lines and folder entries drawn.
 priv const TEXT_BYTES: u64 = 32_768
 priv const MOST_LINES: u64 = 40
+
+/// Text to the letter, but nobody reads them so: macOS draws them.
+priv const PAPERS: [str; 4] = [".rtf", ".pdf", ".eps", ".ps"]
 
 priv const PICTURES: [str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"]
 
@@ -61,10 +66,38 @@ pub fn load_peek(mut s: State) {
     s.jobs.push(.Peek(path))
 }
 
-/// A preview finished reading; kept only if its file is still the one wanted.
+/// A preview finished reading, or macOS drew the file whose facts show; kept only if it is still the one
+/// wanted.
 pub fn peek_landed(mut s: State, move path: str, move holds: Holds) {
-    let wanted = match s.preview { .Loading(p) => p == path, _ => false }
-    if wanted { s.preview = .Ready { path, holds } }
+    match s.preview {
+        .Loading(p) if p == path => {
+            // Its facts show at once; the picture takes a moment.
+            if holds.body is .Binary && std.os.macos() { s.jobs.push(.Draw(path.clone())) }
+        }
+        .Ready { path: p, holds: now } if p == path && now.body is .Binary => {}
+        _ => return
+    }
+    s.preview = .Ready { path, holds }
+}
+
+/// The facts of a file with macOS's drawing of it, when it can draw one.
+pub fn read_drawn(path: str, cache: str) -> Holds needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let holds = read_peek(path)
+    if draw_file(path, cache) is .Some(picture) { holds.body = .Drawn(picture) }
+    holds
+}
+
+/// Quick Look's picture of the file, in a folder of `cache` that holds only the last one.
+priv fn draw_file(path: str, cache: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let all = "${cache}/quicklook"
+    try {
+        let stat = std.sys.Fs.stat(path)?
+        // Its own folder for each file and change, or the picture kept in memory would be an older one's.
+        let into = "${all}/${std.hash.xxh64("${path} ${stat.modified.ns} ${stat.len}", 0)}"
+        if std.sys.Fs.exists(all)? { std.sys.Fs.remove_tree(all)? }
+        std.sys.Fs.make_dir_all(into)?
+        bloodtype.os.quick_look(path, into)
+    } catch { std.sys.IoError { .. } => .None }
 }
 
 /// Reads what a preview of `path` shows.
@@ -94,6 +127,7 @@ priv fn read_holds(path: str) -> Holds needs { std.sys.Fs, std.sys.Clock } fails
     let facts: Vec<str> = [size_of(stat.len), when]
     let name = path.lower()
     for ending in PICTURES { if name.ends_with(ending) { return Holds { facts, body: .Picture } } }
+    if std.os.macos() { for ending in PAPERS { if name.ends_with(ending) { return Holds { facts, body: .Binary } } } }
     let fd = std.sys.Fs.open(path, .Read)?
     let bytes = std.sys.Fs.read_exact_at(fd, 0, std.num.min(TEXT_BYTES, stat.len)) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
     std.sys.Fs.close_quiet(move fd)
@@ -170,6 +204,12 @@ priv fn place_of(s: State, path: str) -> str {
 
 priv const PEEK_TEXT: kit.Type = kit.Type { size: 12.0, weight: 500.0, line_height: 17.0 }
 
+priv fn peek_picture(from: str, mut look: kit.Look, mut v: ui.View<Msg>, wide: f32, tall: f32) {
+    v.col("picture", ui.Box { h: .Fixed(tall), align: .Center, justify: .Center }) { mut v =>
+        if look.pictures.get(kit.PictureKey.fit(from, wide, tall)) is .Some(shown) { rounded(mut v, "image", shown, 1.0, 8.0) }
+    }
+}
+
 /// `tall`: the room for it.
 priv fn peek_body(path: str, holds: Holds, mut look: kit.Look, mut v: ui.View<Msg>, tall: f32) {
     let p = look.palette
@@ -198,11 +238,8 @@ priv fn peek_body(path: str, holds: Holds, mut look: kit.Look, mut v: ui.View<Ms
             }
             if more > 0 { kit.label(look, mut v, "more", "and ${more} more", PEEK_TEXT, .SecondaryText) }
         }
-        .Picture => v.col("picture", ui.Box { h: .Fixed(tall), align: .Center, justify: .Center }) { mut v =>
-            if look.pictures.get(kit.PictureKey.fit(path, width + 28.0, tall)) is .Some(shown) {
-                rounded(mut v, "image", shown, 1.0, 8.0)
-            }
-        }
+        .Picture => peek_picture(path, mut look, mut v, width + 28.0, tall)
+        .Drawn(picture) => peek_picture(picture, mut look, mut v, width + 28.0, tall)
         .Binary => v.col("none", ui.Box { h: .Fixed(tall), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
             kit.glyph(mut v, "mark", "📄", look.style.types.hero, p.of(.Text))
             kit.label(look, mut v, "text", "No preview for this kind of file", PEEK_TEXT, .SecondaryText)
