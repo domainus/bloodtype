@@ -54,7 +54,16 @@ pub struct Frame {
     /// The inline composer's draft text and focus state (`composer.blood`).
     pub composer: ui.TextField = ui.TextField {}
     pub composing: ViewComposing = .Off
+    /// What was being written for each other row.
+    pub drafts: Vec<Begun> = []
+    /// The `selectedItemId` of the last render: the same one again doesn't move the pick.
+    pub asked: Option<str> = .None
+    /// A render came while the action panel was open: its rows would have moved under the actions.
+    pub held: bool = false
 }
+
+/// A message begun for row `item`.
+pub struct Begun { pub item: Option<str>, pub text: str }
 
 /// Whether the next page is on its way.
 @derive(Copy, Eq)
@@ -85,7 +94,7 @@ pub fn Frame.land(mut f: Frame, move shows: bloodtype.views.View, seeds: std.jso
     let has_c = shows.composer.is_some()
     let auto_c = composer_auto_focus(shows)
     f.composing = step_composing(f.composing, .Landed { has: has_c, auto_focus: auto_c })
-    if !has_c { f.composer.set("") }
+    if !has_c { f.composer.set(""); f.drafts = [] }
     f.paging = .Idle
     f.content = .Ready(Page { shows: move shows, fields: move fields, index: move index })
 }

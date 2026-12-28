@@ -123,6 +123,15 @@ Feedback at the launcher's foot: a toast, with a style and up to two buttons. Cl
 | `Toast.Show(toast: string | ToastSpec)` | `Promise<string \| undefined>` | none | Shows a toast: plain for three seconds, with buttons for eight, `animated` until it is replaced or hidden. Resolves with the `id` of the button the user pressed, or `undefined` once it is gone (timed out, hidden, or replaced). |
 | `Toast.Hide(id?: string)` | `void` | none | Hides the plugin's toast (only the one with this `id`, when given). |
 
+### Views
+
+The plugin's own views while the launcher shows them: for one whose data changes by itself, such as a conversation.
+
+| Method | Returns | Permission | Description |
+|---|---|---|---|
+| `Views.Refresh(viewId: string)` | `void` | none | Renders the view again when it is the one on screen, and does nothing otherwise. The user's pick, scroll position and typing stay. |
+| `Views.IsShowing(viewId: string)` | `Promise<boolean>` | none | Resolves with whether the view is on screen now. |
+
 ### HUD
 
 A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight.
@@ -811,6 +820,7 @@ A row (or grid cell) in a list or grid view.
 | `tooltip?` | `string` | Shown while the pointer rests on the row or cell. |
 | `detail?` | `string` | Markdown shown in a side panel while the row is selected (list views); images draw as in `ViewData.markdown`. |
 | `metadata?` | `MetadataItem[]` | Metadata under the side panel's markdown (list views). |
+| `messages?` | `ChatMessage[]` | A conversation, drawn as bubbles in the side panel in place of `detail` and `metadata`, oldest first. It opens at the newest message. An empty list draws an empty conversation. |
 | `actions?` | `(ActionSpec \| ActionSection)[]` | This row's actions, alone or in sections; the view's own follow them. |
 | `quickLook?` | `string` | A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows. |
 
@@ -923,6 +933,62 @@ The note at the right of a `ListHeader`.
 | `label` | `string` | The small label above it. |
 | `body` | `string` | The note. `**…**` spans draw bold in the primary ink. |
 
+### ChatMessage
+
+One message of a conversation. The host groups messages of one sender, adds the times between them and finds the links in them.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique within the conversation. |
+| `text?` | `string` | What was written, as plain text. Up to three emoji alone draw large, without a bubble. |
+| `mine?` | `boolean` | The user wrote it: it draws at the right in the accent colour. |
+| `sender?` | `string` | Who wrote it, named over their bubbles. Leave it out when there is only one other person. |
+| `date` | `number` | When it was sent (milliseconds since 1970). |
+| `status?` | `"sending" \| "sent" \| "delivered" \| "read" \| "failed"` | How far one of the user's own messages got. It shows under the newest one, and under every one that failed. |
+| `edited?` | `boolean` | Says "Edited" under it. |
+| `quote?` | `ChatQuote` | The message it answers. |
+| `images?` | `ChatImage[]` | Pictures over its text. A click opens one. |
+| `files?` | `ChatFile[]` | Other files over its text. A click opens one. |
+| `reactions?` | `ChatReaction[]` | Shown under it, in order. |
+
+### ChatQuote
+
+The message another one answers.
+
+| Field | Type | Description |
+|---|---|---|
+| `sender` | `string` | Who wrote it. |
+| `text` | `string` | What it said. |
+
+### ChatImage
+
+A picture in a message.
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | `string` | Its absolute path. |
+| `width?` | `number` | Its width in pixels. With `height`, its place is kept until it has loaded. |
+| `height?` | `number` | Its height in pixels. |
+
+### ChatFile
+
+A file in a message.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | What it is called. |
+| `path?` | `string` | Its absolute path. Without one it can't be opened. |
+
+### ChatReaction
+
+A reaction to a message.
+
+| Field | Type | Description |
+|---|---|---|
+| `emoji` | `string` | The emoji. |
+| `count?` | `number` | How many gave it (default 1). |
+| `mine?` | `boolean` | The user is one of them. |
+
 ### ComposerSpec
 
 An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook.
@@ -945,12 +1011,14 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `header?` | `ListHeader` | A block above a list's rows: a greeting and summary, say. Hidden while the search field has text. |
 | `items?` | `ViewItem[]` | Rows (list) or cells (grid), with no section heading. |
 | `sections?` | `Section[]` | Rows (or cells) in titled groups, after any `items`. |
+| `rowSize?` | `"compact" \| "large"` | How tall a list's rows are: `compact` (default), or `large` for people and conversations, with a big icon, the subtitle on a second line, a date accessory at the top right and a coloured tag as a solid badge. |
 | `columns?` | `number` | Grid columns (default 6). |
 | `aspectRatio?` | `"1" \| "3/2" \| "2/3" \| "4/3" \| "3/4" \| "16/9" \| "9/16"` | Grid cells' width to height (default `"1"`). |
 | `fit?` | `"contain" \| "fill"` | How a grid cell's picture fills it: `contain` shows all of it (default), `fill` crops to cover. |
 | `inset?` | `"none" \| "small" \| "medium" \| "large"` | Space between a grid cell's edge and its picture (default `small`; `none` for photos and swatches). |
 | `markdown?` | `string` | A detail view's body. Images draw inline: `![alt](https://…)`, `![alt](asset:logo.png)` (a plugin asset) or `![alt](file:~/Pictures/a.png)`; add `?w=120&h=80` to the address to size one. |
 | `metadata?` | `MetadataItem[]` | A detail view's metadata, beside its markdown. |
+| `messages?` | `ChatMessage[]` | A detail view's conversation, drawn as bubbles in place of its markdown, oldest first. |
 | `fields?` | `FormField[]` | A form's fields. |
 | `link?` | `LinkSpec` | A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. |
 | `drafts?` | `boolean` | Forms: keep what was typed when the form is left without submitting, and bring it back next time. Submitting clears the draft. |
@@ -962,8 +1030,8 @@ What a view's `render` returns: data the host draws. The host filters list and g
 | `emptyView?` | `EmptyView` | What shows when there are no rows (list, grid). |
 | `isLoading?` | `boolean` | Shows a loading bar under the search bar, and holds back the empty view (list, grid). |
 | `pagination?` | `Pagination` | More rows can be loaded with `onLoadMore` (list, grid). |
-| `selectedItemId?` | `string` | Picks the row (or cell) with this id when the data lands. |
-| `composer?` | `ComposerSpec` | An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`. |
+| `selectedItemId?` | `string` | Picks the row (or cell) with this id when the data lands. A later render picks again only when the id has changed, so it never undoes the user's own pick. |
+| `composer?` | `ComposerSpec` | An inline composer drawn under a detail view, or under a list view's split detail panel. In a list, a click on a row only picks it and ↵ moves to the composer (the row's actions stay in ⌘K). Submits to `onCompose`. |
 
 ### ViewSpec
 

@@ -1,0 +1,61 @@
+/// Which row of a plugin's view is picked as its data changes under the user, and rendering it again
+/// while it is on screen.
+namespace bloodtype
+
+/// Where the pick goes when new rows land.
+enum NextPick {
+    /// The plugin's `selectedItemId`.
+    Asked(str)
+    /// The item it is on, wherever that is now.
+    Stay(str)
+    /// The same place in the list.
+    Free
+}
+
+fn next_pick(mut s: State, depth: u64, first: bool, page: bloodtype.views.View) -> NextPick {
+    // A pick the plugin asked for before is the user's to move.
+    let again = page.selected == s.stack[depth].asked
+    s.stack[depth].asked = page.selected.clone()
+    if !again { if page.selected is .Some(id) { return .Asked(id.clone()) } }
+    // The top row stays the pick as newer ones come in over it, unless a message is being written
+    // for the one that was there.
+    if first || (s.phase.row() == 0 && page.composer.is_none()) { return .Free }
+    if s.stack[depth].selection is .Some(id) { .Stay(id.clone()) } else { .Free }
+}
+
+/// The id of view item `at` of the view showing.
+fn item_id(s: State, at: u64) -> str {
+    if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if at < page.shows.items.len() { return page.shows.items[at].id.clone() } } }
+    ""
+}
+
+/// Keeps the pick on the item it was on, wherever that is now, and its text where it was scrolled.
+fn stay_on(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) -> bool {
+    let (reader, tail) = (s.reader, s.tail)
+    if !pick_item(mut s, id, mut cmds) { return false }
+    s.reader = reader
+    s.tail = tail
+    true
+}
+
+/// Renders the view showing, when an answer was held back while the action panel was open.
+pub fn render_held(mut s: State) {
+    if s.stack.is_empty() { return }
+    if std.mem.replace(mut s.stack[s.stack.len() - 1].held, false) { render(mut s, .Render) }
+}
+
+/// `Views.Refresh`.
+pub fn render_shown(mut s: State, plugin: str, view_id: str) { if view_shows(s, plugin, view_id) { render(mut s, .Render) } }
+
+/// Whether the launcher shows view `view_id` of `plugin` now.
+pub fn view_shows(s: State, plugin: str, view_id: str) -> bool {
+    if s.phase is .Hidden || s.stack.is_empty() { return false }
+    match s.stack[s.stack.len() - 1].source { .Plugin { plugin: p, view_id: shown } => p == plugin && shown == view_id, _ => false }
+}
+
+fn pick_item(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) -> bool {
+    for i in 0..s.rows.len() {
+        if s.rows[i].target is .ViewItem(at) { if item_id(s, at) == id { dispatch(mut s, .Pick { index: i, count: s.rows.len() }, mut cmds); return true } }
+    }
+    false
+}

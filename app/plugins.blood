@@ -21,6 +21,8 @@ pub enum Purpose {
     Root { plugin: str }
     /// The data of frame `depth`, asked with the search text `query`.
     Render { depth: u64, generation: u64, query: str }
+    /// A message written for `item` of frame `depth`.
+    Compose { plugin: str, depth: u64, item: Option<str>, text: str }
     /// Run `run` of background task `id`.
     Task { id: str, run: u64 }
     /// What a keyword `chars` characters long becomes.
@@ -276,6 +278,10 @@ priv fn settled(mut s: State, plugin: str, id: u64, result: Result<std.json.Valu
             match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
             card_acted(mut s, key)
         }
+        .Compose { depth, item, text, .. } => match result {
+            .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }
+            .Err(why) => { give_back(mut s, depth, item, text); failed(mut s, plugin, why) }
+        }
         .Nav(_) => {
             match result { .Ok(value) => { let _ = navigate(mut s, plugin, value, mut cmds) }, .Err(why) => failed(mut s, plugin, why) }
             cards_outdated(mut s, plugin)
@@ -355,31 +361,14 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
     // An answer to an older question.
     if s.stack[depth].generation != generation { return }
     search_answered(mut s, depth, query)
+    let first = !(s.stack[depth].content is .Ready(_))
+    if !first && s.phase is .Actions { .. } && depth + 1 == s.stack.len() { s.stack[depth].held = true; return }
     let shows: Result<bloodtype.views.View, str> = match result {
         .Ok(value) => try { .Ok(bloodtype.views.View.from_json(value)?) } catch { bloodtype.views.BadView { why } => .Err("render returned bad data: ${why}") }
         .Err(why) => .Err(why.clone())
     }
-    let first = !(s.stack[depth].content is .Ready(_))
     match move shows {
-        .Ok(page) => {
-            let picked = page.selected.clone()
-            let text = page.search_text.clone()
-            let seeds: std.json.Value = .Null
-            if first && page.is_form() { if s.stack[depth].source is .Plugin { plugin, view_id } { seeds = form_seeds(s, plugin, view_id, page.drafts) } }
-            let form = page.is_form()
-            s.stack[depth].land(move page, seeds)
-            if form && depth + 1 == s.stack.len() { read_dates(mut s) }
-            if depth + 1 != s.stack.len() { return }
-            // A remembered pick replaces the plugin's default the first time the view lands.
-            if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); go_home(s, mut cmds); render(mut s, .Render); return } }
-            // Controlled search text: only a change the plugin made, never an echo of older typing.
-            if text is .Some(t) { if t != query && t != s.query.value { s.query.set(t); dispatch(mut s, .QueryEdited, mut cmds) } }
-            refresh(mut s)
-            if picked is .Some(id) { pick_item(mut s, id, mut cmds) }
-            else if s.phase.row() >= s.rows.len() && !s.rows.is_empty() { dispatch(mut s, .Pick { index: s.rows.len() - 1, count: s.rows.len() }, mut cmds) }
-            if first { go_home(s, mut cmds) }
-            told_selection(mut s)
-        }
+        .Ok(page) => landed(mut s, depth, first, query, move page, mut cmds)
         .Err(why) => {
             if s.stack[depth].source is .Plugin { plugin, view_id } { note(mut s, plugin, .Error, "view ${view_id}: ${why}") }
             s.stack[depth].content = .Failed(why)
@@ -388,16 +377,30 @@ priv fn rendered(mut s: State, depth: u64, generation: u64, query: str, result: 
     }
 }
 
-/// The id of view item `at` of the view showing.
-priv fn item_id(s: State, at: u64) -> str {
-    if !s.stack.is_empty() { if s.stack[s.stack.len() - 1].content is .Ready(page) { if at < page.shows.items.len() { return page.shows.items[at].id.clone() } } }
-    ""
-}
-
-priv fn pick_item(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
-    for i in 0..s.rows.len() {
-        if s.rows[i].target is .ViewItem(at) { if item_id(s, at) == id { dispatch(mut s, .Pick { index: i, count: s.rows.len() }, mut cmds); return } }
+/// Puts a view's new data in frame `depth`, and the pick where it belongs.
+priv fn landed(mut s: State, depth: u64, first: bool, query: str, move page: bloodtype.views.View, mut cmds: ui.Cmds<Msg>) {
+    let on_top = depth + 1 == s.stack.len()
+    let form = page.is_form()
+    let text = page.search_text.clone()
+    let goal = next_pick(mut s, depth, first, page)
+    let seeds: std.json.Value = .Null
+    if first && form { if s.stack[depth].source is .Plugin { plugin, view_id } { seeds = form_seeds(s, plugin, view_id, page.drafts) } }
+    s.stack[depth].land(move page, seeds)
+    if !on_top { return }
+    if form { read_dates(mut s) }
+    // A remembered pick replaces the plugin's default the first time the view lands.
+    if first { if remembered(s) is .Some(kept) { s.stack[depth].filter = .Some(kept); go_home(s, mut cmds); render(mut s, .Render); return } }
+    // Controlled search text: only a change the plugin made, never an echo of older typing.
+    if text is .Some(t) { if t != query && t != s.query.value { s.query.set(t); dispatch(mut s, .QueryEdited, mut cmds) } }
+    refresh(mut s)
+    let found = match goal {
+        .Asked(id) => pick_item(mut s, id, mut cmds)
+        .Stay(id) => stay_on(mut s, id, mut cmds)
+        .Free => false
     }
+    if !found && s.phase.row() >= s.rows.len() && !s.rows.is_empty() { dispatch(mut s, .Pick { index: s.rows.len() - 1, count: s.rows.len() }, mut cmds) }
+    if first { go_home(s, mut cmds) }
+    told_selection(mut s)
 }
 
 /// Tells the plugin which dropdown choice was picked (`onDropdownChange`).
@@ -424,7 +427,8 @@ pub fn told_selection(mut s: State) {
         if ahead is .Some(n) { if row + n >= s.rows.len() { s.stack[top].paging = .Loading; render(mut s, .LoadMore) } }
     }
     if s.stack[top].selection == picked { return }
-    s.stack[top].selection = picked.clone()
+    let was = std.mem.replace(mut s.stack[top].selection, picked.clone())
+    if has_composer(s) { s.stack[top].turn_draft(was, picked) }
     if !info.has(.SelectionChange) { return }
     let id: std.json.Value = if picked is .Some(p) { .Str(p) } else { .Null }
     let props = s.stack[top].props.clone()
@@ -482,7 +486,7 @@ pub fn compose_view(mut s: State, text: str, item: Option<str>) {
     if !info.has(.Compose) { return }
     let on: std.json.Value = if item is .Some(i) { .Str(i.clone()) } else { .Null }
     let props = s.stack[top].props.clone()
-    invoke(mut s, plugin, .View { id: view_id, hook: .Compose }, [.Str(text.clone()), on, props], .Nav(plugin.clone()))
+    invoke(mut s, plugin, .View { id: view_id, hook: .Compose }, [.Str(text.clone()), on, props], .Compose { plugin: plugin.clone(), depth: top, item: item.clone(), text: text.clone() })
 }
 
 /// Tells a form's plugin that field `at` changed, when it listens.

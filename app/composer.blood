@@ -33,8 +33,10 @@ pub fn step_composing(now: ViewComposing, event: ComposeEvent) -> ViewComposing 
     }
 }
 
-/// Height of the composer bar including its top separator line.
-pub const COMPOSER_H: f32 = 52.0
+/// Height of the composer bar.
+pub const COMPOSER_H: f32 = 50.0
+/// The round send button's side.
+priv const SEND: f32 = 26.0
 
 /// The top view's composer spec, when it has one and shows a detail or split list.
 pub fn composer_of(s: State) -> Option<bloodtype.views.Composer> {
@@ -45,6 +47,9 @@ pub fn composer_of(s: State) -> Option<bloodtype.views.Composer> {
 }
 
 pub fn has_composer(s: State) -> bool { composer_of(s).is_some() }
+
+/// Whether rows are conversations to write in: a click only picks one, and Enter goes to the composer.
+pub fn picks_only(s: State) -> bool { s.phase is .Open(_) && splits(s) && has_composer(s) }
 
 pub fn composing_active(s: State) -> bool {
     if s.stack.is_empty() { return false }
@@ -70,9 +75,15 @@ pub fn composer_keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Tab, ui.Mods {}, .Compose(.Toggle))
 }
 
-/// Handles Enter and Escape while the inline composer has keyboard focus.
+/// Handles Enter and Escape while the inline composer has keyboard focus. From the list, Enter on a
+/// row goes to it: writing back is what a conversation is picked for.
 pub fn composer_press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) -> bool {
-    if !(s.phase is .Open(_)) || !composing_active(s) { return false }
+    if !(s.phase is .Open(_)) { return false }
+    if !composing_active(s) {
+        if !(key is .Enter) || !picks_only(s) || s.rows.is_empty() { return false }
+        composer_step(mut s, .Focus, mut cmds)
+        return true
+    }
     match key {
         .Enter => { composer_submit(mut s, mut cmds); true }
         .Escape => { composer_escape(mut s, mut cmds); true }
@@ -131,9 +142,32 @@ pub fn composer_submit(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let text = s.stack[top].composer.value.trim().clone()
     if text.is_empty() { return }
     s.stack[top].composer.set("")
+    // Sending goes back to the newest message, where what was sent appears.
+    s.tail = .AtNewest
     let picked = picked_item_id(s)
     compose_view(mut s, text, picked)
     cmds.focus(view_composer_id(s))
+}
+
+/// The picked row changed: what was being written stays with the row it was for.
+pub fn Frame.turn_draft(mut f: Frame, from: Option<str>, to: Option<str>) {
+    f.keep_draft(from, f.composer.value.clone())
+    let text = ""
+    for d in f.drafts { if d.item == to { text = d.text.clone() } }
+    f.composer.set(text)
+}
+
+priv fn Frame.keep_draft(mut f: Frame, item: Option<str>, text: str) {
+    f.drafts.retain { d => d.item != item }
+    if !text.trim_view().is_empty() { f.drafts.push(Begun { item: item.clone(), text: text.clone() }) }
+}
+
+/// A message the plugin refused goes back where it was written, unless something new is there.
+pub fn give_back(mut s: State, depth: u64, item: Option<str>, text: str) {
+    if depth >= s.stack.len() { return }
+    if s.stack[depth].selection == item {
+        if s.stack[depth].composer.value.is_empty() { s.stack[depth].composer.set(text) }
+    } else if !s.stack[depth].drafts.any({ d => d.item == item }) { s.stack[depth].keep_draft(item, text) }
 }
 
 /// The currently selected list item's id, if any.
@@ -152,16 +186,11 @@ pub fn composer_hints(s: State) -> Option<Vec<kit.Hint>> {
     let send_label = spec.submit_title.clone() ?? "Send"
     if composing_active(s) {
         let out: Vec<kit.Hint> = [kit.Hint { title: send_label, caps: ["↵"] }]
-        if splits(s) { out.push(kit.Hint { title: "Chats", caps: ["⇥"] }) }
+        if splits(s) { out.push(kit.Hint { title: "List", caps: ["⇥"] }) }
         out.push(kit.Hint { title: "Actions", caps: toggle })
         return .Some(out)
     }
-    let actions = row_actions(s)
-    let out: Vec<kit.Hint> = []
-    if !actions.is_empty() { out.push(kit.Hint { title: actions[0].title.clone(), caps: ["↵"] }) }
-    out.push(kit.Hint { title: "Reply", caps: ["⇥"] })
-    out.push(kit.Hint { title: "Actions", caps: toggle })
-    .Some(out)
+    .Some([kit.Hint { title: "Write", caps: ["↵"] }, kit.Hint { title: "Actions", caps: toggle }])
 }
 
 /// Sets the composer's text programmatically (from CLI `type` or `form set composer`).
@@ -208,12 +237,21 @@ pub fn composer_bar(s: State, spec: bloodtype.views.Composer, mut look: kit.Look
     let active = s.stack[top].composing is .Active
     let hint = spec.placeholder.clone() ?? "Write a message…"
     let label = spec.submit_title.clone() ?? "Send"
-    kit.rule(look, mut v, "composer-rule", look.palette.of(.Background))
-    v.row("composer", ui.Box { w: .Fill, h: .Fixed(COMPOSER_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+    v.row("composer", ui.Box { w: .Fill, h: .Fixed(COMPOSER_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
         v.on_click(.Compose(.Focus))
         v.stack("field", ui.Box { w: .Fill, h: .Fixed(kit.FIELD_H) }) { mut v =>
-            kit.chip_field(look, mut v, "input", hint, field, look.style.types.body, kit.FIELD_H, active, { move change => .Compose(.Typed(change)) })
+            kit.pill_field(look, mut v, "input", hint, field, look.style.types.body, kit.FIELD_H, active, SEND + 10.0, { move change => .Compose(.Typed(change)) })
+            // Only once there is something to send.
+            if !field.value.trim_view().is_empty() {
+                v.row("ends", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets.xy((kit.FIELD_H - SEND) / 2.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+                    let fill = look.palette.of(.Accent).with_alpha(1.0)
+                    v.row("send", ui.Box { style: v.style(ui.Style { radius: look.style.rounder(SEND, 0.0), bg: .Some(fill), hover_bg: .Some(fill) }), w: .Fixed(SEND), h: .Fixed(SEND), align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.Compose(.Submit))
+                        look.icons.draw(mut v, "icon", "arrow-up", 16.0, 0xffffffff)
+                    }
+                    tip(s, mut v, "${label}  ↵")
+                }
+            }
         }
-        kit.plain_button(look, mut v, "send", label, .Compose(.Submit))
     }
 }

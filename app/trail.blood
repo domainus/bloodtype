@@ -45,7 +45,7 @@ fn message_name(msg: Msg) -> str {
         .Field { .. } | .Toggle { .. } | .Choose { .. } => "form"
         .Compose(_) => "compose"
         .Scroll(_) | .ScrollMenu(_) | .Read(_) => "wheel"
-        .Follow(_) | .CopyCode(_) => "text"
+        .Follow(_) | .OpenFile(_) | .CopyCode(_) => "text"
         .Active(on) => if on { "active" } else { "inactive" }
         .Summon => "summon"
         .Tick => "frame"

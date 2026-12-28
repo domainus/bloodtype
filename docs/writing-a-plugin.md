@@ -271,14 +271,37 @@ return { kind: "detail", markdown: `# ${repo.name}\n\n${repo.description}`, meta
 ] };
 ```
 
+### Conversations
+
+Give a `detail` view, or a list's rows, `messages` in place of Markdown to draw a conversation: each
+[ChatMessage](api.md#chatmessage) is a bubble, the user's own (`mine: true`) at the right. The host
+groups messages of one sender, puts the time over a pause, finds links, draws up to three emoji
+alone large, and opens at the newest message. `status` says under the user's newest message how far
+it got, and `"failed"` always shows. With `rowSize: "large"` a list's rows get a large picture, the
+subtitle on a line of its own, the date at the top right and a coloured tag as a solid badge.
+
+```js
+return { kind: "list", rowSize: "large", composer: { placeholder: "Message" }, items: chats.map((c) => ({
+    id: c.id, title: c.name, subtitle: c.last, icon: { file: c.avatar, mask: "circle" },
+    accessories: [{ date: c.at }, { tag: String(c.unread), color: "blue" }],
+    messages: c.messages.map((m) => ({ id: m.id, text: m.text, mine: m.mine, date: m.at, status: m.status })),
+})) };
+```
+
+When something arrives by itself, call `ctx.GetService("Views").Refresh("inbox")`: it renders the
+view again only while it is on screen, and leaves the user's pick, scroll position and typing alone.
+`IsShowing` says whether the user can see it, before marking anything as read. A row whose messages
+aren't loaded yet leaves `messages` out; load them in `onSelectionChange` and return `{reload: true}`.
+`plugins/demo-messages` is a whole inbox to start from.
+
 ### Inline composer
 
-A `detail` view, or a `list` view whose rows show a `detail` side panel, can add an inline
-`composer: { placeholder, submitTitle, autoFocus }` under the transcript. In a split list, Tab (or
-clicking the bar) moves keyboard focus between the list and the composer while ↑/↓ keep switching
-rows; in a detail view, the composer focuses automatically unless `autoFocus: false`. Pressing ↵
-calls `onCompose(text, itemId, props)` (`itemId` is the picked row's id, or `null` in a detail
-view) and clears the field.
+A `detail` view, or a `list` view whose rows show a side panel, can add an inline
+`composer: { placeholder, submitTitle, autoFocus }` under it. In a split list a click only
+picks a row and ↵ moves to the composer (so a row's own actions are in ⌘K), and Tab moves between the two; each row keeps what was
+being written for it. In a detail view the composer focuses by itself unless `autoFocus: false`.
+Pressing ↵ there calls `onCompose(text, itemId, props)` (`itemId` is the picked row's id, or `null`
+in a detail view) and clears the field; throwing puts the text back.
 
 ### Lists and grids
 

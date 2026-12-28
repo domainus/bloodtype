@@ -1,0 +1,78 @@
+/// A conversation: the messages a list row's detail panel or a detail view draws as bubbles.
+namespace bloodtype.views
+
+pub struct ChatMessage {
+    pub id: str = ""
+    pub text: str = ""
+    /// The user wrote it: it sits at the right, in the accent colour.
+    pub mine: bool = false
+    /// Named over the bubble, in conversations of several people.
+    pub sender: Option<str> = .None
+    /// When it was sent, in milliseconds since 1970.
+    pub at_ms: u64 = 0
+    pub status: Delivery = .None
+    pub edited: bool = false
+    pub quote: Option<ChatQuote> = .None
+    pub images: Vec<ChatImage> = []
+    pub files: Vec<ChatFile> = []
+    pub reactions: Vec<ChatReaction> = []
+}
+
+/// How far one of the user's own messages got.
+@derive(Copy, Eq, Show)
+pub enum Delivery { None, Sending, Sent, Delivered, Read, Failed }
+
+pub struct ChatQuote { pub sender: str, pub text: str }
+
+/// A picture by path; its size, when the plugin knows it, keeps its place until it has loaded.
+pub struct ChatImage { pub path: str, pub width: f32 = 0.0, pub height: f32 = 0.0 }
+
+pub struct ChatFile { pub name: str, pub path: Option<str> = .None }
+
+pub struct ChatReaction { pub emoji: str, pub count: u64 = 1, pub mine: bool = false }
+
+/// The messages of `v`, when it is a conversation. One without any yet is still one.
+fn read_messages(v: std.json.Value) -> Option<Vec<ChatMessage>> fails { BadView } {
+    if member(v, "messages") is .None { return .None }
+    .Some([read_message(nth(v, "messages", i))? for i in 0..size(v, "messages")?])
+}
+
+priv fn read_message(v: std.json.Value) -> ChatMessage fails { BadView } {
+    ChatMessage {
+        id: text_or(v, "id")?
+        text: text_or(v, "text")?
+        mine: flag(v, "mine")?
+        sender: text(v, "sender")?
+        at_ms: std.num.clamp(number(v, "date")? ?? 0.0, 0.0, 8.0e15).to_u64()
+        status: read_status(v)?
+        edited: flag(v, "edited")?
+        quote: if member(v, "quote") is .Some(q) { .Some(ChatQuote { sender: text_or(q, "sender")?, text: text_or(q, "text")? }) } else { .None }
+        images: [read_image(nth(v, "images", i))? for i in 0..size(v, "images")?]
+        files: [read_file(nth(v, "files", i))? for i in 0..size(v, "files")?]
+        reactions: [read_reaction(nth(v, "reactions", i))? for i in 0..size(v, "reactions")?]
+    }
+}
+
+priv fn read_status(v: std.json.Value) -> Delivery fails { BadView } {
+    let .Some(word) = text(v, "status")? else { return .None }
+    match word {
+        "sending" => .Sending
+        "sent" => .Sent
+        "delivered" => .Delivered
+        "read" => .Read
+        "failed" => .Failed
+        other => fail BadView { why: "unknown message `status` `${other}` (sending, sent, delivered, read, failed)" }
+    }
+}
+
+priv fn read_image(v: std.json.Value) -> ChatImage fails { BadView } {
+    ChatImage { path: text_or(v, "path")?, width: side(v, "width")?, height: side(v, "height")? }
+}
+
+priv fn side(v: std.json.Value, key: str) -> f32 fails { BadView } { std.num.clamp(number(v, key)? ?? 0.0, 0.0, 100_000.0).to_f32() }
+
+priv fn read_file(v: std.json.Value) -> ChatFile fails { BadView } { ChatFile { name: text_or(v, "name")?, path: text(v, "path")? } }
+
+priv fn read_reaction(v: std.json.Value) -> ChatReaction fails { BadView } {
+    ChatReaction { emoji: text_or(v, "emoji")?, count: std.num.max(count(v, "count")? ?? 1, 1), mine: flag(v, "mine")? }
+}

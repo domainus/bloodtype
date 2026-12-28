@@ -1,0 +1,73 @@
+/// Tests for what a conversation says around its bubbles.
+namespace bloodtype
+
+priv fn mine(status: bloodtype.views.Delivery) -> bloodtype.views.ChatMessage { bloodtype.views.ChatMessage { mine: true, status } }
+
+test "only the newest of the user's messages says how far it got" {
+    let all = [mine(.Read), mine(.Failed), mine(.Delivered), bloodtype.views.ChatMessage { edited: true }]
+    assert(note_under(all, 0) is .None)
+    assert(note_under(all, 1) == .Some("Not Delivered"))
+    assert(note_under(all, 2) == .Some("Delivered"))
+    assert(note_under(all, 3) == .Some("Edited"))
+}
+
+test "a message's links are apart from its words" {
+    assert(with_links("see https://a.org/x?y=1. ok") == [("see ", false), ("https://a.org/x?y=1", true), (". ok", false)])
+    assert(with_links("(http://a.b)") == [("(", false), ("http://a.b", true), (")", false)])
+    assert(with_links("xhttps://a.b") == [("xhttps://a.b", false)])
+    assert(with_links("").is_empty())
+}
+
+test "the time over a message names its day the shortest way" {
+    // Wednesday, 15 November 2023, noon in Greenwich.
+    let noon: u64 = 1_700_049_600_000
+    let day: u64 = 86_400_000
+    assert(when(noon, noon, 0) == "12:00 PM")
+    assert(when(noon - day, noon, 0) == "Yesterday 12:00 PM")
+    assert(when(noon - 2 * day, noon, 0) == "Monday 12:00 PM")
+    assert(when(noon - 7 * day, noon, 0) == "Nov 8, 12:00 PM")
+}
+
+test "a draft stays with the row it was written for" {
+    let f = Frame { source: .Ai, title: "", saved_query: "", saved_row: 0 }
+    f.composer.set("for a")
+    f.turn_draft(.Some("a"), .Some("b"))
+    assert(f.composer.value.is_empty())
+    f.composer.set("for b")
+    f.turn_draft(.Some("b"), .Some("a"))
+    assert(f.composer.value == "for a")
+    f.composer.set("")
+    f.turn_draft(.Some("a"), .Some("b"))
+    assert(f.composer.value == "for b")
+    f.turn_draft(.Some("b"), .Some("a"))
+    assert(f.composer.value.is_empty())
+}
+
+priv fn chat_row(id: str) -> str { "{\"id\":\"${id}\",\"title\":\"${id}\",\"messages\":[],\"actions\":[{\"kind\":\"Push\",\"title\":\"Attach\",\"view\":\"attach\"}]}" }
+
+priv fn chats_with(composer: str) -> State {
+    let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/nowhere/bloodtype-talk-test", mode: .ReadOnly }, "resources", "/nowhere", 1_700_000_000_000, 1) }
+    let data = "{\"kind\":\"list\",${composer}\"items\":[${chat_row("a")},${chat_row("b")}]}"
+    let f = Frame { source: .Plugin { plugin: "demo", view_id: "inbox" }, title: "", saved_query: "", saved_row: 0 }
+    let page = try { bloodtype.views.View.from_json(std.json.Value.parse(data) ?? .Null)? } catch { bloodtype.views.BadView { .. } => bloodtype.views.View {} }
+    f.land(move page, .Null)
+    s.stack.push(move f)
+    s.phase = .Open(0)
+    refresh(mut s)
+    s
+}
+
+test "a click on a conversation shows it and runs nothing" {
+    let cmds = ui.Cmds.new<Msg>()
+    let s = chats_with("\"composer\":{},")
+    assert(s.rows.len() == 2)
+    click_row(mut s, 1, mut cmds)
+    assert(s.phase.row() == 1 && s.stack.len() == 1)
+    // Again on the one showing, too.
+    click_row(mut s, 1, mut cmds)
+    assert(s.phase.row() == 1 && s.stack.len() == 1)
+    // Without a composer a click runs the row's first action, as everywhere.
+    let plain = chats_with("")
+    click_row(mut plain, 1, mut cmds)
+    assert(plain.stack.len() == 2)
+}

@@ -76,11 +76,12 @@ priv fn row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64) {
     let picked = n == s.phase.row() && s.phase.widget() is .None
     let ground = kit.row_ground(look, picked)
     // A single-kind section already names the items. Keep labels in mixed results.
+    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { look.style.panel_w() - 2.0 * look.style.list_inset }
+    if r.target is .ViewItem(at) { if large_rows(s) { large_row(s, mut look, mut v, n, at, picked, all); return } }
     let extras = Extras { hide_kind: r.group is .Applications | .Commands | .Items | .Settings }
     if r.target is .ViewItem(at) {
         extras = showing(s) { page => let it = page.shows.items[at]; Extras { hide_kind: true, dimmed: it.dimmed, tooltip: it.tooltip.clone(), column: it.lead.clone(), accessories: it.accessories.clone() } } ?? extras
     }
-    let all = if splits(s) { SPLIT_W - 2.0 * ROWS_PAD } else { look.style.panel_w() - 2.0 * look.style.list_inset }
     let room = all - 16.0 - look.style.icon_size - 13.0 - ends_width(s, mut look, mut v, r, extras, digit_of(s, n))
     let what = kit.Row { room,  title: r.title.clone(), detail: r.detail.clone(), badge: r.badge.clone(), kind: if extras.hide_kind { "" } else { r.kind.clone() }, column: extras.column.clone(), faded: extras.dimmed && !picked, digit: digit_of(s, n) }
     kit.result_row(mut look, mut v, n, what, picked, .ClickRow(n)

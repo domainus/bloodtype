@@ -32,6 +32,8 @@ pub enum Msg {
     Read { dy: f32 }
     /// A link in it was clicked; a code block's copy button was.
     Follow { url: str }
+    /// Open a file with its own app.
+    OpenFile { path: str }
     CopyCode { text: str }
     /// The panel gained or lost the keyboard.
     Active { on: bool }
@@ -148,6 +150,8 @@ pub struct State {
     pub decoded: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)> = []
     pub sweep: Sweep = .Still
     pub reader: Reader = Reader {}
+    /// Whether the conversation showing stays at its newest message.
+    pub tail: Tail = .AtNewest
     pub preview: Preview = .Closed
     /// The home folder, which paths on screen shorten to `~`.
     pub home: str = ""

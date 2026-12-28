@@ -75,6 +75,8 @@ fn perform_service(mut s: State, plugin: str, move call: bloodtype.plugins.Call,
             .Err(why) => refuse(mut s, plugin, call.id, why)
         }
         .ToastHide => toast_event(mut s, .Hide { plugin: plugin.clone(), id: arg(call, 0).as_str() })
+        .ViewsRefresh => { render_shown(mut s, plugin, text_arg(call, 0)); answer_call(mut s, plugin, call.id, .Null) }
+        .ViewsIsShowing => answer_call(mut s, plugin, call.id, .Bool(view_shows(s, plugin, text_arg(call, 0))))
         // The launcher closes first: the HUD is for what finishes out of sight.
         .HUDShow => {
             dispatch(mut s, .Dismiss, mut cmds)
