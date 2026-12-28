@@ -342,6 +342,8 @@ On Bazzite (Fedora 45, `45.20261221`, x86_64), Plasma on Wayland with KWin 6.8.4
 - The Distrobox build with that package list, its `--snap` picture, and every package's tests in the box.
 - The installer names no missing libraries, and `bloodtype status` answers. The menu entry and the unit are valid. The service starts Blood Type, brings it back three seconds after a crash, and leaves it alone after `bloodtype quit`. Installing over a running one, and `--uninstall`.
 - Stopping the service leaves an app opened from the launcher running.
+- OpenCode's background service, when Quick AI starts it, runs in a systemd scope of its own (`systemctl --user list-units 'run-*.scope'`). Other OpenCode windows share it, so it stays when Blood Type stops or restarts.
+- Claude Code, Codex and Antigravity run once for each question and are Blood Type's own: quitting, stopping the service or a crash in the middle of an answer ends them within a few seconds.
 - The summon hotkey from a Wayland app and an XWayland app. A new chord works at once and the old one is free again; Alt+F4 is refused with a reason. Quitting gives the chords back to Plasma.
 - Pasting lands in a Wayland app and an XWayland app, with `ydotool` alone.
 - Hidden, it uses no measurable processor time (one tick of 10 ms or none in five seconds).

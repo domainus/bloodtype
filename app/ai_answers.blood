@@ -186,7 +186,7 @@ pub fn ai_hints(s: State) -> Vec<kit.Hint> {
         .Approving { .. } => [kit.Hint { title: "Allow Once", caps: ["↵"] }, kit.Hint { title: "Always", caps: kit.caps("cmd+enter") }, kit.Hint { title: "Deny", caps: ["esc"] }]
         .Asked { .. } => [kit.Hint { title: "Choose", caps: ["↵"] }, kit.Hint { title: "Move", caps: ["↑", "↓"] }, kit.Hint { title: "Dismiss", caps: ["esc"] }]
         .Sending | .Answering | .Queued { .. } => [kit.Hint { title: "Stop", caps: kit.caps("cmd+.") }, actions, kit.Hint { title: "Back", caps: ["esc"] }]
-        .Idle => [kit.Hint { title: if s.ai.engine.service is .Unavailable { .. } { "Try Again" } else { "Send" }, caps: ["↵"] }, actions]
+        .Idle => [kit.Hint { title: if s.ai.engine.instead() is .Some(e) { "Ask with ${e.title()}" } else if s.ai.engine.service is .Unavailable { .. } { "Try Again" } else { "Send" }, caps: ["↵"] }, actions]
     }
 }
 

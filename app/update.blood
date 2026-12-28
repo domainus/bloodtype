@@ -462,15 +462,18 @@ priv fn move_favorite(mut s: State, key: str, how: bloodtype.launcher.Pin) {
     }
 }
 
+/// Opens the form for item `key`'s alias.
+fn ask_alias(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) {
+    let title = if s.catalog.get(key) is .Some(item) { item.title.clone() } else { key.clone() }
+    let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
+    push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
+}
+
 priv fn run_action(mut s: State, does: bloodtype.launcher.Does, mut cmds: ui.Cmds<Msg>) {
     match does {
         .Primary => run_row(mut s, s.phase.row(), mut cmds)
         .Reveal(path) => { s.jobs.push(.Reveal(path.clone())); dispatch(mut s, .Dismiss, mut cmds) }
-        .SetAlias(key) => {
-            let title = if s.catalog.get(key) is .Some(item) { item.title.clone() } else { key.clone() }
-            let current = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
-            push(mut s, Frame.alias(key, title, current, s.query.value, s.phase.row()), mut cmds)
-        }
+        .SetAlias(key) => ask_alias(mut s, key, mut cmds)
         .File { verb, path } => run_file_verb(mut s, verb, path)
         .Retype(text) => { s.query.set(text); dispatch(mut s, .QueryEdited, mut cmds) }
         .CopyDeepLink(url) => { s.copied = .Some(url.clone()); toast_done(mut s, "Deeplink copied") }

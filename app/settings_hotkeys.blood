@@ -17,7 +17,7 @@ priv struct Bindable {
 const RECORD_TIP: str = "Click to record a shortcut"
 
 /// How many matches a search lists.
-priv const FOUND_LIMIT: u64 = 30
+const FOUND_LIMIT: u64 = 30
 
 /// Without a search, what has a chord and then every command, so one can be bound without knowing its
 /// name; with one, whatever root search finds, apps and plugin items too.
@@ -76,16 +76,15 @@ priv fn refusal(look: kit.Look, mut v: ui.View<Msg>, action: str, why: str) {
 
 priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
-    v.row("words", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-        // The title has what the controls leave, cut rather than wrapped; the detail shows where all of it fits.
-        let types = look.style.types
-        let room = card_room(mut v) - 186.0 - (if b.changed { 80.0 } else { 0.0 })
-        if b.suggested is .Some(chord) { if b.chord is .None && !live { room -= kit.keys_width(mut look, mut v, caps_of(s, .Some(chord.clone()))) + look.texts.widths.of(mut v, "Use", types.button) + 40.0 } }
-        let title = look.texts.widths.cut(mut v, b.title, types.body, room)
-        kit.label(look, mut v, "title", title, types.body, .Text)
-        let left = room - look.texts.widths.of(mut v, title, types.body) - 8.0
-        if left > look.texts.widths.of(mut v, b.detail, types.caption) { kit.label(look, mut v, "detail", b.detail, types.caption, .SecondaryText) }
-    }
+    // The title has what the controls leave, cut rather than wrapped; the detail goes under it where
+    // both don't fit on a line.
+    let types = look.style.types
+    let room = card_room(mut v) - 186.0 - (if b.changed { 80.0 } else { 0.0 })
+    if b.suggested is .Some(chord) { if b.chord is .None && !live { room -= kit.keys_width(mut look, mut v, caps_of(s, .Some(chord.clone()))) + look.texts.widths.of(mut v, "Use", types.button) + 40.0 } }
+    let title = look.texts.widths.cut(mut v, b.title, types.body, room)
+    let beside = room - look.texts.widths.of(mut v, title, types.body) - 8.0 > look.texts.widths.of(mut v, b.detail, types.caption)
+    if beside { v.row("words", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v => binding_words(look, mut v, title, b.detail) } }
+    else { v.col("words", ui.Box { w: .Fill, gap: 1.0 }) { mut v => binding_words(look, mut v, title, b.detail) } }
     if b.suggested is .Some(chord) {
         if b.chord is .None && !live { suggestion(s, mut look, mut v, b.action, chord, ground) }
     }
@@ -94,6 +93,11 @@ priv fn binding(s: State, b: Bindable, live: bool, mut look: kit.Look, mut v: ui
     // It keeps its place with nothing to clear, so the fields line up.
     if b.chord is .Some(_) && !live { kit.clear_button(mut look, mut v, "clear", .Settings(.Unbind(b.action.clone()))); settings_tip(s, mut v, "Clear") } else { v.spacer("no-clear", .Fixed(20.0), .Fixed(1.0)) }
     if b.changed { kit.push(look, mut v, "reset", "Reset", .Some(.Settings(.ResetHotkey(b.action.clone()))), ground) }
+}
+
+priv fn binding_words(look: kit.Look, mut v: ui.View<Msg>, title: str, detail: str) {
+    kit.label(look, mut v, "title", title, look.style.types.body, .Text)
+    kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
 }
 
 /// "Use ⌥ Space": the shortcut the command's plugin suggests.
@@ -157,7 +161,7 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let ground = kit.card_ground(look)
     let c = s.settings.hyper.choice
     let set = c.key is .Some(_)
-    let about = if c.key is .Some(k) { "${hyper_title(k)} sends ${c.glyphs()}: bind any hotkey below while holding it." } else { "Hold one key to press ${c.glyphs()} together. Hotkeys on that chord then take one finger." }
+    let about = if c.key is .Some(k) { "${hyper_title(k)} sends ${c.glyphs()}: bind any hotkey below while holding it." } else { "Hold one key to press ${c.glyphs()} together, so ${c.glyphs()}A becomes that key and A." }
     let (state, ink): (str, kit.Token) = match s.settings.hyper.phase {
         .Off => ("", .SecondaryText)
         .Starting => ("Starting…", .SecondaryText)
@@ -180,12 +184,12 @@ priv fn hyper_card(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
                 popup(s, mut look, mut v, .QuickPress, bloodtype.os.QUICK_PRESSES[at].2)
             }
         }
-        kit.setting(mut look, mut v, "shift", kit.Words { title: "Include Shift (⇧)", about: "Off: Hyper is ⌃⌥⌘, and Hyper with Shift is a chord of its own." }) { mut look, mut v =>
+        kit.setting(mut look, mut v, "shift", kit.Words { title: "Include Shift (⇧)", about: "Turn off to send ⌃⌥⌘, so that Hyper with Shift can be a different hotkey." }) { mut look, mut v =>
             let next = c.clone()
             next.include_shift = !c.include_shift
             kit.switch(look, mut v, "switch", c.include_shift, if set { Option.Some(Msg.Settings(.Hyper(next))) } else { .None }, ground)
         }
-        kit.setting(mut look, mut v, "glyph", kit.Words { title: "Replace occurrences of ${c.glyphs()} with ✦" }) { mut look, mut v =>
+        kit.setting(mut look, mut v, "glyph", kit.Words { title: "Show Hyper as ✦", about: "Instead of ${c.glyphs()}, wherever a hotkey is shown." }) { mut look, mut v =>
             let next = c.clone()
             next.glyph = !c.glyph
             kit.switch(look, mut v, "switch", c.glyph, if set { Option.Some(Msg.Settings(.Hyper(next))) } else { .None }, ground)

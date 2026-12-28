@@ -30,7 +30,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const at = { support: env.supportPath, data: env.supportPath.replace(/\/plugins\/[^/]+\/support\/?$/, ""), config: env.pluginsPath.replace(/\/plugins\/?$/, "") };
     const disk = work(ctx, at);
 
-    ctx.AddPreference({ id: "schedule", title: "Back up by itself", type: "dropdown", options: ["Off", "Daily", "Weekly"], description: "While Blood Type runs. A missed backup is made at the next start.", default: "Off" });
+    ctx.AddPreference({ id: "schedule", title: "Back up automatically", type: "dropdown", options: ["Off", "Daily", "Weekly"], description: "Happens while Blood Type is running. A missed backup is made the next time it starts.", default: "Off" });
     ctx.AddPreference({ id: "folder", title: "Backup folder", type: "text", description: "A synced folder keeps a copy off this computer.", default: "~/Blood Type Backups" });
     ctx.AddPreference({ id: "keep", title: "Scheduled backups to keep", type: "dropdown", options: ["3", "5", "10", "30"], default: "5" });
     ctx.AddPreference({ id: "clipboard", title: "Include clipboard history in scheduled backups", type: "checkbox", description: "Backups aren't encrypted: whoever has the file can read it.", default: false });

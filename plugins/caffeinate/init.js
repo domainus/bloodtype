@@ -9,7 +9,7 @@ const { lock, clock, status, next } = require("./awake");
 
 /** @typedef {import("./awake").Stretch} Stretch */
 
-const KEYWORDS = ["caffeine", "coffee", "awake", "keep awake", "insomnia", "sleep", "inhibit"];
+const KEYWORDS = ["caffeine", "coffee", "awake", "keep awake", "stay awake", "insomnia", "sleep", "inhibit"];
 const LENGTHS = [15, 30, 60, 120, 240, 480];
 const MORE = 30;
 

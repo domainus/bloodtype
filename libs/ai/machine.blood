@@ -15,7 +15,7 @@ pub fn step(mut ai: Ai, event: Event) -> Vec<Effect> {
 priv fn turn(mut ai: Ai, event: Event, mut out: Out) {
     match event {
         .Summon { now_ms } => summon(mut ai, now_ms, mut out)
-        .Retry => if !(ai.service is .Ready { .. }) { connect(mut ai, mut out) }
+        .Retry => retry(mut ai, mut out)
         .Ask { text, now_ms } => ask_typed(mut ai, text, now_ms, mut out)
         .AskFresh { text, now_ms } => ask_fresh(mut ai, text, now_ms, mut out)
         .Scope { scope, now_ms } => scope_chat(mut ai, scope, now_ms, mut out)

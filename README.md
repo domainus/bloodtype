@@ -69,7 +69,7 @@ All of them: [`docs/cli.md`](docs/cli.md) or `bloodtype help`.
 
 ## Write a plugin
 
-A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Library/Application Support/Blood Type/plugins/<id>/`, and **Reload Plugins** picks up edits. Or ask Quick AI to write one.
+A plugin is a folder with a `plugin.toml` and some JavaScript. Yours go in `~/Library/Application Support/Blood Type/plugins/<id>/`, and **Reload Extensions** picks up edits. Or ask Quick AI to write one.
 
 Start with [writing a plugin](docs/writing-a-plugin.md); the [API reference](docs/api.md) has every service. [`plugins/quicklinks`](plugins/quicklinks) is a small, complete example. On Linux the folder is `~/.config/bloodtype/plugins/<id>/`.
 

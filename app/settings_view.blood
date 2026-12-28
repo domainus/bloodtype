@@ -26,7 +26,7 @@ priv fn settings_panes(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         settings_bar(s, mut look, mut v)
         // The colours stay in view while the page that changes them scrolls.
-        if s.settings.tab is .Appearance { v.row("preview", ui.Box { justify: .Center }) { mut v => v.col("place", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 10.0, specified: true } }) { mut v => theme_preview(mut look, mut v) } } }
+        if s.settings.tab is .Appearance { v.row("preview", ui.Box { justify: .Center }) { mut v => v.col("place", ui.Box { w: .Fill, max_w: kit.PAGE_MAX_W, pad: ui.Insets { left: 24.0, right: 24.0, top: 0.0, bottom: 10.0, specified: true } }) { mut v => theme_preview(s, mut look, mut v) } } }
         // Keyed by tab, so each opens at its top.
         v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v => settings_page(s, mut look, mut v) }
     }
@@ -133,47 +133,67 @@ priv fn general_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.push(look, mut v, "forget", "Reset All Rankings", .Some(.Settings(.ForgetRankings)), ground)
         }
     }
+    kit.section(mut look, mut v, "Quick AI") { mut look, mut v =>
+        kit.setting(mut look, mut v, "engine", kit.Words { title: "Ask with", about: "The AI programs on this computer. Pick a model with ${menu_chord("cmd+p")} in Quick AI.", first: true }) { mut look, mut v =>
+            popup(s, mut look, mut v, .Engine, s.ai.engine.via.title())
+        }
+    }
     let plugins = "${s.config}/plugins"
     kit.section(mut look, mut v, "Folders") { mut look, mut v =>
         kit.setting(mut look, mut v, "data", kit.Words { title: "Data folder", about: s.store.dir.clone(), first: true }) { mut look, mut v =>
             kit.push(look, mut v, "open", "Open", .Some(.Settings(.OpenFolder(s.store.dir.clone()))), ground)
         }
-        kit.setting(mut look, mut v, "plugins", kit.Words { title: "Plugins folder", about: plugins.clone() }) { mut look, mut v =>
+        kit.setting(mut look, mut v, "plugins", kit.Words { title: "Extensions folder", about: plugins.clone() }) { mut look, mut v =>
             kit.push(look, mut v, "open", "Open", .Some(.Settings(.OpenFolder(plugins.clone()))), ground)
-            kit.push(look, mut v, "reload", "Reload Plugins", .Some(.Settings(.ReloadPlugins)), ground)
+            kit.push(look, mut v, "reload", "Reload Extensions", .Some(.Settings(.ReloadPlugins)), ground)
         }
     }
 }
 
+/// What has an alias, or with a search what could.
 priv fn aliases_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
-    kit.caption(look, mut v, "about", "Typing an alias puts its item first. Add one with “Set Alias…” (${menu_chord()}) in the launcher.")
+    kit.caption(look, mut v, "about", "An alias is a few letters that open an item: type them and it comes first. Find one below to give it an alias.")
+    kit.search_box(mut look, mut v, "filter", "Search apps, commands and items…", s.settings.filter, 30.0, look.palette.ground(), { move change => .Settings(.Filter(change)) })
+    let typed = s.settings.filter.value.trim()
     let all = s.catalog.aliases().entries()
     all.sort_by { (a: (str, str), b: (str, str)) -> Ordering => std.text.cmp(a.0, b.0) }
-    if all.is_empty() {
-        v.col("empty-place", ui.Box { h: .Fixed(320.0) }) { mut v =>
-            kit.empty_state(mut look, mut v, true, "No Aliases Yet", "Pick any app or command in the launcher, press ${menu_chord()} and choose “Set Alias…”. Then a few letters open it.") { mut look, mut v => look.icons.draw(mut v, "icon", "bloodtype-settings-alias", 28.0, look.palette.rgba(.Green)) }
+    if !typed.is_empty() { all = [found_alias(s, i) for i in s.catalog.rank(typed, s.now_ms, FOUND_LIMIT)] }
+    else if all.is_empty() {
+        v.col("empty-place", ui.Box { h: .Fixed(260.0) }) { mut v =>
+            kit.empty_state(mut look, mut v, true, "No Aliases Yet", "Search above, or press ${menu_chord()} on any item in the launcher and choose “Set Alias…”.") { mut look, mut v => look.icons.draw(mut v, "icon", "bloodtype-settings-alias", 28.0, look.palette.rgba(.Green)) }
         }
         return
     }
-    let ground = kit.card_ground(look)
     kit.section(mut look, mut v, "") { mut look, mut v =>
-        for i in 0..all.len() {
-            let (key, alias) = all[i].clone()
-            // An alias whose item went (an app removed) says so, so it can be cleared.
-            let (title, detail, ink): (str, str, kit.Token) = match s.catalog.get(key) { .Some(item) => (item.title.clone(), item.detail(), .Text), .None => (key.clone(), "Not found", .SecondaryText) }
-            kit.plain_row(mut look, mut v, "alias-${i}", i == 0) { mut look, mut v =>
-                kit.label(look, mut v, "title", title, look.style.types.body, ink)
-                kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
-                v.spacer("space", .Fill, .Fixed(1.0))
-                kit.chip(look, mut v, alias, ground)
-                kit.push(look, mut v, "remove", "Remove", .Some(.Settings(.RemoveAlias(key.clone()))), ground)
-            }
-        }
+        if all.is_empty() { kit.note(look, mut v, "none", "Nothing matches") }
+        for i in 0..all.len() { kit.plain_row(mut look, mut v, "alias-${i}", i == 0) { mut look, mut v => alias_row(s, all[i].0, all[i].1, mut look, mut v) } }
     }
 }
 
+/// The key of item `i` and its alias, empty without one.
+priv fn found_alias(s: State, i: u64) -> (str, str) {
+    let key = s.catalog.items()[i].key.clone()
+    let alias = if s.catalog.aliases().get(key) is .Some(a) { a.to_owned() } else { "" }
+    (key, alias)
+}
+
+priv fn alias_row(s: State, key: str, alias: str, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = kit.card_ground(look)
+    let item = s.catalog.get(key)
+    // An alias whose item went (an app removed) says so, so it can be cleared.
+    let (title, detail, ink): (str, str, kit.Token) = match item { .Some(item) => (item.title.clone(), item.detail(), .Text), .None => (key.clone(), "Not found", .SecondaryText) }
+    let room = card_room(mut v) - 300.0
+    let name = look.texts.widths.cut(mut v, title, look.style.types.body, room)
+    kit.label(look, mut v, "title", name, look.style.types.body, ink)
+    kit.label(look, mut v, "detail", detail, look.style.types.caption, .SecondaryText)
+    v.spacer("space", .Fill, .Fixed(1.0))
+    if !alias.is_empty() { kit.chip(look, mut v, alias, ground) }
+    if item is .Some(_) { kit.push(look, mut v, "set", if alias.is_empty() { "Set Alias…" } else { "Change…" }, .Some(.Settings(.SetAlias(key.clone()))), ground) }
+    if !alias.is_empty() { kit.push(look, mut v, "remove", "Remove", .Some(.Settings(.RemoveAlias(key.clone()))), ground) }
+}
+
 /// The launcher's own shortcut for its actions, in a sentence.
-fn menu_chord() -> str { std.text.join(kit.caps("cmd+k"), if std.os.macos() { "" } else { "+" }) }
+fn menu_chord(chord: str = "cmd+k") -> str { std.text.join(kit.caps(chord), if std.os.macos() { "" } else { "+" }) }
 
 /// A hotkey's caps, ✦ and all.
 fn caps_of(s: State, chord: Option<str>) -> Vec<str> {

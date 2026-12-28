@@ -83,11 +83,16 @@ priv fn Cli.models(c: Cli, places: Places) -> Vec<(str, str)> needs { std.sys.Fs
     }
 }
 
+/// Runs its arguments with `$$0` before `$$PATH`, and ends them within seconds once Blood Type is gone,
+/// however it went: a program that thinks before it prints would go on with an answer nobody reads. The
+/// watch is a shell beside the program, in its process group, and holds none of its streams.
+priv const WATCHED: str = "PATH=\"$$0:$$PATH\"; export PATH; (trap '' TERM; while kill -0 $$PPID && kill -0 $$$$; do sleep 1; done; kill -0 $$PPID && exit; kill -TERM -$$$$ || kill -TERM $$$$; sleep 3; kill -KILL -$$$$ || kill -KILL $$$$) </dev/null >/dev/null 2>&1 & exec \"$$@\""
+
 /// It with `args`. It finds what it needs itself (`node`, say) where it was found: an app started from the
 /// Dock has a short `$PATH`.
 priv fn Cli.command(c: Cli, args: Vec<str>, places: Places) -> std.sys.Command {
     let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "PATH=\"$$0:$$PATH\"; export PATH; exec \"$$@\"", std.text.join(places.lookout.folders, ":"), c.program.clone()] { std.sys.arg(mut cmd, a) }
+    for a in ["-c", WATCHED, std.text.join(places.lookout.folders, ":"), c.program.clone()] { std.sys.arg(mut cmd, a) }
     for a in args { std.sys.arg(mut cmd, a) }
     cmd
 }
@@ -183,7 +188,7 @@ priv fn Link.run(l: Link, cli: Cli, q: Errand, known: Option<str>, places: Place
         if stopped || std.tasks.scope_cancelled() || done && now > last + SAVING_NS { child.abort(); return }
         if now > last + QUIET_NS { child.abort(); news(broke_off("${cli.engine.title()} stopped answering")); return }
         let before = printed.len()
-        let got = try { child.read_stdout_within(mut printed, PEEK_NS)? } catch { std.sys.IoError { kind, .. } => { if kind is .TimedOut { continue }; 0 } }
+        let got = try { child.read_stdout_within(mut printed, PEEK_NS)? } catch { std.sys.IoError { kind, .. } => { if only_paused(kind) { continue }; 0 } }
         if got == 0 { break }
         if done { continue }
         last = now
@@ -197,6 +202,9 @@ priv fn Link.run(l: Link, cli: Cli, q: Errand, known: Option<str>, places: Place
     let ended = try { child.close()?.stderr.trim().clone() } catch { std.sys.IoError { .. } => "" }
     if !done { news(broke_off(reader.excuse(ended))) }
 }
+
+/// Whether reading broke off with the program still going: nothing came yet, or Blood Type is quitting.
+priv fn only_paused(kind: std.sys.IoKind) -> bool { kind is .TimedOut || std.tasks.scope_cancelled() }
 
 /// What the whole lines of `text` say, of which `known` bytes were seen to hold no line's end. Moves
 /// `from` past them.

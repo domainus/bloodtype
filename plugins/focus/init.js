@@ -302,7 +302,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const widgets = /** @type {any} */ (ctx);
     if (widgets.AddWidget) {
         widgets.AddWidget({
-            id: "focus", title: "Focus", icon: { symbol: "target" }, every: "1m",
+            id: "focus", title: "Focus", description: "The time left in your focus session, and buttons to start, pause and finish it.", icon: { symbol: "target" }, every: "1m",
             render() {
                 const s = state(), left = session.left(s, Date.now());
                 if (s.phase === "idle") return { title: "Focus", value: "No session", subtitle: "", actions: [{ id: "start", title: "Start Focus Session" }] };

@@ -14,6 +14,16 @@ const MOST = 200;
 const FULL_DISK = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 const NO_SQLITE = "This needs the `sqlite3` program. Install SQLite, then try again.";
 
+/** Where "Search the Web" looks, by the names Settings lists. @type {Record<string, string>} */
+const ENGINES = {
+    Google: "https://www.google.com/search?q=",
+    DuckDuckGo: "https://duckduckgo.com/?q=",
+    Bing: "https://www.bing.com/search?q=",
+    Brave: "https://search.brave.com/search?q=",
+    Ecosia: "https://www.ecosia.org/search?q=",
+    Kagi: "https://kagi.com/search?q=",
+};
+
 /** @typedef {import("./browsers").Source} Source */
 /** @typedef {import("./bookmarks").Bookmark & { from: Source }} Mark */
 /** @typedef {import("./history").Visit & { from: Source }} Seen */
@@ -29,6 +39,14 @@ module.exports = plugin.defineLauncher((ctx) => {
     const mac = ctx.GetService("Environment").Get().platform === "macos";
 
     ctx.AddPreference({ id: "history", title: "Search browsing history", type: "checkbox", description: "Lets Search History read your browsers' history. It is read as you search and never kept.", default: false });
+
+    ctx.AddPreference({ id: "engine", title: "Search the web with", type: "dropdown", options: Object.keys(ENGINES), description: "For “Search the Web” under what you type.", default: "Google" });
+    ctx.AddFallback({
+        id: "web",
+        title: "Search the Web for “{query}”",
+        icon: { symbol: "globe" },
+        run: (query) => Open.Url((ENGINES[String(Preferences.Get("engine"))] || ENGINES.Google) + encodeURIComponent(query)),
+    });
 
     /** @type {Source[]} */
     let sources = [];

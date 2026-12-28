@@ -3,7 +3,7 @@ namespace bloodtype
 
 /// Which pop-up button.
 @derive(Eq)
-pub enum MenuOf { ShowOn, HyperKey, QuickPress, Pref { plugin: str, id: str } }
+pub enum MenuOf { ShowOn, Engine, HyperKey, QuickPress, Pref { plugin: str, id: str } }
 
 /// One menu at a time.
 pub enum SettingsMenu { Shut, Open { of: MenuOf, menu: kit.PopMenu } }
@@ -16,6 +16,10 @@ priv fn offered(s: State, of: MenuOf) -> (Vec<str>, Option<u64>) {
             let now: u64 = 0
             for i in 0..SHOW_ON.len() { if SHOW_ON[i].0 == s.native.position.show_on { now = i } }
             ([o.1.clone() for o in SHOW_ON], .Some(now))
+        }
+        .Engine => {
+            let all = engine_choices(s)
+            ([e.title() for e in all], .Some(index_in([e.id() for e in all], s.ai.engine.via.id())))
         }
         .HyperKey => {
             let titles: Vec<str> = ["None"]
@@ -39,18 +43,28 @@ priv fn offered(s: State, of: MenuOf) -> (Vec<str>, Option<u64>) {
     }
 }
 
-pub fn menu_step(mut s: State, move of: MenuOf, move does: kit.PopEvent) {
+pub fn menu_step(mut s: State, move of: MenuOf, move does: kit.PopEvent, mut cmds: ui.Cmds<Msg>) {
     match move does {
         .Open(menu) => s.settings.menu = .Open { of, menu }
         .Shut => s.settings.menu = .Shut
-        .Choose(row) => { s.settings.menu = .Shut; take_choice(mut s, of, row) }
+        .Choose(row) => { s.settings.menu = .Shut; take_choice(mut s, of, row, mut cmds) }
     }
 }
 
-priv fn take_choice(mut s: State, of: MenuOf, row: u64) {
+/// The programs Quick AI can ask with: those on this computer, and the one it asks with now.
+priv fn engine_choices(s: State) -> Vec<bloodtype.ai.Engine> {
+    let ai = s.ai.engine
+    [e for e in bloodtype.ai.ENGINES if e == ai.via || ai.engines.contains(e)]
+}
+
+priv fn take_choice(mut s: State, of: MenuOf, row: u64, mut cmds: ui.Cmds<Msg>) {
     let c = s.settings.hyper.choice.clone()
     match of {
         .ShowOn => choose_screen(mut s, SHOW_ON[row].0)
+        .Engine => {
+            s.settings.notice = s.ai.engine.cant_change()
+            if s.settings.notice is .None { tell(mut s, .PickEngine { engine: engine_choices(s)[row] }, mut cmds) }
+        }
         .HyperKey => choose_hyper(mut s, c.with_key(if row == 0 { .None } else { .Some(bloodtype.os.HYPER_KEYS[row - 1].1.clone()) }))
         .QuickPress => { c.quick_press = bloodtype.os.QUICK_PRESSES[row].1.clone(); choose_hyper(mut s, c) }
         .Pref { plugin, id } => {

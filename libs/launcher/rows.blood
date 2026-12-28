@@ -137,8 +137,8 @@ pub fn root_rows(catalog: bloodtype.catalog.Catalog, query: str, now_ms: u64, of
     rows.append_move(move by_keyword)
     for f in files { rows.push(file_row(f)) }
     if typed {
-        for o in offers { rows.push(Row { target: .Action(o.id.clone()), title: o.title.clone(), detail: o.detail.clone(), icon: o.icon.clone(), group: .UseWith, kind: "Command" }) }
         rows.push(Row { target: .AskAi, title: "Ask AI “${query.trim()}”", icon: .Glyph("✦"), group: .UseWith, kind: "Quick AI" })
+        for o in offers { rows.push(Row { target: .Action(o.id.clone()), title: o.title.clone(), detail: o.detail.clone(), icon: o.icon.clone(), group: .UseWith, kind: "Command" }) }
     }
     rows
 }

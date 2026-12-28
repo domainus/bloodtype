@@ -150,3 +150,12 @@ test("tabs on Linux come through the extension, once it is connected", async () 
     expect((await h.views.tabs.render()).emptyView.description).toBe("You said no");
     expect((await bridged({ ...REPORT, on: false }, Browser).h.views.tabs.render()).emptyView.title).toBe("No Browser Is Connected");
 });
+
+test("what is typed can be searched for on the web, with the engine picked", async () => {
+    const h = load("browser", { platform: "linux", env: { HOME: home(false) } });
+    const web = h.fallbacks.web;
+    await web.run("blood & bone");
+    h.prefs.engine = "DuckDuckGo";
+    await web.run("a b");
+    expect(calls(h, "Open.Url")).toEqual([["https://www.google.com/search?q=blood%20%26%20bone"], ["https://duckduckgo.com/?q=a%20b"]]);
+});

@@ -306,6 +306,14 @@ test "a service that isn't running is started, with no password on its command l
     }
 }
 
+test "on Linux the service gets a scope of its own, or just runs where systemd has no session" {
+    assert(service_words("/bin/opencode", true) == ["/bin/opencode", "serve", "--service"])
+    let words = service_words("/a b/opencode", false)
+    assert(words[0] == "/bin/sh" && words[1] == "-c")
+    assert(words[2].contains("systemd-run --user --scope") && words[2].ends_with("; exec \"$$@\""))
+    assert(words[3..words.len()] == ["sh", "/a b/opencode", "serve", "--service"])
+}
+
 priv fn executable(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)

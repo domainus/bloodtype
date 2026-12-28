@@ -8,6 +8,23 @@ fn Ai.mcp(ai: Ai) -> Service { if ai.via is .OpenCode { ai.service.clone() } els
 /// The other programs on this computer that could answer.
 pub fn Ai.others(ai: Ai) -> Vec<Engine> { [e for e in ai.engines if e != ai.via] }
 
+/// The program ↵ changes to: the one picked isn't on this computer and this one is.
+pub fn Ai.instead(ai: Ai) -> Option<Engine> {
+    let .Unavailable { why } = ai.service else { return .None }
+    if !(why is .NotInstalled | .NoProgram { .. }) { return .None }
+    for e in ai.engines { if e != ai.via { return .Some(e) } }
+    .None
+}
+
+fn retry(mut ai: Ai, mut out: Out) {
+    if ai.instead() is .Some(engine) { pick_engine(mut ai, engine, mut out) } else if !(ai.service is .Ready { .. }) { connect(mut ai, mut out) }
+}
+
+/// What the empty panel says when nothing answers.
+pub fn Ai.missing(ai: Ai, why: Unavailable) -> str {
+    if ai.instead() is .Some(e) { "You have ${e.title()}. Press ↵ to ask with it." } else { why.message() }
+}
+
 /// Whether anything is being asked or answered.
 priv fn Ai.answering(ai: Ai) -> bool { ai.live.busy() || !ai.asks.is_empty() || ai.background.any({ l => l.busy() }) }
 

@@ -87,7 +87,12 @@ priv fn head(s: State, mut look: kit.Look, mut v: ui.View<Msg>, ground: ui.Color
     for l in all { if learned(s, l) { done += 1 } }
     v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
         look.icons.draw(mut v, "mark", "bloodtype-mark", 18.0, 0xffffffff)
-        kit.label(look, mut v, "title", if finished { "You’re ready to go" } else { "Get to know Blood Type" }, t.title, .Text, .Fill)
+        kit.label(look, mut v, "title", if finished { "You’re ready to go" } else { "Get to know Blood Type" }, t.title, .Text)
+        // The one key that everything else needs.
+        let summon = caps_of(s, s.native.hotkeys.changes.chord(bloodtype.launcher.SUMMON))
+        v.row("summon", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+            if !summon.is_empty() { kit.keys(mut look, mut v, summon, ground); kit.label(look, mut v, "says", "opens it from any app", t.label, .SecondaryText) }
+        }
         kit.label(look, mut v, "count", if finished { "All done" } else { "${done} of 4" }, t.label, if finished { .Accent } else { .TertiaryText })
         let close = v.style(ui.Style { radius: 10.0, bg: .Some(ground), hover_bg: .Some(look.palette.over(ground, .Control)) })
         v.row("close", ui.Box { style: close, w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
@@ -109,7 +114,9 @@ priv fn lesson(s: State, mut look: kit.Look, mut v: ui.View<Msg>, lesson: Lesson
     let ok = learned(s, lesson)
     let keys: Vec<str> = ["⇥"]
     if chord != "tab" { keys = kit.caps(chord) }
-    v.row(title, ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+    let hover = v.style(ui.Style { radius: 8.0, hover_bg: if ok { .None } else { .Some(look.palette.over(ground, .Control)) } })
+    v.row(title, ui.Box { style: hover, w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+        if !ok { v.on_click(if lesson is .QuickAi { .Ai(.Tab) } else { .Key(.Actions) }) }
         v.col("mark", ui.Box { w: .Fixed(16.0), h: .Fixed(17.0), justify: .End }) { mut v =>
             let look_of = if ok { ui.Style { radius: 8.0, bg: .Some(look.palette.of(.Accent)) } } else { ui.Style { radius: 8.0, border_w: 1.5, border: .Some(look.palette.over(ground, .SecondaryText, 0.8)) } }
             v.row("ring", ui.Box { style: v.style(look_of), w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }) { mut v => if ok { look.icons.draw(mut v, "tick", "bloodtype-tick", 12.0, 0xffffffff) } }

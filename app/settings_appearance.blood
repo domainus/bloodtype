@@ -6,7 +6,7 @@ fn appearance_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     themes_card(s, mut look, mut v)
     let t = edited(s)
     let about = match draft_of(s, t.id) {
-        .Original => "${t.name} as it comes. Your changes show at once and stay on top of ${t.name}; Reset brings back the original."
+        .Original => "${t.name} as it comes. Click a color to change it."
         .Changed => "${t.name} with your changes. Everything you haven't changed is still ${t.name}; Reset to ${t.name} brings back the original."
         .Unsaved => "Unsaved changes to ${t.name}: Save keeps them, Revert drops them."
     }
@@ -16,7 +16,7 @@ fn appearance_page(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         ("Surfaces", [.Background, .BackgroundEnd, .Raised, .Border, .Separator, .Shadow, .Dim])
         ("Text", [.Text, .SecondaryText, .TertiaryText])
         ("Selection and Controls", [.Selection, .SelectionText, .Control, .Accent, .Focus, .Danger])
-        ("Plugin Colors", [.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta])
+        ("Extension Colors", [.Red, .Orange, .Yellow, .Green, .Blue, .Purple, .Magenta])
     ]
     for part in parts {
         kit.section(mut look, mut v, part.0) { mut look, mut v => for i in 0..part.1.len() { color_row(s, mut look, mut v, part.1[i], palette.rgba(part.1[i]), i == 0) } }
@@ -35,12 +35,12 @@ fn draft_buttons(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let t = edited(s)
     let ground = look.palette.ground()
     let draft = draft_of(s, t.id)
+    if draft is .Original { return }
     if draft is .Changed { kit.push(look, mut v, "reset", "Reset to ${t.name}", .Some(change(.Reset)), ground); return }
-    let live = draft is .Unsaved
     v.row("draft", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-        if live { kit.label(look, mut v, "text", "Unsaved changes", look.style.types.caption, .SecondaryText) }
-        kit.push(look, mut v, "revert", "Revert", if live { Option.Some(change(.Revert)) } else { .None }, ground)
-        kit.push(look, mut v, "save", "Save", if live { Option.Some(change(.Save)) } else { .None }, ground, .Primary)
+        kit.label(look, mut v, "text", "Unsaved changes", look.style.types.caption, .SecondaryText)
+        kit.push(look, mut v, "revert", "Revert", .Some(change(.Revert)), ground)
+        kit.push(look, mut v, "save", "Save", .Some(change(.Save)), ground, .Primary)
     }
 }
 
@@ -169,7 +169,7 @@ priv fn color_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, token: kit.
 }
 
 /// The launcher as the theme draws it, and a strip of the colours it doesn't show.
-fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
+fn theme_preview(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
     let (st, p) = (look.style, look.palette)
     let ground = p.ground()
     let surface = ui.Style { radius: st.panel_radius, corners: st.corners.shape(), clip_children: true, border_w: st.border_width, border: .Some(p.over(ground, .Border)), bg: .Some(ground.with_alpha(1.0)), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: p.shadow_alpha(ground, 0.6) }
@@ -197,6 +197,8 @@ fn theme_preview(mut look: kit.Look, mut v: ui.View<Msg>) {
             kit.action_bar(mut look, mut v, [kit.Hint { title: "Open Command", caps: ["↵"] }, kit.Hint { title: "Actions", caps: kit.caps("cmd+k") }], { _i => .Settings(.Focus) })
         }
     }
+    // The colours the picture lacks, only while they are being changed: they read as real controls.
+    if !(draft_of(s, edited(s).id) is .Unsaved) { return }
     let wide = card_room(mut v) > 480.0
     v.row("strip", ui.Box { gap: 14.0, align: .Center, pad: ui.Insets { left: 4.0, right: 4.0, top: 10.0, bottom: 0.0, specified: true } }) { mut v =>
         kit.push(look, mut v, "primary", "Primary", .Some(.Settings(.Focus)), ground, .Primary)

@@ -59,6 +59,16 @@ test "without a service, a waiting question fails and says what to do" {
     assert(jobs(step(mut ai, .Retry)) == [Job.Connect])
 }
 
+test "without OpenCode, trying again asks with a program that is there" {
+    let ai = empty()
+    ai.engines = [.Claude, .Codex]
+    let _ = step(mut ai, .Ask { text: "hi", now_ms: NOW })
+    let _ = step(mut ai, .Connected { found: .Err(.NotInstalled) })
+    assert(ai.instead() == .Some(Engine.Claude) && ai.missing(.NotInstalled).contains("Claude Code"))
+    let _ = step(mut ai, .Retry)
+    assert(ai.via is .Claude && ai.instead() is .None)
+}
+
 test "an answer streams in, ends and is saved" {
     let ai = answering()
     let _ = heard(mut ai, .Started)

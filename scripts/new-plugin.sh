@@ -37,4 +37,4 @@ module.exports = plugin.defineLauncher((ctx) => {
     });
 });
 JS
-echo "created plugins/$id. Run build/bloodtype --resources resources to try it; Reload Plugins picks up edits."
+echo "created plugins/$id. Run build/bloodtype --resources resources to try it; Reload Extensions picks up edits."

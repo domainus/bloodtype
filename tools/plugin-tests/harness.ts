@@ -7,13 +7,13 @@ import { resolve } from "node:path";
 mock.module("@bloodtype/plugin", () => ({ default: { defineLauncher: (f: any) => f }, defineLauncher: (f: any) => f }));
 
 export type Host = {
-    views: Record<string, any>; commands: Record<string, any>; tasks: Record<string, any>; items: Record<string, any>;
+    views: Record<string, any>; commands: Record<string, any>; tasks: Record<string, any>; fallbacks: Record<string, any>; items: Record<string, any>;
     store: Record<string, any>; prefs: Record<string, any>; log: any[][]; confirm: boolean; env: Record<string, string>;
 };
 
 export function load(id: string, given: Partial<Host> & { platform?: string; home?: string; services?: Record<string, any> } = {}): Host {
     const root = resolve(import.meta.dir, "../../plugins", id);
-    const h: Host = { views: {}, commands: {}, tasks: {}, items: {}, store: given.store ?? {}, prefs: given.prefs ?? {}, log: [], confirm: given.confirm ?? true, env: given.env ?? {} };
+    const h: Host = { views: {}, commands: {}, tasks: {}, fallbacks: {}, items: {}, store: given.store ?? {}, prefs: given.prefs ?? {}, log: [], confirm: given.confirm ?? true, env: given.env ?? {} };
     const note = (name: string, value?: any) => (...args: any[]) => { h.log.push([name, ...args]); return Promise.resolve(value); };
     const defaults: Record<string, any> = {};
     const support = `${given.home}/data/plugins/${id}/support`;
@@ -38,7 +38,7 @@ export function load(id: string, given: Partial<Host> & { platform?: string; hom
         GetService: (name: string) => services[name] ?? new Proxy({}, { get: (_t, m) => note(`${name}.${String(m)}`) }),
         AddView: (v: any) => { h.views[v.id] = v; }, AddCommand: (c: any) => { h.commands[c.id] = c; }, AddItems: (i: any) => { h.items[i.id] = i; },
         AddBackgroundTask: (t: any) => { h.tasks[t.id] = t; }, AddPreference: (p: any) => { defaults[p.id] = p.default; },
-        AddFallback() {}, AddTextTrigger() {}, RemoveTextTrigger() {}, AddCalc() {}, AddWidget() {},
+        AddFallback: (f: any) => { h.fallbacks[f.id] = f; }, AddTextTrigger() {}, RemoveTextTrigger() {}, AddCalc() {}, AddWidget() {},
     };
     require(`${root}/init.js`)(ctx);
     return h;

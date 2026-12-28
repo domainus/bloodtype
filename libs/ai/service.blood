@@ -33,7 +33,7 @@ pub fn Unavailable.title(u: Unavailable) -> str {
 /// What the panel says under it.
 pub fn Unavailable.message(u: Unavailable) -> str {
     match u {
-        .NotInstalled => "Install it from opencode.ai and press ↵ to try again, or press ⌘P to ask with Claude Code, Codex or Antigravity."
+        .NotInstalled => "Quick AI needs OpenCode, Claude Code, Codex or Antigravity. Install one, then press ↵ to try again."
         .NoProgram { engine } => "Install its `${engine.id()}` program and press ↵ to try again, or press ⌘P to ask with another one."
         .NotStarting { why } => "${capitalised(why)}. Press ↵ to try again."
         .Refused { why } => "OpenCode's service refused Blood Type: ${why}. Press ↵ to try again."
@@ -149,11 +149,25 @@ pub fn Lookout.find_service(l: Lookout) -> Server
     fail last
 }
 
+/// Runs its arguments in a systemd scope of their own. Otherwise they stay in the control group of
+/// Blood Type's unit, and each restart of it reports them as left over and counts their memory as its
+/// own. Without a systemd session to ask, it just runs them.
+priv const IN_SCOPE: str = "systemctl --user show-environment >/dev/null 2>&1 && command -v systemd-run >/dev/null && exec systemd-run --user --scope --collect --quiet --slice=app.slice --description='OpenCode background service' -- \"$$@\"; exec \"$$@\""
+
+/// What starts the service with `program`.
+fn service_words(program: str, macos: bool) -> Vec<str> {
+    let serve: Vec<str> = [program.clone(), "serve", "--service"]
+    if macos { return serve }
+    let words: Vec<str> = ["/bin/sh", "-c", IN_SCOPE, "sh"]
+    for word in serve { words.push(word.clone()) }
+    words
+}
+
 /// Starts the service on its own, so it outlives Blood Type and never writes to Blood Type's terminal.
 priv fn start_service(program: str) needs { std.sys.Process } fails { Unavailable } {
-    let cmd = std.sys.command(program)
-    std.sys.arg(mut cmd, "serve")
-    std.sys.arg(mut cmd, "--service")
+    let words = service_words(program, std.os.macos())
+    let cmd = std.sys.command(words[0])
+    for word in words[1..] { std.sys.arg(mut cmd, word) }
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) ?? fail Unavailable.NotStarting { why: "${program} wouldn't run" }
     match std.sys.IoChild.detach(move child) {
         .Ok(_) => {}

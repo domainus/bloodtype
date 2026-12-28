@@ -153,10 +153,13 @@ test "an empty query lists favorites, then what was opened, then the rest" {
     assert(rows[0].group is .Favorites && rows[1].group is .Suggestions && rows[2].group is .Applications && rows[3].group is .Items)
 }
 
-test "a keyword and text run an item, and Quick AI comes last" {
+test "a keyword and text run an item, and Quick AI comes before the offers" {
     let rows = root_rows(sample(), "gh bloodtype", 0, [], [])
     assert(rows[0].detail == "Query: bloodtype")
     assert(rows[rows.len() - 1].target is .AskAi)
+    // ↵ with nothing found asks, whatever else is offered.
+    let none = root_rows(sample(), "zzqx", 0, [Offer { id: .Web("https://a.com"), title: "Search the Web", detail: "", icon: .None }], [])
+    assert(none[0].target is .AskAi && none.len() == 2)
 }
 
 test "a favorite offers to move only where it can" {

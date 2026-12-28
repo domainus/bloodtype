@@ -225,10 +225,14 @@ pub fn State.load(move store: bloodtype.store.Store, resources: str, config: str
 /// Blood Type's own commands.
 priv fn commands() -> Vec<bloodtype.catalog.Item> {
     let own = native_commands()
+    // Else "ai" finds AirDrop first.
+    let quick = command("ai.quick", "Quick AI", "sparkles", ["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude", "codex"])
+    quick.alternate_titles = ["AI"]
+    own.push(move quick)
+    for item in mut own { if item.title == "Show Tips" { item.alternate_titles = ["Help"] } }
     own.append_move([
         command("settings.open", "Open Settings", "settings", ["preferences", "hotkeys", "shortcuts", "extensions", "aliases"])
-        command("shell.reload-plugins", "Reload Plugins", "refresh-cw", ["javascript", "refresh", "extensions"])
-        command("ai.quick", "Quick AI", "sparkles", ["ask", "chat", "opencode", "assistant", "llm", "gpt", "claude"])
+        command("shell.reload-plugins", "Reload Extensions", "refresh-cw", ["javascript", "refresh", "plugins"])
         command("ai.chat", "AI Chat Window", "messages-square", ["ask", "chats", "opencode", "window", "projects", "conversation"])
         command("ai.window", "Ask About This Window", "app-window", ["screen", "context", "ask", "page", "this", "summarize", "awareness"])
         command("ai.page", "Ask About This Page", "globe", ["browser", "web", "site", "tab", "article", "summarize", "context"])

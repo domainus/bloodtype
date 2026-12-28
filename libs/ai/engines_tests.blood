@@ -172,6 +172,44 @@ test "stopping an answer ends its program, and the next question waits for that"
     }
 }
 
+test "quitting doesn't wait for the answer coming in" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let began = std.sys.Clock.now()
+        let _ = with_program(.Agy, "echo '{\"event\":\"init\",\"conversation_id\":\"a1\"}'\nsleep 60\n") { link, places, server, _ =>
+            let heard = std.sync.Mutex.new([])
+            scope {
+                let first = fork { link.perform_cli(.Send { server: server.clone(), out: asked(.None, [], []) }, places, { e => keep_line(heard, note(e)) }) }
+                while (heard.with { mut h => h.len() }) < 3 { nap() }
+                first.cancel()
+            }
+            let _ = std.sync.Mutex.into_inner(move heard)
+        }?
+        assert(std.sys.Clock.now() - began < 30_000_000_000)
+    }
+}
+
+test "a program ends when Blood Type goes away in the middle of an answer" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let places = own_places()
+        defer places.wipe()
+        std.sys.Fs.make_dir_all(places.dir)?
+        let kept = "${places.dir}/pid"
+        // It doesn't end when asked, and by itself only after far longer than the test takes.
+        let program = "trap '' TERM; echo $$$$ > '${kept}'; n=0; while [ $$n -lt 60 ]; do n=$$((n+1)); sleep 1; done"
+        // A shell stands in for Blood Type: it starts the program and is gone.
+        shell("/bin/sh -c \"$$1\" /bin /bin/sh -c \"$$2\" </dev/null >/dev/null 2>&1 & until [ -s \"$$3\" ]; do sleep 0.1; done", [WATCHED, program, kept.clone()])?
+        shell("n=0; while kill -0 \"$$(cat \"$$1\")\" 2>/dev/null; do n=$$((n+1)); [ $$n -gt 60 ] && exit 1; sleep 0.25; done", [kept.clone()])?
+    }
+}
+
+priv fn shell(script: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", script.clone(), "sh"] { std.sys.arg(mut cmd, a) }
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 25_000_000_000
+    let _ = std.sys.Process.run(cmd)?
+}
+
 /// The question a step sends.
 priv fn sending(effects: Vec<Effect>) -> Option<Outgoing> {
     for j in jobs(effects) { if j is .Send { out, .. } { return .Some(out.clone()) } }
