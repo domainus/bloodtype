@@ -70,3 +70,18 @@ test "a composer reads its placeholder, label and autoFocus" {
     assert(refused("{\"composer\":4}") == "`composer` must be an object")
     assert(refused("{\"composer\":{\"autoFocus\":\"yes\"}}") == "`autoFocus` must be true or false")
 }
+
+test "messages read what a bubble draws" {
+    let v = View.from_json(json("{\"rowSize\":\"large\",\"items\":[{\"id\":\"a\",\"messages\":[{\"id\":\"1\",\"text\":\"hi\",\"mine\":true,\"date\":1700000000000,\"status\":\"read\",\"reactions\":[{\"emoji\":\"👍\"}],\"images\":[{\"path\":\"/a.png\",\"width\":40,\"height\":20}]}]},{\"id\":\"b\",\"messages\":[]},{\"id\":\"c\"}]}")?)?
+    assert(v.row_size == .Large)
+    let .Some(all) = v.items[0].messages else { assert(false); return }
+    assert(all.len() == 1 && all[0].mine && all[0].status == .Read)
+    assert(all[0].at_ms == 1_700_000_000_000)
+    assert(all[0].reactions[0].count == 1)
+    assert(all[0].images[0].width == 40.0)
+    // An empty conversation is one; a row without messages is not.
+    assert(v.items[1].messages is .Some(_))
+    assert(v.items[2].messages is .None)
+    assert(refused("{\"items\":[{\"messages\":[{\"status\":\"lost\"}]}]}") == "unknown message `status` `lost` (sending, sent, delivered, read, failed)")
+    assert(refused("{\"rowSize\":\"huge\"}") == "unknown `rowSize` `huge` (compact, large)")
+}

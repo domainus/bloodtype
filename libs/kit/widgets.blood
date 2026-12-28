@@ -36,11 +36,18 @@ pub fn Look.fresh(look: Look) -> Look { Look { palette: look.palette, style: loo
 
 /// Text in one of the theme's styles, on one line.
 pub fn label<Msg>(look: Look, mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: Token, w: ui.Sizing = .Hug) {
-    v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(look.palette.of(ink)) }))
+    words(mut v, key, text, type_, look.palette.of(ink), w)
 }
 
 /// Text in any colour, on one line.
 pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, type_: Type, ink: ui.Color, w: ui.Sizing = .Hug) {
+    if mixes_emoji(text, type_) {
+        let parts = emoji_apart(text)
+        v.row(key, ui.Box { w, h: .Hug, align: .Center }) { mut v =>
+            for i in 0..parts.len() { v.row_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v => words(mut v, "text", parts[i].0, if parts[i].1 { emoji_type(type_) } else { type_ }, ink) } }
+        }
+        return
+    }
     v.text_box(key, text, w, .Hug, v.style(ui.Style { font: type_.face(), color: .Some(ink) }))
 }
 

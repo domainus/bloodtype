@@ -30,11 +30,23 @@ pub fn settle_reader(mut s: State, mut look: kit.Look) -> bool {
     let more = look.texts.settle()
     if on_ai(s) { return settle_ai(mut s, look.texts.tall) || more }
     s.reader.tall = look.texts.tall
-    s.reader.view = if splits(s) { body_height(s.style) - s.style.foot_height() } else { body_height(s.style) }
+    s.reader.view = reader_height(s)
     let was = s.reader.offset
     // A height still being worked out may yet be enough for where it stands.
-    if !more { s.reader.scroll(0.0) }
+    if !more { s.reader.scroll(if s.tail is .AtNewest && conversation_of(s) is .Some(_) { s.reader.tall } else { 0.0 }) }
     more || s.reader.offset != was
+}
+
+/// How much of the text shows: what is left over the action bar and a composer. Text alone runs on
+/// under the bar.
+priv fn reader_height(s: State) -> f32 {
+    let whole = body_height(s.style)
+    if has_composer(s) { whole - s.style.foot_height() - COMPOSER_H } else if splits(s) || conversation_of(s) is .Some(_) { whole - s.style.foot_height() } else { whole }
+}
+
+pub fn scroll_reader(mut s: State, dy: f32) {
+    s.reader.scroll(dy)
+    s.tail = tail_of(s.reader)
 }
 
 /// Whether the view showing is one long text.
@@ -42,7 +54,7 @@ pub fn in_detail(s: State) -> bool { showing(s) { page => page.shows.kind is .De
 
 /// Whether its rows' details show beside them.
 pub fn splits(s: State) -> bool {
-    showing(s) { page => page.shows.kind is .List && page.shows.items.any({ it => !(it.detail is .None) || !it.metadata.is_empty() }) } ?? false
+    showing(s) { page => page.shows.kind is .List && page.shows.items.any({ it => !(it.detail is .None) || !it.metadata.is_empty() || !(it.messages is .None) }) } ?? false
 }
 
 /// The keys that scroll the text. False when they are for something else.
@@ -51,10 +63,10 @@ pub fn scroll_key(mut s: State, key: Key) -> bool {
     let detail = in_detail(s)
     let page = std.num.max(s.reader.view - STEP, STEP)
     match key {
-        .Up if detail => s.reader.scroll(0.0 - STEP)
-        .Down if detail => s.reader.scroll(STEP)
-        .PageUp if detail || splits(s) => s.reader.scroll(0.0 - page)
-        .PageDown if detail || splits(s) => s.reader.scroll(page)
+        .Up if detail => scroll_reader(mut s, 0.0 - STEP)
+        .Down if detail => scroll_reader(mut s, STEP)
+        .PageUp if detail || splits(s) => scroll_reader(mut s, 0.0 - page)
+        .PageDown if detail || splits(s) => scroll_reader(mut s, page)
         _ => return false
     }
     true
@@ -136,7 +148,8 @@ pub fn detail(s: State, text: str, facts: [bloodtype.views.Meta], mut look: kit.
     let r = reading(s, look, "detail", text, w - 36.0, 16.0)
     let pad_bot = if comp.is_some() { 16.0 } else { foot }
     v.col("detail-wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.row("detail", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if conversation_of(s) is .Some(all) { v.col("talk", ui.Box { w: .Fill, h: .Fixed(reader_height(s)) }) { mut v => look.texts.tall = conversation(s, all, look.style.panel_w(), reader_height(s), mut look, mut v) } }
+        else { v.row("detail", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { pad: at_insets(18.0, 16.0, 18.0, pad_bot) })
             let h = draw_text(s, mut look, mut v, r)
             port.close(s, look, mut v)
@@ -147,7 +160,7 @@ pub fn detail(s: State, text: str, facts: [bloodtype.views.Meta], mut look: kit.
                     v.col("metadata", ui.Box { gap: 16.0, pad: at_insets(16.0, 14.0, 16.0, pad_bot) }) { mut v => meta_lines(s, mut look, mut v, facts, META_W - 32.0) }
                 }
             }
-        }
+        } }
         if comp is .Some(spec) {
             composer_bar(s, spec, mut look, mut v)
             v.spacer("foot-gap", .Fill, .Fixed(look.style.foot_height()))
@@ -181,6 +194,11 @@ pub fn split(s: State, mut look: kit.Look, mut v: ui.View<Msg>) {
         divider(look, mut v)
         let comp = composer_of(s)
         v.col("pane", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+            if conversation_of(s) is .Some(all) {
+                v.col("talk", ui.Box { w: .Fill, h: .Fixed(reader_height(s)) }) { mut v => look.texts.tall = conversation(s, all, w, reader_height(s), mut look, mut v) }
+                if comp is .Some(spec) { composer_bar(s, spec, mut look, mut v) }
+                return
+            }
             let port = Port.open(s, mut v, ui.Box { w: .Fixed(w), h: .Fill }, ui.Box { gap: SPLIT_GAP, pad: ui.Insets.all(SPLIT_PAD) })
             let h = draw_text(s, mut look, mut v, r)
             if !facts.is_empty() {

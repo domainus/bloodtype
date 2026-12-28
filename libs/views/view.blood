@@ -12,6 +12,8 @@ pub struct ViewItem {
     pub detail: Option<str> = .None
     /// Under the side panel's markdown.
     pub metadata: Vec<Meta> = []
+    /// Drawn in the side panel as a conversation, in place of `detail` and `metadata`.
+    pub messages: Option<Vec<ChatMessage>> = .None
     pub actions: Vec<ActionGroup> = []
     /// A file Quick Look previews (⌘Y).
     pub quick_look: Option<str> = .None
@@ -112,8 +114,19 @@ pub struct Header {
 
 pub struct Aside { pub label: str, pub body: str }
 
+/// How tall a list's rows are.
+@derive(Copy, Eq, Show)
+pub enum RowSize {
+    Compact
+    /// Two lines beside a large icon, for people and conversations.
+    Large
+}
+
 pub struct View {
     pub kind: ViewKind = .List
+    pub row_size: RowSize = .Compact
+    /// A detail view's conversation, in place of its markdown.
+    pub messages: Option<Vec<ChatMessage>> = .None
     /// A form's fields; none for any other kind.
     pub fields: Vec<FormField> = []
     pub title: Option<str> = .None
@@ -166,6 +179,10 @@ pub fn View.is_form(v: View) -> bool { v.kind is .Form }
 /// Lists and grids have rows; details and forms don't.
 pub fn View.has_rows(v: View) -> bool { v.kind is .List | .Grid { .. } }
 
+priv fn read_row_size(v: std.json.Value) -> RowSize fails { BadView } {
+    match text_or(v, "rowSize", "compact")? { "compact" => .Compact, "large" => .Large, other => fail BadView { why: "unknown `rowSize` `${other}` (compact, large)" } }
+}
+
 pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
     if !v.is_object() { fail BadView { why: "`render` must return a view" } }
     let sections: Vec<Section> = [Section {}]
@@ -189,6 +206,8 @@ pub fn View.from_json(v: std.json.Value) -> View fails { BadView } {
     View {
         fields: if kind is .Form { [read_field(nth(v, "fields", i))? for i in 0..size(v, "fields")?] } else { [] }
         kind: move kind
+        row_size: read_row_size(v)?
+        messages: read_messages(v)?
         title: text(v, "title")?
         placeholder: text(v, "placeholder")?
         items
@@ -221,6 +240,7 @@ priv fn read_item(v: std.json.Value, section: u64) -> ViewItem fails { BadView }
         tooltip: text(v, "tooltip")?
         detail: text(v, "detail")?
         metadata: metadata(v)?
+        messages: read_messages(v)?
         actions: action_groups(v)?
         quick_look: text(v, "quickLook")?
         lead: text(v, "lead")?

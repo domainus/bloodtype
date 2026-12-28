@@ -1,0 +1,84 @@
+/// Two-line rows with a large icon (`rowSize: "large"`): people and conversations.
+namespace bloodtype
+
+pub const LARGE_ROW: f32 = 60.0
+priv const FACE_W: f32 = 40.0
+priv const LARGE_PAD: f32 = 10.0
+priv const LARGE_GAP: f32 = 11.0
+priv const TITLE: kit.Type = kit.Type { size: 14.0, weight: 600.0, line_height: 18.0 }
+priv const WHEN: kit.Type = kit.Type { size: 12.0, line_height: 16.0 }
+priv const COUNT: kit.Type = kit.Type { size: 11.0, weight: 600.0 }
+priv const COUNT_H: f32 = 18.0
+
+pub fn large_rows(s: State) -> bool { showing(s) { page => page.shows.kind is .List && page.shows.row_size is .Large } ?? false }
+
+/// How high a row of the view showing is.
+pub fn row_height(s: State) -> f32 { if large_rows(s) { LARGE_ROW } else { s.style.row_height } }
+
+/// A row's title with its date at the right, over its subtitle with whatever else it carries.
+fn large_row(s: State, mut look: kit.Look, mut v: ui.View<Msg>, n: u64, at: u64, picked: bool, all: f32) {
+    let r = s.rows[n]
+    let accessories = showing(s) { page => page.shows.items[at].accessories.clone() } ?? []
+    let dimmed = showing(s) { page => page.shows.items[at].dimmed } ?? false
+    let ground = kit.row_ground(look, picked)
+    let ink: kit.Token = if picked { .SelectionText } else { .Text }
+    let room = all - 2.0 * LARGE_PAD - FACE_W - LARGE_GAP
+    let date: Option<str> = .None
+    let ends: Vec<u64> = []
+    let ends_w: f32 = 0.0
+    for k in 0..accessories.len() {
+        if date is .None { if accessories[k].content is .Date(ms) { date = .Some(ago(ms, s.now_ms.to_f64())); continue } }
+        ends.push(k)
+        ends_w += 8.0 + large_end_w(accessories[k], mut look, mut v)
+    }
+    let style = ui.Style { radius: look.style.row_radius, corners: look.style.corners.shape(), pad: ui.Insets.xy(LARGE_PAD, 0.0), hover_bg: if picked { .None } else { .Some(look.palette.on_panel(.Control, 0.5)) }, opacity: if dimmed && !picked { 0.5 } else { 1.0 } }
+    v.stack_ix(n, ui.Box { h: .Fixed(LARGE_ROW) }) { mut v =>
+        v.row("row", ui.Box { style: v.style(style), h: .Fixed(LARGE_ROW), gap: LARGE_GAP, align: .Center }) { mut v =>
+            v.on_click(.ClickRow(n))
+            icon(s, mut look, mut v, "lead", r.icon, Slot { round: 10.0, ..Slot.square(FACE_W, ground, picked) })
+            v.col("text", ui.Box { w: .Fixed(room), gap: 2.0 }) { mut v =>
+                v.row("first", ui.Box { h: .Fixed(TITLE.line_height), align: .Center }) { mut v =>
+                    let date_w = if date is .Some(d) { look.texts.widths.of(mut v, d, WHEN) + 8.0 } else { 0.0 }
+                    let title = look.texts.widths.cut(mut v, r.title, TITLE, room - date_w)
+                    kit.label(look, mut v, "title", title, TITLE, ink)
+                    v.spacer("space", .Fill, .Fixed(1.0))
+                    if date is .Some(d) { kit.label(look, mut v, "date", d, WHEN, .SecondaryText) }
+                }
+                // A row with only a title has it in the middle.
+                if r.detail.is_empty() && ends.is_empty() { return }
+                v.row("second", ui.Box { h: .Fixed(COUNT_H), align: .Center }) { mut v =>
+                    let words = look.texts.widths.cut(mut v, bloodtype.views.plain(r.detail), look.style.types.row_detail, room - ends_w)
+                    kit.label(look, mut v, "detail", words, look.style.types.row_detail, .SecondaryText)
+                    v.spacer("space", .Fill, .Fixed(1.0))
+                    for k in ends { v.row_at("end", k, ui.Box { w: .Hug, pad: at_left(8.0) }) { mut v => large_end(s, accessories[k], ground, picked, mut look, mut v) } }
+                }
+            }
+        }
+        if (showing(s) { page => page.shows.items[at].tooltip.clone() } ?? .None) is .Some(text) { tip(s, mut v, text, true) }
+    }
+}
+
+priv fn at_left(left: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }
+
+priv fn end_text(a: bloodtype.views.Accessory, now_ms: u64) -> str {
+    match a.content { .Text(t) | .Tag(t) => t.clone(), .Date(ms) => ago(ms, now_ms.to_f64()), .Keys(keys) => std.text.join(keys, ""), .None => "" }
+}
+
+priv fn large_end_w(a: bloodtype.views.Accessory, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    let text = end_text(a, 0)
+    let w = look.texts.widths.of(mut v, text, COUNT)
+    (if a.icon is .None { 0.0 } else { 14.0 }) + (if a.content is .Tag(_) { std.num.max(std.f32.ceil(w) + 12.0, COUNT_H) } else { w })
+}
+
+priv fn large_end(s: State, a: bloodtype.views.Accessory, ground: ui.Color, picked: bool, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ink = if a.color is .Some(c) { hue(c, look.palette) } else { look.palette.rgba(.SecondaryText) }
+    let text = end_text(a, s.now_ms)
+    if a.content is .Tag(_) {
+        // A count, solid as on an app's icon.
+        let fill = kit.color(ink | 0xff)
+        v.row("badge", ui.Box { w: .Fixed(large_end_w(a, mut look, mut v)), h: .Fixed(COUNT_H), align: .Center, justify: .Center, style: v.style(ui.Style { radius: COUNT_H / 2.0, bg: .Some(fill) }) }) { mut v => kit.words(mut v, "text", text, COUNT, kit.color(0xffffffff)) }
+        return
+    }
+    if !(a.icon is .None) { icon(s, mut look, mut v, "icon", a.icon, Slot.square(14.0, ground, picked)) }
+    if !text.is_empty() { kit.words(mut v, "text", text, COUNT, kit.color(ink)) }
+}

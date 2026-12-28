@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "demo-messages"
+name = "Demo: Messages"
+version = "0.1.0"
+contract = "0.4"
+description = "A made-up inbox: large rows, a conversation in bubbles, delivery status, and a composer that answers back. The pattern for any messaging plugin."

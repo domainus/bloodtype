@@ -17,6 +17,8 @@ pub enum Method {
     PreferencesGetSecret
     ToastShow
     ToastHide
+    ViewsRefresh
+    ViewsIsShowing
     HUDShow
     AlertConfirm
     NotifyShow
@@ -96,7 +98,7 @@ pub enum Method {
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 88] = [
+pub const METHODS: [Method; 90] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -108,6 +110,8 @@ pub const METHODS: [Method; 88] = [
     .PreferencesGetSecret
     .ToastShow
     .ToastHide
+    .ViewsRefresh
+    .ViewsIsShowing
     .HUDShow
     .AlertConfirm
     .NotifyShow
@@ -200,6 +204,8 @@ pub fn Method.service(m: Method) -> str {
         .PreferencesGetSecret => "Preferences"
         .ToastShow => "Toast"
         .ToastHide => "Toast"
+        .ViewsRefresh => "Views"
+        .ViewsIsShowing => "Views"
         .HUDShow => "HUD"
         .AlertConfirm => "Alert"
         .NotifyShow => "Notify"
@@ -293,6 +299,8 @@ pub fn Method.name(m: Method) -> str {
         .PreferencesGetSecret => "GetSecret"
         .ToastShow => "Show"
         .ToastHide => "Hide"
+        .ViewsRefresh => "Refresh"
+        .ViewsIsShowing => "IsShowing"
         .HUDShow => "Show"
         .AlertConfirm => "Confirm"
         .NotifyShow => "Show"
@@ -387,6 +395,8 @@ pub fn Method.need(m: Method) -> Option<str> {
         .PreferencesGetSecret => .None
         .ToastShow => .None
         .ToastHide => .None
+        .ViewsRefresh => .None
+        .ViewsIsShowing => .None
         .HUDShow => .None
         .AlertConfirm => .None
         .NotifyShow => .Some("notifications")

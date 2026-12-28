@@ -11,6 +11,7 @@ pub struct Run {
     /// Where clicking it goes.
     pub link: Option<str> = .None
     pub struck: bool = false
+    pub underlined: bool = false
 }
 
 /// Part of a run on one line: `from..to` of run `run`, `w` wide.
@@ -51,6 +52,11 @@ pub fn Widths.new() -> Widths { Widths { at: [], asked: [] } }
 
 pub fn Widths.of<Msg>(mut w: Widths, mut v: ui.View<Msg>, text: str, type_: Type) -> f32 {
     if text.is_empty() { return 0.0 }
+    if mixes_emoji(text, type_) {
+        let all: f32 = 0.0
+        for part in emoji_apart(text) { all += w.of(mut v, part.0, if part.1 { emoji_type(type_) } else { type_ }) }
+        return all
+    }
     let tracking = type_.tracking * text.len().to_f32()
     // Every plain character of the fixed-width face is as wide as the next.
     if type_.font is .Mono && text.len() > 1 && plain(text) { return w.of(mut v, "0", type_) * text.len().to_f32() }
@@ -187,7 +193,7 @@ pub fn Widths.cut<Msg>(mut w: Widths, mut v: ui.View<Msg>, text: str, type_: Typ
     "${text[0..at].trim_end_view()}…"
 }
 
-priv fn next_char(text: str, at: u64) -> u64 {
+fn next_char(text: str, at: u64) -> u64 {
     let to = at + 1
     while to < text.len() && text.byte(to) & 0xC0 == 0x80 { to += 1 }
     to
@@ -233,6 +239,7 @@ priv fn piece<Msg>(mut v: ui.View<Msg>, i: u64, run: Run, p: Piece, press: |str|
         v.row("at", ui.Box { pad: ui.Insets { left, right: 0.0, top: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             v.text_box("text", run.text[p.from..p.to], .Fixed(p.w + 1.0), .Fixed(h), style)
         }
+        if run.underlined { v.col("under", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, right: 0.0, top: 0.0, bottom: 2.0, specified: true } }) { mut v => v.rect("rule", ui.Box { w: .Fixed(p.w), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(run.ink) }) }) } }
         if run.struck { v.col("line", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(run.ink) }) }) } }
     }
 }

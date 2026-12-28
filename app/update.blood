@@ -25,11 +25,7 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Found(change) => if s.find.apply_change(change) is .Changed { dispatch(mut s, .FindEdited, mut cmds) }
         .Key(key) => press(mut s, key, mut cmds)
         .ClickRow(row) if removal_showing(s) => removal_click(mut s, row, mut cmds)
-        .ClickRow(row) => {
-            let count = s.rows.len()
-            dispatch(mut s, .Pick { index: row, count }, mut cmds)
-            dispatch(mut s, .Submit(count), mut cmds)
-        }
+        .ClickRow(row) => click_row(mut s, row, mut cmds)
         .ClickAction(at) => {
             let count = count(s)
             dispatch(mut s, .Pick { index: at, count }, mut cmds)
@@ -53,8 +49,9 @@ priv fn step_msg(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ClickAway => if s.phase is .Dropdown { .. } { toggle_dropdown(mut s, mut cmds) } else { dispatch(mut s, .ToggleActions(0), mut cmds) }
         .Scroll(dy) => s.list.roll(dy)
         .ScrollMenu(dy) => s.menu.roll(dy)
-        .Read(dy) => s.reader.scroll(dy)
+        .Read(dy) => scroll_reader(mut s, dy)
         .Follow(url) => s.jobs.push(.Serve { plugin: "", does: .OpenUrl, call: bloodtype.plugins.Call { id: 0, method: "", args: [.Str(url.clone())] }, app: .None })
+        .OpenFile(path) => own_service(mut s, .OpenPath, [.Str(path.clone())])
         .CopyCode(text) => { s.copied = .Some(text.clone()); toast_done(mut s, "Code copied") }
         // Only losing the keyboard closes the panel: this also comes when its display's scale changes,
         // before it was given the keyboard.
@@ -106,6 +103,15 @@ fn count(s: State) -> u64 { match s.phase { .Actions { .. } => s.actions.len(), 
 priv fn stride(s: State) -> u64 {
     if !(s.phase is .Open(_)) { return 1 }
     match grid_of(s) { .Some(g) => g.columns, .None => 1 }
+}
+
+/// A click picks a row and runs it. Beside a composer picking is all it does: that shows the
+/// conversation, and the keyboard stays where it was, in the search or the composer.
+fn click_row(mut s: State, row: u64, mut cmds: ui.Cmds<Msg>) {
+    let count = s.rows.len()
+    dispatch(mut s, .Pick { index: row, count }, mut cmds)
+    if !picks_only(s) { dispatch(mut s, .Submit(count), mut cmds); return }
+    cmds.focus(if composing_active(s) { view_composer_id(s) } else { query_id() })
 }
 
 /// What the keys of a clicked hint do.
@@ -180,6 +186,12 @@ fn press(mut s: State, key: Key, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+/// Another row's text, or another view's, starts at its top, and a conversation at its newest.
+priv fn turn_reader(mut s: State, before: bloodtype.launcher.Phase, event: bloodtype.launcher.Event) {
+    if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0; s.tail = .AtNewest }
+    if before is .Actions { .. } && s.phase is .Open(_) { render_held(mut s) }
+}
+
 /// Steps the launcher's machine and does what it asks.
 pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds<Msg>) {
     let before = s.phase
@@ -213,8 +225,7 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
             .LeaveArguments => leave_arguments(mut s, mut cmds)
         }
     }
-    // Another row's text, or another view's, starts at its top.
-    if s.phase.row() != before.row() || event is .QueryEdited | .Pushed | .Popped(_) { s.reader.offset = 0.0 }
+    turn_reader(mut s, before, event)
     follow(mut s, before, event)
     follow_arguments(mut s)
     if event is .QueryEdited { view_searched(mut s); ai_typed(mut s, mut cmds) }
@@ -266,6 +277,7 @@ priv fn layout_rows(mut s: State) {
     let lines: Vec<Line> = []
     let heights: Vec<f32> = []
     let grid = grid_of(s)
+    let row_h = row_height(s)
     let i: u64 = 0
     while i < s.rows.len() {
         let starts = i == 0 || s.rows[i].group != s.rows[i - 1].group
@@ -281,7 +293,7 @@ priv fn layout_rows(mut s: State) {
             i = end
         } else {
             lines.push(.Row(i))
-            heights.push(if s.rows[i].target is .Answer { .. } { s.style.card_height } else { s.style.row_height })
+            heights.push(if s.rows[i].target is .Answer { .. } { s.style.card_height } else { row_h })
             i += 1
         }
     }

@@ -60,7 +60,7 @@ priv fn styled(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, i: b
     // A masked picture covers its shape: an avatar fills its circle.
     let to = Slot { leads: false, cover: slot.cover || !(i.mask is .None), ..slot }
     match i.source {
-        .Glyph(text) => glyph(mut look, mut v, key, text, to, tint)
+        .Glyph(text) => glyph(mut look, mut v, key, text, to, tint, i.mask is .Circle)
         .Symbol(name) => if look.icons.has(name) {
             let ink = tint ?? look.palette.rgba(if slot.selected { .SelectionText } else { .Text })
             v.row(key, ui.Box { w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "symbol", name, std.f32.round(side * kit.IN_BOX), ink) }
@@ -123,9 +123,16 @@ priv fn picture(s: State, mut look: kit.Look, mut v: ui.View<Msg>, key: str, fro
     }
 }
 
+/// Initials (or any glyph) in white on a disc of the tint: a person without a picture.
+priv fn monogram(mut v: ui.View<Msg>, key: str, text: str, side: f32, fill: u32) {
+    let disc = v.style(ui.Style { radius: side / 2.0, bg: .Some(kit.color(fill)) })
+    v.row(key, ui.Box { style: disc, w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v => kit.glyph(mut v, "glyph", text, kit.Type { size: std.num.max(std.f32.round(side * 0.4), 8.0), weight: 600.0 }, kit.color(0xffffffff)) }
+}
+
 /// A glyph on the quiet tile rows use, sized to the box.
-priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot: Slot, tint: Option<u32>) {
+priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot: Slot, tint: Option<u32>, disc: bool = false) {
     let side = std.num.min(slot.w, slot.h)
+    if disc { if tint is .Some(fill) { monogram(mut v, key, text, side, fill); return } }
     if text == "✦" {
         let fill = v.style(ui.Style { radius: std.num.min(look.style.icon_radius, side / 2.0), bg: .Some(look.palette.over(slot.ground, .Accent, 0.16)) })
         v.row(key, ui.Box { style: fill, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => look.icons.draw(mut v, "mark", "bloodtype-sparkle", std.f32.round(side * 0.68), look.palette.rgba(.Accent)) }

@@ -382,6 +382,8 @@ interface ViewItem {
     detail?: string;
     /** Metadata under the side panel's markdown (list views). */
     metadata?: MetadataItem[];
+    /** A conversation, drawn as bubbles in the side panel in place of `detail` and `metadata`, oldest first. It opens at the newest message. An empty list draws an empty conversation. */
+    messages?: ChatMessage[];
     /** This row's actions, alone or in sections; the view's own follow them. */
     actions?: (ActionSpec | ActionSection)[];
     /** A file (`~` is home) Quick Look previews: ⌘Y toggles it, ↑/↓ move through the rows while it shows. */
@@ -506,6 +508,68 @@ interface ListHeaderAside {
     body: string;
 }
 
+/** One message of a conversation. The host groups messages of one sender, adds the times between them and finds the links in them. */
+interface ChatMessage {
+    /** Unique within the conversation. */
+    id: string;
+    /** What was written, as plain text. Up to three emoji alone draw large, without a bubble. */
+    text?: string;
+    /** The user wrote it: it draws at the right in the accent colour. */
+    mine?: boolean;
+    /** Who wrote it, named over their bubbles. Leave it out when there is only one other person. */
+    sender?: string;
+    /** When it was sent (milliseconds since 1970). */
+    date: number;
+    /** How far one of the user's own messages got. It shows under the newest one, and under every one that failed. */
+    status?: "sending" | "sent" | "delivered" | "read" | "failed";
+    /** Says "Edited" under it. */
+    edited?: boolean;
+    /** The message it answers. */
+    quote?: ChatQuote;
+    /** Pictures over its text. A click opens one. */
+    images?: ChatImage[];
+    /** Other files over its text. A click opens one. */
+    files?: ChatFile[];
+    /** Shown under it, in order. */
+    reactions?: ChatReaction[];
+}
+
+/** The message another one answers. */
+interface ChatQuote {
+    /** Who wrote it. */
+    sender: string;
+    /** What it said. */
+    text: string;
+}
+
+/** A picture in a message. */
+interface ChatImage {
+    /** Its absolute path. */
+    path: string;
+    /** Its width in pixels. With `height`, its place is kept until it has loaded. */
+    width?: number;
+    /** Its height in pixels. */
+    height?: number;
+}
+
+/** A file in a message. */
+interface ChatFile {
+    /** What it is called. */
+    name: string;
+    /** Its absolute path. Without one it can't be opened. */
+    path?: string;
+}
+
+/** A reaction to a message. */
+interface ChatReaction {
+    /** The emoji. */
+    emoji: string;
+    /** How many gave it (default 1). */
+    count?: number;
+    /** The user is one of them. */
+    mine?: boolean;
+}
+
 /** An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook. */
 interface ComposerSpec {
     /** Hint shown while the composer is empty. */
@@ -530,6 +594,8 @@ interface ViewData {
     items?: ViewItem[];
     /** Rows (or cells) in titled groups, after any `items`. */
     sections?: Section[];
+    /** How tall a list's rows are: `compact` (default), or `large` for people and conversations, with a big icon, the subtitle on a second line, a date accessory at the top right and a coloured tag as a solid badge. */
+    rowSize?: "compact" | "large";
     /** Grid columns (default 6). */
     columns?: number;
     /** Grid cells' width to height (default `"1"`). */
@@ -542,6 +608,8 @@ interface ViewData {
     markdown?: string;
     /** A detail view's metadata, beside its markdown. */
     metadata?: MetadataItem[];
+    /** A detail view's conversation, drawn as bubbles in place of its markdown, oldest first. */
+    messages?: ChatMessage[];
     /** A form's fields. */
     fields?: FormField[];
     /** A link at the right of the search bar (forms): the user's way to a web page that helps fill the form, say. */
@@ -564,9 +632,9 @@ interface ViewData {
     isLoading?: boolean;
     /** More rows can be loaded with `onLoadMore` (list, grid). */
     pagination?: Pagination;
-    /** Picks the row (or cell) with this id when the data lands. */
+    /** Picks the row (or cell) with this id when the data lands. A later render picks again only when the id has changed, so it never undoes the user's own pick. */
     selectedItemId?: string;
-    /** An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`. */
+    /** An inline composer drawn under a detail view, or under a list view's split detail panel. In a list, a click on a row only picks it and ↵ moves to the composer (the row's actions stay in ⌘K). Submits to `onCompose`. */
     composer?: ComposerSpec;
 }
 
@@ -1358,6 +1426,14 @@ interface ToastService {
     Hide(id?: string): void;
 }
 
+/** The plugin's own views while the launcher shows them: for one whose data changes by itself, such as a conversation. `ctx.GetService("Views")`. */
+interface ViewsService {
+    /** Renders the view again when it is the one on screen, and does nothing otherwise. The user's pick, scroll position and typing stay. */
+    Refresh(viewId: string): void;
+    /** Resolves with whether the view is on screen now. */
+    IsShowing(viewId: string): Promise<boolean>;
+}
+
 /** A small message floating at the bottom of the screen (Raycast's `showHUD`): for a command that finishes its work out of sight. `ctx.GetService("HUD")`. */
 interface HUDService {
     /** Closes the launcher and shows `title` for two seconds. */
@@ -2139,6 +2215,7 @@ interface Services {
     Store: StoreService;
     Preferences: PreferencesService;
     Toast: ToastService;
+    Views: ViewsService;
     HUD: HUDService;
     Alert: AlertService;
     Notify: NotifyService;

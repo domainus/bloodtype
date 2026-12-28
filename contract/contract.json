@@ -1037,6 +1037,12 @@
           "optional": true
         },
         {
+          "name": "messages",
+          "type": "ChatMessage[]",
+          "doc": "A conversation, drawn as bubbles in the side panel in place of `detail` and `metadata`, oldest first. It opens at the newest message. An empty list draws an empty conversation.",
+          "optional": true
+        },
+        {
           "name": "actions",
           "type": "(ActionSpec | ActionSection)[]",
           "doc": "This row's actions, alone or in sections; the view's own follow them.",
@@ -1345,6 +1351,162 @@
       ]
     },
     {
+      "name": "ChatMessage",
+      "doc": "One message of a conversation. The host groups messages of one sender, adds the times between them and finds the links in them.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Unique within the conversation.",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "What was written, as plain text. Up to three emoji alone draw large, without a bubble.",
+          "optional": true
+        },
+        {
+          "name": "mine",
+          "type": "boolean",
+          "doc": "The user wrote it: it draws at the right in the accent colour.",
+          "optional": true
+        },
+        {
+          "name": "sender",
+          "type": "string",
+          "doc": "Who wrote it, named over their bubbles. Leave it out when there is only one other person.",
+          "optional": true
+        },
+        {
+          "name": "date",
+          "type": "number",
+          "doc": "When it was sent (milliseconds since 1970).",
+          "optional": false
+        },
+        {
+          "name": "status",
+          "type": "\"sending\" | \"sent\" | \"delivered\" | \"read\" | \"failed\"",
+          "doc": "How far one of the user's own messages got. It shows under the newest one, and under every one that failed.",
+          "optional": true
+        },
+        {
+          "name": "edited",
+          "type": "boolean",
+          "doc": "Says \"Edited\" under it.",
+          "optional": true
+        },
+        {
+          "name": "quote",
+          "type": "ChatQuote",
+          "doc": "The message it answers.",
+          "optional": true
+        },
+        {
+          "name": "images",
+          "type": "ChatImage[]",
+          "doc": "Pictures over its text. A click opens one.",
+          "optional": true
+        },
+        {
+          "name": "files",
+          "type": "ChatFile[]",
+          "doc": "Other files over its text. A click opens one.",
+          "optional": true
+        },
+        {
+          "name": "reactions",
+          "type": "ChatReaction[]",
+          "doc": "Shown under it, in order.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ChatQuote",
+      "doc": "The message another one answers.",
+      "fields": [
+        {
+          "name": "sender",
+          "type": "string",
+          "doc": "Who wrote it.",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "What it said.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "name": "ChatImage",
+      "doc": "A picture in a message.",
+      "fields": [
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its absolute path.",
+          "optional": false
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "doc": "Its width in pixels. With `height`, its place is kept until it has loaded.",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "doc": "Its height in pixels.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ChatFile",
+      "doc": "A file in a message.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What it is called.",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "doc": "Its absolute path. Without one it can't be opened.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "ChatReaction",
+      "doc": "A reaction to a message.",
+      "fields": [
+        {
+          "name": "emoji",
+          "type": "string",
+          "doc": "The emoji.",
+          "optional": false
+        },
+        {
+          "name": "count",
+          "type": "number",
+          "doc": "How many gave it (default 1).",
+          "optional": true
+        },
+        {
+          "name": "mine",
+          "type": "boolean",
+          "doc": "The user is one of them.",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "ComposerSpec",
       "doc": "An inline message composer drawn under a list's split detail panel or a detail view. Pressing Enter submits its text to the view's `onCompose` hook.",
       "fields": [
@@ -1409,6 +1571,12 @@
           "optional": true
         },
         {
+          "name": "rowSize",
+          "type": "\"compact\" | \"large\"",
+          "doc": "How tall a list's rows are: `compact` (default), or `large` for people and conversations, with a big icon, the subtitle on a second line, a date accessory at the top right and a coloured tag as a solid badge.",
+          "optional": true
+        },
+        {
           "name": "columns",
           "type": "number",
           "doc": "Grid columns (default 6).",
@@ -1442,6 +1610,12 @@
           "name": "metadata",
           "type": "MetadataItem[]",
           "doc": "A detail view's metadata, beside its markdown.",
+          "optional": true
+        },
+        {
+          "name": "messages",
+          "type": "ChatMessage[]",
+          "doc": "A detail view's conversation, drawn as bubbles in place of its markdown, oldest first.",
           "optional": true
         },
         {
@@ -1513,13 +1687,13 @@
         {
           "name": "selectedItemId",
           "type": "string",
-          "doc": "Picks the row (or cell) with this id when the data lands.",
+          "doc": "Picks the row (or cell) with this id when the data lands. A later render picks again only when the id has changed, so it never undoes the user's own pick.",
           "optional": true
         },
         {
           "name": "composer",
           "type": "ComposerSpec",
-          "doc": "An inline composer drawn under a detail view, or under a list view's split detail panel. Submits to `onCompose`.",
+          "doc": "An inline composer drawn under a detail view, or under a list view's split detail panel. In a list, a click on a row only picks it and ↵ moves to the composer (the row's actions stay in ⌘K). Submits to `onCompose`.",
           "optional": true
         }
       ]
@@ -3501,6 +3675,25 @@
           "returns": "void",
           "doc": "Hides the plugin's toast (only the one with this `id`, when given).",
           "sync": true
+        }
+      ]
+    },
+    {
+      "name": "Views",
+      "doc": "The plugin's own views while the launcher shows them: for one whose data changes by itself, such as a conversation.",
+      "methods": [
+        {
+          "name": "Refresh",
+          "params": "viewId: string",
+          "returns": "void",
+          "doc": "Renders the view again when it is the one on screen, and does nothing otherwise. The user's pick, scroll position and typing stay.",
+          "sync": true
+        },
+        {
+          "name": "IsShowing",
+          "params": "viewId: string",
+          "returns": "Promise<boolean>",
+          "doc": "Resolves with whether the view is on screen now."
         }
       ]
     },

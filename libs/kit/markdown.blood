@@ -85,6 +85,9 @@ priv const AHEAD_WORDS: u64 = 200
 
 pub fn Texts.new() -> Texts { Texts { at: [], widths: Widths.new() } }
 
+/// For text drawn without `markdown`: some of its words' widths were guessed.
+pub fn Texts.unsure(mut t: Texts) { t.guessed = true }
+
 /// Whether what was drawn last still needs a frame: some of it stood at a guessed height.
 pub fn Texts.settle(mut t: Texts) -> bool { std.mem.replace(mut t.guessed, false) }
 

@@ -1,0 +1,282 @@
+/// A conversation as bubbles, in a detail view or beside a list: the user's own at the right, the
+/// newest at the foot. It opens at the newest message and stays there until the user scrolls up.
+namespace bloodtype
+
+priv const TEXT: kit.Type = kit.Type { size: 14.0, line_height: 19.0 }
+priv const SMALL: kit.Type = kit.Type { size: 11.0, weight: 500.0, line_height: 14.0 }
+priv const EMOJI: kit.Type = kit.Type { size: 38.0, line_height: 46.0 }
+priv const PAD_X: f32 = 12.0
+priv const PAD_Y: f32 = 7.0
+/// Between two messages of one run, and between two runs.
+priv const NEAR: f32 = 2.0
+priv const APART: f32 = 10.0
+priv const EDGE: f32 = 14.0
+priv const ROUND: f32 = 16.0
+priv const TIME_H: f32 = 34.0
+priv const LABEL_H: f32 = 17.0
+priv const PILL_H: f32 = 22.0
+priv const FILE_H: f32 = 34.0
+priv const QUOTE_H: f32 = 36.0
+/// The most a picture takes, and what one of unknown size gets.
+priv const PICTURE: ui.Size = ui.Size { w: 240.0, h: 260.0 }
+priv const PICTURE_ELSE: ui.Size = ui.Size { w: 200.0, h: 150.0 }
+/// A pause this long, or a new day, puts the time over the next message.
+priv const TALK_PAUSE_MS: u64 = 3_600_000
+/// More emoji than this in a message is text.
+priv const FEW_EMOJI: u64 = 3
+
+/// One message laid out: what goes over and under it, and how high all of it is.
+priv struct Laid {
+    /// Over it: the gap, or a time that stands in for it, then its sender's name.
+    gap: f32
+    time: Option<str>
+    named: bool
+    body: kit.Setting
+    /// The bubble's own width and height; none for a message of only emoji or pictures.
+    bubble: ui.Size
+    alone: bool
+    pictures: Vec<ui.Size>
+    /// Under it: how it went, or that it was edited.
+    note: Option<str>
+    h: f32
+}
+
+/// The conversation the view showing draws: a detail's own, or that of the picked row.
+pub fn conversation_of(s: State) -> Option<Vec<bloodtype.views.ChatMessage>> {
+    if in_detail(s) { return showing(s) { page => page.shows.messages.clone() } ?? .None }
+    let row = s.phase.row()
+    if row >= s.rows.len() { return .None }
+    let .ViewItem(at) = s.rows[row].target else { return .None }
+    showing(s) { page => if at < page.shows.items.len() { page.shows.items[at].messages.clone() } else { Option.None } } ?? .None
+}
+
+/// "Today" is only the time; before that the day comes first, by name within the week.
+pub fn when(at_ms: u64, now_ms: u64, zone: i64) -> str {
+    let ago = day_of(now_ms, zone) - day_of(at_ms, zone)
+    let time = clock(at_ms, at_ms, zone)
+    if ago == 0 { return time }
+    if ago == 1 { return "Yesterday ${time}" }
+    // Day 0, in 1970, was a Thursday.
+    if ago > 1 && ago < 7 { return "${WEEKDAYS[std.i64.rem_floor(day_of(at_ms, zone) + 4, 7).to_u64()]} ${time}" }
+    clock(at_ms, now_ms, zone)
+}
+
+/// Days since 1970, where the user is.
+priv fn day_of(ms: u64, zone: i64) -> i64 { std.i64.div_floor(ms.to_i64() / 1000 + zone, 86_400) }
+
+priv const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/// Whether the time goes over message `i`.
+priv fn starts_talk(all: [bloodtype.views.ChatMessage], i: u64, zone: i64) -> bool {
+    if i == 0 { return true }
+    let (was, now) = (all[i - 1].at_ms, all[i].at_ms)
+    now > was + TALK_PAUSE_MS || day_of(was, zone) != day_of(now, zone)
+}
+
+/// Whether message `i` goes on where the one before it stopped: the same person, with no time between.
+priv fn goes_on(all: [bloodtype.views.ChatMessage], i: u64, zone: i64) -> bool {
+    i > 0 && !starts_talk(all, i, zone) && all[i - 1].mine == all[i].mine && all[i - 1].sender == all[i].sender
+}
+
+/// What stands under message `i`: only the newest of the user's own says how far it got, but every
+/// one that failed says so.
+pub fn note_under(all: [bloodtype.views.ChatMessage], i: u64) -> Option<str> {
+    let m = all[i]
+    if m.status is .Failed { return .Some("Not Delivered") }
+    let newest = m.mine && !all[i + 1..all.len()].any({ later => later.mine })
+    let went: Option<str> = if !newest { .None } else { match m.status { .Sending => .Some("Sending…"), .Sent => .Some("Sent"), .Delivered => .Some("Delivered"), .Read => .Some("Read"), _ => .None } }
+    if !m.edited { return went }
+    .Some(if went is .Some(word) { "Edited · ${word}" } else { "Edited" })
+}
+
+/// The text of a message, its links apart from the rest.
+pub fn with_links(text: str) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let word = at == 0 || text.byte(at - 1) <= ' ' || text.byte(at - 1) == '('
+        if !word || !(text[at..text.len()].starts_with("https://") || text[at..text.len()].starts_with("http://")) { at += 1; continue }
+        let end = at
+        while end < text.len() && text.byte(end) > ' ' { end += 1 }
+        // A sentence's own punctuation isn't part of the address.
+        while end > at && ".,;:!?)'\"".contains(text[end - 1..end]) { end -= 1 }
+        if at > from { out.push((text[from..at].clone(), false)) }
+        out.push((text[at..end].clone(), true))
+        from = end
+        at = end
+    }
+    if from < text.len() { out.push((text[from..text.len()].clone(), false)) }
+    out
+}
+
+/// A picture's size on screen: whole, no larger than it may be.
+priv fn picture_size(i: bloodtype.views.ChatImage, widest: f32) -> ui.Size {
+    if i.width < 1.0 || i.height < 1.0 { return PICTURE_ELSE }
+    let k = std.num.min(std.num.min(std.num.min(PICTURE.w, widest) / i.width, PICTURE.h / i.height), 1.0)
+    // One much longer than wide keeps enough width to see, and is cropped.
+    ui.Size { w: std.f32.round(std.num.max(i.width * k, 60.0)), h: std.f32.round(std.num.max(i.height * k, 40.0)) }
+}
+
+priv struct Inks { ground: ui.Color, text: ui.Color, quiet: ui.Color }
+
+priv fn inks(look: kit.Look, mine: bool) -> Inks {
+    let p = look.palette
+    if !mine { return Inks { ground: p.over(p.ground(), .Control, 1.3), text: p.of(.Text), quiet: p.of(.SecondaryText) } }
+    let white = kit.color(0xffffffff)
+    Inks { ground: p.of(.Accent).with_alpha(1.0), text: white, quiet: kit.color(0xffffffc0) }
+}
+
+priv fn runs_of(m: bloodtype.views.ChatMessage, ink: Inks) -> Vec<kit.Run> {
+    let out: Vec<kit.Run> = []
+    for part in with_links(m.text) {
+        let link: Option<str> = if part.1 { .Some(part.0.clone()) } else { .None }
+        for bit in kit.emoji_apart(part.0) {
+            out.push(kit.Run { text: bit.0.clone(), type_: if bit.1 { kit.emoji_type(TEXT) } else { TEXT }, ink: ink.text, link: link.clone(), underlined: part.1 })
+        }
+    }
+    out
+}
+
+priv fn lay(s: State, all: [bloodtype.views.ChatMessage], i: u64, w: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> Laid {
+    let m = all[i]
+    let zone = s.ai.zone
+    let most = std.f32.floor(w * 0.74)
+    let on = goes_on(all, i, zone)
+    let time: Option<str> = if m.at_ms > 0 && starts_talk(all, i, zone) { .Some(when(m.at_ms, s.now_ms, zone)) } else { .None }
+    let gap = if time is .Some(_) { TIME_H } else if on { if all[i - 1].reactions.is_empty() { NEAR } else { 7.0 } } else { APART }
+    let named = m.sender is .Some(_) && !m.mine && !on
+    let alone = m.quote is .None && m.files.is_empty() && (kit.emoji_alone(m.text) ?? 99) <= FEW_EMOJI
+    let body = if alone { kit.set_runs(mut look.texts.widths, mut v, [kit.Run { text: m.text.trim().clone(), type_: kit.emoji_type(EMOJI), ink: look.palette.of(.Text) }], most) }
+        else { kit.set_runs(mut look.texts.widths, mut v, runs_of(m, inks(look, m.mine)), most - 2.0 * PAD_X) }
+    let bubble = if alone { ui.Size { w: std.f32.ceil(body.widest) + 2.0, h: body.lines.to_f32() * EMOJI.line_height } } else { bubble_size(m, body, most - 2.0 * PAD_X, mut look, mut v) }
+    let pictures = [picture_size(one, most) for one in m.images]
+    let note = note_under(all, i)
+    let h = gap + (if named { LABEL_H } else { 0.0 }) + bubble.h
+    for one in pictures { h += one.h }
+    let parts = pictures.len() + (if bubble.h > 0.0 { 1 } else { 0 })
+    h += std.num.max(parts, 1).to_f32() * NEAR - NEAR
+    if !m.reactions.is_empty() { h += PILL_H + 3.0 }
+    if note is .Some(_) { h += LABEL_H }
+    Laid { gap, time, named, body, bubble, alone, pictures, note, h }
+}
+
+/// The bubble around a message's quote, files and text, which get at most `room`. None without any.
+priv fn bubble_size(m: bloodtype.views.ChatMessage, body: kit.Setting, room: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> ui.Size {
+    let words = !m.text.trim_view().is_empty()
+    if !words && m.quote is .None && m.files.is_empty() { return ui.Size { w: 0.0, h: 0.0 } }
+    let (wide, high): (f32, f32) = if words { (body.widest, body.lines.to_f32() * TEXT.line_height) } else { (0.0, 0.0) }
+    if m.quote is .Some(q) {
+        wide = std.num.max(wide, std.num.min(std.num.max(look.texts.widths.of(mut v, q.text, SMALL), look.texts.widths.of(mut v, q.sender, SMALL)) + 11.0, room))
+        high += QUOTE_H + (if words { 5.0 } else { 0.0 })
+    }
+    for f in m.files { wide = std.num.max(wide, std.num.min(look.texts.widths.of(mut v, f.name, TEXT) + 28.0, room)); high += FILE_H }
+    ui.Size { w: std.f32.ceil(wide) + 2.0 * PAD_X + 1.0, h: high + 2.0 * PAD_Y }
+}
+
+/// The conversation, `w` wide in a viewport `view` high. Says how high all of it is.
+pub fn conversation(s: State, all: [bloodtype.views.ChatMessage], w: f32, view: f32, mut look: kit.Look, mut v: ui.View<Msg>) -> f32 {
+    if all.is_empty() {
+        v.col("quiet", ui.Box { w: .Fixed(w), h: .Fill, align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "text", "No Messages Yet", look.style.types.title, .SecondaryText) }
+        return view
+    }
+    let inner = w - 2.0 * EDGE
+    let missed = look.texts.widths.missed
+    let laid = [lay(s, all, i, inner, mut look, mut v) for i in 0..all.len()]
+    if look.texts.widths.missed != missed { look.texts.unsure() }
+    let sum = EDGE
+    for one in laid { sum += one.h }
+    let tall = std.num.max(sum, view)
+    let from = if s.tail is .AtNewest { tall - view } else { std.num.clamp(s.reader.offset, 0.0, tall - view) }
+    v.stack("reader", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+        v.col("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.list("scrolled", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - from, sticky: .None, count: 1 }) { mut v =>
+                v.col("messages", ui.Box { h: .Fixed(tall), pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+                    // A short conversation stands on the composer.
+                    let y = tall - sum
+                    v.spacer("above", .Fill, .Fixed(y))
+                    for i in 0..all.len() {
+                        let seen = y + laid[i].h > from - 80.0 && y < from + view + 80.0
+                        if seen { message(s, all[i], laid[i], inner, i, mut look, mut v) } else { v.col_at("m", i, ui.Box { h: .Fixed(laid[i].h) }) { mut _v => {} } }
+                        y += laid[i].h
+                    }
+                }
+            }
+        }
+        v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Read(dy)), _ => .Pass } }
+        if from > 0.0 { kit.fade(look, mut v, "top", 20.0, true) }
+    }
+    tall
+}
+
+priv fn message(s: State, m: bloodtype.views.ChatMessage, at: Laid, w: f32, i: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let side: ui.Align = if m.mine { .End } else { .Start }
+    let ink = inks(look, m.mine)
+    v.col_at("m", i, ui.Box { w: .Fixed(w), h: .Fixed(at.h), align: side }) { mut v =>
+        if at.time is .Some(time) {
+            v.row("time", ui.Box { w: .Fixed(w), h: .Fixed(at.gap), align: .Center, justify: .Center }) { mut v => kit.label(look, mut v, "text", time, SMALL, .SecondaryText) }
+        } else { v.spacer("gap", .Fill, .Fixed(at.gap)) }
+        if at.named { v.row("sender", ui.Box { h: .Fixed(LABEL_H), pad: ui.Insets.xy(PAD_X, 0.0) }) { mut v =>
+            let name = look.texts.widths.cut(mut v, m.sender ?? "", SMALL, w - 40.0)
+            kit.label(look, mut v, "text", name, SMALL, .SecondaryText)
+        } }
+        v.col("parts", ui.Box { w: .Hug, h: .Hug, gap: NEAR, align: side }) { mut v =>
+            for n in 0..m.images.len() { chat_picture(m.images[n], at.pictures[n], n, mut look, mut v) }
+            if at.alone { v.col("emoji", ui.Box { w: .Fixed(at.bubble.w), h: .Fixed(at.bubble.h) }) { mut v => at.body.draw(mut v, "lines", EMOJI.line_height, .Start, 0, at.body.lines, { _ => .None }) } }
+            else if at.bubble.h > 0.0 { bubble(m, at, ink, mut look, mut v) }
+        }
+        if !m.reactions.is_empty() {
+            v.spacer("over-reactions", .Fill, .Fixed(3.0))
+            v.row("reactions", ui.Box { w: .Hug, h: .Fixed(PILL_H), gap: 4.0 }) { mut v => for n in 0..m.reactions.len() { reaction(m.reactions[n], n, mut look, mut v) } }
+        }
+        if at.note is .Some(note) {
+            v.row("note", ui.Box { w: .Hug, h: .Fixed(LABEL_H), align: .End, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => kit.label(look, mut v, "text", note, SMALL, if m.status is .Failed { .Danger } else { .SecondaryText }) }
+        }
+    }
+}
+
+priv fn bubble(m: bloodtype.views.ChatMessage, at: Laid, ink: Inks, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let inner = at.bubble.w - 2.0 * PAD_X
+    let shape = v.style(ui.Style { radius: std.num.min(ROUND, at.bubble.h / 2.0), bg: .Some(ink.ground), opacity: if m.status is .Sending { 0.6 } else { 1.0 } })
+    v.col("bubble", ui.Box { style: shape, w: .Fixed(at.bubble.w), h: .Fixed(at.bubble.h), pad: ui.Insets.xy(PAD_X, PAD_Y) }) { mut v =>
+        if m.quote is .Some(q) {
+            v.row("quote", ui.Box { h: .Fixed(QUOTE_H), gap: 8.0, align: .Center }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(QUOTE_H - 4.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(ink.quiet) }) })
+                v.col("said", ui.Box { gap: 1.0 }) { mut v =>
+                    let who = look.texts.widths.cut(mut v, q.sender, SMALL, inner - 11.0)
+                    let what = look.texts.widths.cut(mut v, bloodtype.views.plain(q.text), SMALL, inner - 11.0)
+                    kit.words(mut v, "who", who, kit.Type { weight: 600.0, ..SMALL }, ink.text)
+                    kit.words(mut v, "what", what, SMALL, ink.quiet)
+                }
+            }
+            v.spacer("under-quote", .Fill, .Fixed(5.0))
+        }
+        for n in 0..m.files.len() {
+            let f = m.files[n]
+            v.row_at("file", n, ui.Box { h: .Fixed(FILE_H), gap: 8.0, align: .Center }) { mut v =>
+                if f.path is .Some(path) { v.on_click(.OpenFile(path.clone())) }
+                look.icons.draw(mut v, "icon", "paperclip", 16.0, if m.mine { 0xffffffff } else { look.palette.rgba(.SecondaryText) })
+                let name = look.texts.widths.cut(mut v, f.name, TEXT, inner - 26.0)
+                kit.words(mut v, "name", name, TEXT, ink.text)
+            }
+        }
+        if !m.text.trim_view().is_empty() { at.body.draw(mut v, "lines", TEXT.line_height, .Start, 0, at.body.lines, { url => .Some(.Follow(url.clone())) }) }
+    }
+}
+
+priv fn chat_picture(i: bloodtype.views.ChatImage, size: ui.Size, n: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let ground = look.palette.over(look.palette.ground(), .Control)
+    v.stack_ix(n, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { radius: ROUND, bg: .Some(ground), clip_children: true }) }) { mut v =>
+        v.on_click(.OpenFile(i.path.clone()))
+        if look.pictures.get(kit.PictureKey.fit(i.path, size.w, size.h, true)) is .Some(shown) { v.image("picture", size, shown.image) }
+    }
+}
+
+priv fn reaction(r: bloodtype.views.ChatReaction, n: u64, mut look: kit.Look, mut v: ui.View<Msg>) {
+    let p = look.palette
+    let ground = if r.mine { p.over(p.ground(), .Accent, 0.24) } else { p.over(p.ground(), .Control) }
+    v.row_ix(n, ui.Box { style: v.style(ui.Style { radius: PILL_H / 2.0, bg: .Some(ground) }), w: .Hug, h: .Fixed(PILL_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        kit.glyph(mut v, "emoji", r.emoji, kit.Type { size: 13.0 }, p.of(.Text))
+        if r.count > 1 { kit.label(look, mut v, "count", "${r.count}", SMALL, .SecondaryText) }
+    }
+}
