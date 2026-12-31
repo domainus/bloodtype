@@ -33,6 +33,10 @@
       "type": "string",
       "description": "One line on what the plugin does."
     },
+    "icon": {
+      "type": "string",
+      "description": "The plugin's mark in Settings: a symbol's name, as in `{ symbol }`. Defaults to its first command's icon."
+    },
     "entry": {
       "type": "string",
       "description": "The entry module, relative to the plugin folder. Defaults to `init.js`."

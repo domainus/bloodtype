@@ -1,0 +1,14 @@
+namespace bloodtype.os
+
+test "a program started apart is no child of ours, so nothing of it stays when it ends" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let said = "${t.path()}/parent"
+        // Its parent by the time the shell that started it is gone. The number is moved in whole.
+        assert start_apart(["/bin/sh", "-c", "sleep 0.2; ps -o ppid= -p $$$$ >\"$$1.new\"; mv \"$$1.new\" \"$$1\"", "sh", said.clone()])
+        for _ in 0..100 { if std.sys.Fs.exists(said)? { break }; std.sys.Clock.sleep(std.time.Duration { ns: 50_000_000 }) }
+        let parent = std.sys.Fs.read_text(said)?.trim().clone()
+        assert !parent.is_empty() && parent != "${std.sys.Process.pid()}"
+    }
+}

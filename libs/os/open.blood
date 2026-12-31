@@ -47,6 +47,27 @@ pub fn open(target: str) needs { std.sys.Process } fails { Refused } {
 /// `/usr/bin/open` returns once LaunchServices has taken the request, and says what went wrong.
 priv fn mac_open(move args: Vec<str>) needs { std.sys.Process } fails { Refused } { let _ = run_ok("/usr/bin/open", move args)? }
 
+/// Starts the program `words` apart from Blood Type, silent and in a process group of its own. A shell
+/// starts it and is waited for: a child of ours would stay in the process table once it ends. False when
+/// there is no starting it; whether it is installed is not told.
+pub fn start_apart(words: [str]) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "\"$$@\" &", "sh"] { std.sys.arg(mut cmd, a) }
+    for w in words { std.sys.arg(mut cmd, w) }
+    try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?
+        let _ = std.sys.IoChild.wait(move child)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// This program's own file, for `start_apart`. On Linux by its number, as `/proc/self` would be the
+/// shell; an update may have put another file at its path.
+pub fn own_program(session: bloodtype.platform.Session) -> Option<str> needs { std.sys.Process } {
+    if !session.appimage.is_empty() { return .Some(session.appimage.clone()) }
+    if std.os.macos() { try { .Some(std.sys.Process.self_path()?) } catch { std.sys.IoError { .. } => .None } } else { .Some("/proc/${std.sys.Process.pid()}/exe") }
+}
+
 /// Starts `words` in a session of its own, so it outlives Blood Type. A shell does the detaching and
 /// is reaped at once, leaving no zombie.
 priv fn spawn_detached(words: [str]) needs { std.sys.Process } fails { Refused } {

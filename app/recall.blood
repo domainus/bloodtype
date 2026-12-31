@@ -68,13 +68,9 @@ fn look(session: bloodtype.platform.Session, by: FileIndex, now: bool = false) -
     p
 }
 
-/// On Linux this program goes by its number: `nice` starts it, and `/proc/self` would be `nice` by then.
 priv fn start_reading(session: bloodtype.platform.Session, by: FileIndex, whole: bool) needs { std.sys.Process } {
-    let own = if std.os.macos() { std.sys.Process.self_path() ?? return } else if session.appimage.is_empty() { "/proc/${std.sys.Process.pid()}/exe" } else { session.appimage.clone() }
-    let cmd = std.sys.command("/usr/bin/env")
-    for a in ["nice", "-n", "15", own, READ_FILES, by.folder.clone(), by.model.clone(), std.text.join(by.folders, "\n"), std.text.join(by.skip, "\n"), if by.reads { "text" } else { "names" }, if whole { "whole" } else { "quick" }] { std.sys.arg(mut cmd, a) }
-    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })? } catch { std.sys.IoError { .. } => return }
-    if std.sys.IoChild.detach(move child) is .Err(e) { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) }
+    let .Some(own) = bloodtype.os.own_program(session) else { return }
+    let _ = bloodtype.os.start_apart(["/usr/bin/env", "nice", "-n", "15", own, READ_FILES, by.folder.clone(), by.model.clone(), std.text.join(by.folders, "\n"), std.text.join(by.skip, "\n"), if by.reads { "text" } else { "names" }, if whole { "whole" } else { "quick" }])
 }
 
 /// That process's whole life. `args`: the flag, the index's folder, the word model, the folders to list,

@@ -48,14 +48,8 @@ fn offer_rich(session: bloodtype.platform.Session, text: str, rich: Rich) -> boo
 
 /// Starts the process on its own, so it outlives Blood Type.
 priv fn start_offer(session: bloodtype.platform.Session, folder: str) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.command(if session.appimage.is_empty() { "/proc/self/exe" } else { session.appimage })
-    std.sys.arg(mut cmd, OFFER)
-    std.sys.arg(mut cmd, folder)
-    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })? } catch { std.sys.IoError { .. } => return false }
-    match std.sys.IoChild.detach(move child) {
-        .Ok(_) => true
-        .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child); false }
-    }
+    let .Some(own) = own_program(session) else { return false }
+    start_apart([own, OFFER, folder.clone()])
 }
 
 priv fn clear_forms(folder: str) needs { std.sys.Fs } {

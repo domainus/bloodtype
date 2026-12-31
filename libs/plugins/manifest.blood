@@ -8,6 +8,8 @@ pub struct Manifest {
     pub version: str
     pub contract: str
     pub description: Option<str> = .None
+    /// The name of its symbol in Settings.
+    pub icon: Option<str> = .None
     /// The entry module, from the plugin's folder.
     pub entry: str = "init.js"
     /// What the plugin may ask for (`clipboard.read`, `net:api.github.com`).
@@ -24,7 +26,7 @@ pub fn Manifest.read(text: str) -> Manifest fails { BadPlugin } {
     if doc is .Table(entries) {
         for e in entries {
             match e.key {
-                "id" | "name" | "version" | "contract" | "description" | "entry" | "permissions" => {}
+                "id" | "name" | "version" | "contract" | "description" | "icon" | "entry" | "permissions" => {}
                 other => fail BadPlugin { why: "unknown field `${other}`" }
             }
         }
@@ -41,6 +43,7 @@ pub fn Manifest.read(text: str) -> Manifest fails { BadPlugin } {
         version: field(doc, "version")?
         contract: field(doc, "contract")?
         description: doc.get_str("description")
+        icon: doc.get_str("icon")
         entry: doc.get_str("entry") ?? "init.js"
         permissions: move permissions
     }

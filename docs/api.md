@@ -19,6 +19,7 @@ Contract **0.4**. For a walkthrough, read [writing-a-plugin.md](writing-a-plugin
 | `version` | `string` | yes | The plugin's own semver version. |
 | `contract` | `string` | yes | The contract version the plugin targets (MAJOR.MINOR). |
 | `description` | `string` | no | One line on what the plugin does. |
+| `icon` | `string` | no | The plugin's mark in Settings: a symbol's name, as in `{ symbol }`. Defaults to its first command's icon. |
 | `entry` | `string` | no | The entry module, relative to the plugin folder. Defaults to `init.js`. |
 | `permissions` | `array` | no | Services the plugin may ask for (see the Permissions table). A call that needs a permission the plugin doesn't list fails, naming it. Built-in plugins are granted what they list; a user plugin's first use of each one asks the user. |
 

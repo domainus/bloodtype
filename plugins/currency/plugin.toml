@@ -4,5 +4,6 @@ name = "Currency"
 version = "0.1.0"
 contract = "0.4"
 description = "Currency and crypto rates for the calculator (`100 usd to eur`, `1 btc to usd`), a daily snapshot from fawazahmed0/exchange-api."
+icon = "coins"
 entry = "init.js"
 permissions = ["net:cdn.jsdelivr.net", "net:latest.currency-api.pages.dev"]

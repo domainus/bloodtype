@@ -124,3 +124,8 @@ test "a timer rings when the host ticks" {
         assert(rang.wake_in is .None)
     }
 }
+
+test "a manifest may name a symbol for Settings" {
+    let text = "id = \"d\"\nname = \"D\"\nversion = \"1\"\ncontract = \"0.4\""
+    assert(Manifest.read(text)?.icon is .None && Manifest.read("${text}\nicon = \"music\"")?.icon == .Some("music"))
+}

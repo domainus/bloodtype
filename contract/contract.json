@@ -40,6 +40,12 @@
       "doc": "One line on what the plugin does."
     },
     {
+      "name": "icon",
+      "type": "string",
+      "required": false,
+      "doc": "The plugin's mark in Settings: a symbol's name, as in `{ symbol }`. Defaults to its first command's icon."
+    },
+    {
       "name": "entry",
       "type": "string",
       "required": false,
