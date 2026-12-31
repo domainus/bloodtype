@@ -10,6 +10,15 @@ pub struct Running {
     pub path: Option<str> = .None
 }
 
+/// Where a desktop's displays, pointer and active window are, in points among the displays.
+@derive(Eq, Show)
+pub struct DesktopSight {
+    /// The main one first; never empty.
+    pub displays: Vec<Rect>
+    pub pointer: (f64, f64)
+    pub window: Option<Rect> = .None
+}
+
 pub shareable service Desktop {
     /// The app in front, kept when the launcher opens so commands act on the app the user came from.
     fn frontmost(session: bloodtype.platform.Session) -> Option<Running>
@@ -49,6 +58,9 @@ pub shareable service Desktop {
     /// window server says, not the app, so a hung app can't hold it up and it needs no permission: fine
     /// on the main thread. `.None` when the app in front shows no window, and on Linux.
     fn window_in_front() -> Option<Rect>
+    /// What a Wayland app can't see for itself, asked of KWin, which takes a few milliseconds. `.None` on
+    /// any other desktop.
+    fn sight(session: bloodtype.platform.Session) -> Option<DesktopSight>
     /// Asks the OS not to doze this app while its window is hidden, for as long as it runs: call it once
     /// at startup. Without it macOS slows a hidden app's timers and threads (App Nap), and a shortcut
     /// can take a second to answer. Nothing to do on Linux.
@@ -108,6 +120,7 @@ pub layer Desktop.Native: Desktop needs { Cf, IconSys, AppSys, KeySys, MediaSys,
     }
     fn pointer() -> Option<(f64, f64)> { mac_pointer() }
     fn window_in_front() -> Option<Rect> { mac_window_in_front() }
+    fn sight(session: bloodtype.platform.Session) -> Option<DesktopSight> { if session.display is .Wayland && is_kde(session) { kwin_sight(session) } else { .None } }
     fn stay_responsive() { mac_stay_responsive() }
 }
 

@@ -17,6 +17,8 @@ Blood Type runs natively on Wayland. The target is [Bazzite](https://bazzite.gg)
 
 Blood Type takes a session for Wayland when `WAYLAND_DISPLAY` is set, and for X11 otherwise. It knows Plasma and GNOME by `XDG_CURRENT_DESKTOP`.
 
+The launcher shows in the middle of a display: a Wayland app can choose the display, not the place on it. On Plasma it asks KWin which one each time it opens, so Settings → General → Open on display works as on the Mac, "Main display" being the one with priority 1 in System Settings. On other Wayland desktops the compositor chooses. A display that is unplugged or sleeps takes the launcher's window with it, and the next summon makes another. `scripts/test-displays.sh` tries all of that in a KWin of its own that draws to no screen.
+
 Background tasks hear the computer sleep and wake, the screen lock and unlock (from logind), the power and the battery (UPower), and the network (NetworkManager), on every desktop that has those services. Apps opening, closing and coming to the front are reported on Plasma only, by a small script Blood Type keeps in KWin while a task needs it. A task on `sleep` has very little time: Blood Type doesn't hold the computer awake for it, so its work may end only after waking.
 
 Not on Linux yet, whatever the desktop: the Hyper Key, text expansion, a list of running apps, ejecting every disk, Open Camera, Toggle Stage Manager, Dismiss Notifications and Auto Quit.

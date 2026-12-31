@@ -156,7 +156,9 @@ pub fn native_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, keys: Option<bl
     let before = s.native.position.at
     let window = s.native.position.put is .Opening && s.native.position.show_on is .Window
     let caught = s.native.position.drag.caught()
-    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window, window_h(s))) }
+    // KWin is asked once an opening, not at every step of a drag, which Wayland has none of.
+    let asks: Option<bloodtype.platform.Session> = if s.native.position.put is .Opening { s.native.hotkeys.session.clone() } else { .None }
+    let _ = r.with_window(.Launcher) { mut w => position_turn(mut s, look_around(mut w, window, window_h(s), asks)) }
     if s.native.position.drag.snapped_from(caught) { bloodtype.os.Display.tick() }
     s.native.position.at != before
 }

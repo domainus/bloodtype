@@ -137,6 +137,23 @@ fn kwin_screens_of(v: std.json.Value) -> Vec<Screen> {
 
 fn kwin_screens(session: bloodtype.platform.Session) -> Vec<Screen> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Refused } { kwin_screens_of(kwin_run(session, KWIN_SCREENS)?) }
 
+/// The displays, the main one first, the pointer, and the active window when it is an app's.
+const KWIN_SIGHT: str = "const w = workspace.activeWindow; const p = workspace.cursorPos; return { displays: workspace.screenOrder.map((s) => box(s.geometry)), pointer: { x: p.x, y: p.y }, window: w && (w.normalWindow || w.dialog) && !w.minimized ? box(w.frameGeometry) : null };"
+
+/// `.None` when it names no display.
+fn kwin_sight_of(v: std.json.Value) -> Option<DesktopSight> {
+    let (.Some(shown), .Some(p)) = (v.get_view("displays"), v.get_view("pointer")) else { return .None }
+    let displays: Vec<Rect> = []
+    if shown.to_owned() is .List { items } { for i in 0..items.len() { displays.push(kwin_box(items[i])) } }
+    if displays.is_empty() { return .None }
+    let window: Option<Rect> = if v.get_view("window") is .Some(w) && !(w is .Null) { .Some(kwin_box(w)) } else { .None }
+    .Some(DesktopSight { displays, pointer: (json_number(p, "x"), json_number(p, "y")), window })
+}
+
+fn kwin_sight(session: bloodtype.platform.Session) -> Option<DesktopSight> needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    try { kwin_sight_of(kwin_run(session, KWIN_SIGHT)?) } catch { Refused { .. } => .None }
+}
+
 priv const KWIN_APPS: str = "bloodtype-apps"
 
 /// Says which app came to the front, opened its first window or closed its last. A window may change its

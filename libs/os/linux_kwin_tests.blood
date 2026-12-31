@@ -17,3 +17,15 @@ test "what a KWin script says is read, and its failure told" {
     let screens = kwin_screens_of(kwin_said("{\"ok\":[{\"name\":\"DP-1\",\"frame\":{\"x\":0,\"y\":0,\"w\":100,\"h\":50},\"visible\":{\"x\":0,\"y\":0,\"w\":100,\"h\":44}}]}")?)
     assert(screens.len() == 1 && screens[0].visible.h == 44.0)
 }
+
+test "KWin says where the displays, the pointer and the active window are, the main display first" {
+    assert(KWIN_SIGHT.contains("workspace.screenOrder"))
+    let seen = kwin_sight_of(kwin_said("{\"ok\":{\"displays\":[{\"x\":0,\"y\":1080,\"w\":5120,\"h\":1440},{\"x\":3200,\"y\":0,\"w\":1920,\"h\":1080}],\"pointer\":{\"x\":3300.5,\"y\":20},\"window\":{\"x\":10,\"y\":1100,\"w\":300,\"h\":200}}}")?)
+    let main = Rect { x: 0.0, y: 1080.0, w: 5120.0, h: 1440.0 }
+    let other = Rect { x: 3200.0, y: 0.0, w: 1920.0, h: 1080.0 }
+    assert(seen == .Some(DesktopSight { displays: [main, other], pointer: (3300.5, 20.0), window: .Some(Rect { x: 10.0, y: 1100.0, w: 300.0, h: 200.0 }) }))
+    // Nothing in front, then no display at all.
+    let bare = kwin_sight_of(kwin_said("{\"ok\":{\"displays\":[{\"x\":0,\"y\":0,\"w\":10,\"h\":10}],\"pointer\":{\"x\":1,\"y\":1},\"window\":null}}")?)
+    assert(if bare is .Some(b) { b.window is .None } else { false })
+    assert(kwin_sight_of(kwin_said("{\"ok\":{\"displays\":[],\"pointer\":{\"x\":1,\"y\":1}}}")?) is .None)
+}

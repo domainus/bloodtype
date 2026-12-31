@@ -114,6 +114,25 @@ test "it opens on the display asked for, and by the mouse when no window says" {
     assert(seen.opens_on(.Mouse) == 0 && seen.opens_on(.Window) == 0)
 }
 
+test "on Plasma it opens on the display asked for, which the window host knows by where it starts" {
+    let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/nowhere/bloodtype-position-test", mode: .ReadOnly }, "resources", "/nowhere", 1_700_000_000_000, 1) }
+    // The main display lies below the other, and the pointer is on the other.
+    let main = bloodtype.os.Rect { x: 0.0, y: 1080.0, w: 5120.0, h: 1440.0 }
+    let other = bloodtype.os.Rect { x: 3200.0, y: 0.0, w: 1920.0, h: 1080.0 }
+    let window = bloodtype.os.Rect { x: 200.0, y: 1200.0, w: 800.0, h: 600.0 }
+    let seen = seen_by_desktop(bloodtype.os.DesktopSight { displays: [main, other], pointer: (3300.0, 20.0), window: .Some(window) })
+    for (on, at) in [(bloodtype.control.ShowOn.Mouse, Spot { x: 3200.0, y: 0.0 }), (.Window, Spot { x: 0.0, y: 1080.0 }), (.Main, Spot { x: 0.0, y: 1080.0 })] {
+        s.native.position.show_on = on
+        s.native.position.put = .Opening
+        position_turn(mut s, seen)
+        assert(s.native.position.at == .Some(at))
+    }
+    // Another compositor picks for itself.
+    s.native.position.put = .Opening
+    position_turn(mut s, Sight { monitors: two_screens(), pointer: .None, panel: .None, reach: .Nothing })
+    assert(s.native.position.at is .None)
+}
+
 test "the compact window is a search bar until something is typed or asked for" {
     let s = provide { std.sys.MemFs, std.sys.Clock.Test } { State.load(bloodtype.store.Store { dir: "/nowhere/bloodtype-position-test", mode: .ReadOnly }, "resources", "/nowhere", 1_700_000_000_000, 1) }
     s.phase = .Hidden

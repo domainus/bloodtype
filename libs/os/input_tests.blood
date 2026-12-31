@@ -161,6 +161,7 @@ priv layer Quiet: Desktop {
     fn press_return(_session: bloodtype.platform.Session) fails { Refused } {}
     fn pointer() -> Option<(f64, f64)> { .None }
     fn window_in_front() -> Option<Rect> { .None }
+    fn sight(_session: bloodtype.platform.Session) -> Option<DesktopSight> { .None }
     fn stay_responsive() {}
 }
 
