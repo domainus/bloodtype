@@ -71,6 +71,8 @@ pub struct Settings {
     /// Filter field on the Extensions list.
     pub ext_filter: ui.TextField = ui.TextField {}
     pub edits: Vec<Edit> = []
+    /// Pictures its window's draws asked for: they are uploaded to that window.
+    pub pictures: Vec<kit.PictureKey> = []
     pub reach: Reach = .Nowhere
     /// Asked for while it is open: its window comes to the front at its next turn.
     pub raise: bool = false

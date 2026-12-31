@@ -7,6 +7,8 @@ pub struct Kind {
     priv formats: str
     priv words: str
     priv endings: str
+    /// A name with one of these is of the kind whatever its ending, but a picture: `settings.json`, `ke_options.rb`.
+    priv stems: str = ""
 }
 
 const PHOTOS: str = "jpg jpeg png heic heif gif webp tif tiff bmp raw dng avif"
@@ -17,7 +19,12 @@ const SLIDES: str = "pptx ppt key odp"
 const WRITING: str = "pdf docx doc pages odt rtf txt md tex epub html markdown"
 pub const CODE: str = "py js ts jsx tsx mjs cjs rs go c h cc cpp hpp m mm swift java kt cs rb php sh zsh fish lua pl r sql css scss vue svelte zig blood scala hs ex clj dart ps1 wgsl metal glsl"
 
-pub const KINDS: [Kind; 27] = [
+/// What programs keep their settings in. JSON and XML are mostly something else, so their names must say.
+const SETTINGS: str = "ini cfg conf config toml yaml yml plist properties reg vdf"
+/// These are a kind only as "settings file": alone they are the system's.
+const SETTINGS_WORDS: str = "settings preferences prefs options"
+
+pub const KINDS: [Kind; 29] = [
     Kind { formats: "pdf pdfs", words: "", endings: "pdf" }
     Kind { formats: "jpg jpgs jpeg jpegs", words: "", endings: "jpg jpeg" }
     Kind { formats: "png pngs", words: "", endings: "png" }
@@ -44,6 +51,8 @@ pub const KINDS: [Kind; 27] = [
     Kind { formats: "", words: "script scripts", endings: CODE }
     Kind { formats: "", words: "python", endings: "py ipynb" }
     Kind { formats: "", words: "javascript typescript", endings: "js ts jsx tsx mjs" }
+    Kind { formats: "ini inis", words: "", endings: "ini" }
+    Kind { formats: "", words: "config configs configuration configurations settings preferences prefs options", endings: SETTINGS, stems: "config setting option prefs preference" }
     Kind { formats: "", words: "fonts", endings: "ttf otf woff woff2" }
 ]
 
@@ -78,5 +87,5 @@ pub fn ending_of(name: str) -> str {
 
 /// Whether people make or keep files that end so themselves: every kind here but code.
 fn is_personal(ending: str) -> bool {
-    !has(CODE, ending) && KINDS.any({ k => has(k.endings, ending) })
+    !has(CODE, ending) && !has(SETTINGS, ending) && KINDS.any({ k => has(k.endings, ending) })
 }

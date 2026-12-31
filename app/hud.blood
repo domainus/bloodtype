@@ -49,7 +49,12 @@ pub struct Banner {
     pub buttons: Vec<BannerButton> = []
 }
 
-pub struct Banners { pub now: Option<Banner> = .None, pub serial: u64 = 0 }
+pub struct Banners {
+    pub now: Option<Banner> = .None
+    pub serial: u64 = 0
+    /// Pictures its window's draws asked for: they are uploaded to that window.
+    pub pictures: Vec<kit.PictureKey> = []
+}
 
 pub enum BannerEvent {
     Show { banner: Banner, ms: Option<u64> }

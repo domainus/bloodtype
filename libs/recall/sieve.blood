@@ -3,6 +3,9 @@ namespace bloodtype.recall
 
 pub struct Sieve {
     priv endings: Vec<u32> = []
+    /// What a name may have instead of such an ending, and the signs of these.
+    priv stems: Vec<str> = []
+    priv signs: Vec<u64> = []
     priv folders: bool = false
     /// Nothing is asked, so everything passes.
     open: bool = true
@@ -39,7 +42,7 @@ pub fn Sieve.of(a: Asked, x: Index, file: [u8], east: i64) -> Sieve {
         }
     }
     Sieve {
-        open: false, endings: [short_hash(e) for e in a.endings], folders: a.folders
+        open: false, endings: [short_hash(e) for e in a.endings], stems: a.stems.clone(), signs: [sign_of(e) for e in a.stems], folders: a.folders
         from: if a.from is .Some(d) { second_of(d, east) } else { 0 }
         to: if a.to is .Some(d) { second_of(d, east) } else { 0xFFFF_FFFF_FFFF }
         least: a.least ?? 0, most: a.most ?? 0xFFFF_FFFF_FFFF_FFFF
@@ -47,11 +50,21 @@ pub fn Sieve.of(a: Asked, x: Index, file: [u8], east: i64) -> Sieve {
     }
 }
 
+/// Whether the name has one of `stems`, and is no picture of one.
+priv fn Sieve.is_called(s: Sieve, x: Index, file: [u8], i: u64) -> bool {
+    for n in 0..s.stems.len() {
+        if x.sign(file, i) & s.signs[n] != s.signs[n] { continue }
+        let name = plain_of(x.name(file, i))
+        if name.contains(s.stems[n]) { return !has(PHOTOS, ending_of(name)) }
+    }
+    false
+}
+
 @inline
 pub fn Sieve.passes(s: Sieve, x: Index, file: [u8], i: u64) -> bool { s.open || s.lets(x, file, i) }
 
 priv fn Sieve.lets(s: Sieve, x: Index, file: [u8], i: u64) -> bool {
-    if !s.endings.is_empty() { let own = x.ending(file, i); if !s.endings.any({ e => e == own }) { return false } }
+    if !s.endings.is_empty() { let own = x.ending(file, i); if !s.endings.any({ e => e == own }) && !s.is_called(x, file, i) { return false } }
     let row = x.row(file, i)
     if s.folders != row.has(FOLDER) && (s.folders || !s.endings.is_empty()) { return false }
     if row.bytes < s.least || row.bytes > s.most { return false }

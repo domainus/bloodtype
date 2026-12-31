@@ -49,10 +49,15 @@ pub fn Pictures.get(mut p: Pictures, key: PictureKey) -> Option<Shown> {
 /// What draws asked for since the last call.
 pub fn Pictures.take_wanted(mut p: Pictures) -> Vec<PictureKey> { std.mem.replace(mut p.wanted, []) }
 
-pub fn Pictures.missing(mut p: Pictures, key: PictureKey) { p.loading -= 1; p.at.insert(key.clone(), .Missing) }
+pub fn Pictures.missing(mut p: Pictures, key: PictureKey) { p.arrived(key); p.at.insert(key.clone(), .Missing) }
+
+/// One nobody waits for here was asked for by a window that closed since.
+priv fn Pictures.arrived(mut p: Pictures, key: PictureKey) {
+    if p.at.get_view(key) is .Some(found) { if found is .Loading { p.loading -= 1 } }
+}
 
 pub fn Pictures.landed(mut p: Pictures, key: PictureKey, image: ui.ImageId, w: u32, h: u32) {
-    p.loading -= 1
+    p.arrived(key)
     p.at.insert(key.clone(), .Ready(Shown { image, w: w.to_f32() / SCALE, h: h.to_f32() / SCALE }))
 }
 

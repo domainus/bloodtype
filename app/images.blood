@@ -144,3 +144,31 @@ priv fn glyph(mut look: kit.Look, mut v: ui.View<Msg>, key: str, text: str, slot
     let tile = v.style(ui.Style { radius: if slot.leads { std.num.min(look.style.icon_radius, side / 2.0) } else { slot.round }, bg: .Some(look.palette.over(slot.ground, .Control)) })
     v.row(key, ui.Box { style: tile, w: .Fixed(slot.w), h: .Fixed(slot.h), align: .Center, justify: .Center }) { mut v => kit.glyph(mut v, "glyph", text, type_, ink) }
 }
+
+/// Uploads what landed of the pictures a window beside the launcher `asked` for, and asks for those its
+/// last draw missed. Pictures belong to the window they were uploaded to, so this goes before the
+/// launcher, which takes what is left. True when the window has to draw again.
+fn land_pictures(mut asked: Vec<kit.PictureKey>, mut decoded: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)>, mut jobs: Vec<Job>, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let again = false
+    if !asked.is_empty() {
+        let rest: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)> = []
+        for pair in move std.mem.replace(mut decoded, []) {
+            let (key, picture) = move pair
+            let mine = asked.len()
+            for i in 0..asked.len() { if asked[i] == key { mine = i; break } }
+            if mine == asked.len() { rest.push((move key, move picture)); continue }
+            let _ = asked.try_remove(mine)
+            if picture is .Some(p) { look.pictures.landed(key, w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()), p.w, p.h) } else { look.pictures.missing(key) }
+            again = true
+        }
+        decoded = move rest
+    }
+    for key in move look.pictures.take_wanted() { asked.push(key.clone()); jobs.push(.Picture(key)) }
+    again
+}
+
+/// The pictures of Settings and of the banner, before the launcher's.
+fn side_pictures(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut pane: kit.Look, mut banner: kit.Look, mut again: bool) needs { ui.WindowHost } {
+    if r.is_open(.Settings) { let _ = r.with_window(.Settings) { mut w => if land_pictures(mut s.settings.pictures, mut s.decoded, mut s.jobs, mut pane, mut w) { again = true } } }
+    if r.is_open(.Banner) { let _ = r.with_window(.Banner) { mut w => if land_pictures(mut s.host.banner.pictures, mut s.decoded, mut s.jobs, mut banner, mut w) { again = true } } }
+}

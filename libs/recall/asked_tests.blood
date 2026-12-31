@@ -60,3 +60,20 @@ test "sizes and orders" {
     assert(Asked.read("big data essay", NOW).rest == "big data essay")
     assert(Asked.read("", NOW) == Asked {} && Asked.read("??? .", NOW) == Asked {})
 }
+
+test "a config is a kind: by its ending, or by what it is called" {
+    for q in ["king exit config", "config for king exit", "king exit config files", "king exit settings files"] {
+        let a = Asked.read(q, NOW)
+        assert("${q}: ${a.rest}" == "${q}: king exit" && a.endings.contains("ini") && a.stems.contains("option") && !a.endings.contains("json"))
+    }
+    assert(Asked.read("king exit ini", NOW).endings == ["ini"])
+    assert(Asked.read("display settings", NOW) == Asked { rest: "display settings" })
+    assert(Asked.read("config management essay", NOW).endings.is_empty())
+}
+
+test "a path has every word where one begins, and the user's own folder says nothing" {
+    let king = Placed.of("King Exit")
+    assert(king.covers("/home/you/Games/English.ver King Exit (RJ01)/kingexit/Options.ini") && king.covers("/home/you/kingexit/Game.ini"))
+    assert(!king.covers("/home/you/tracking/exit.log") && !king.covers("/home/you/king/a.ini"))
+    assert(!Placed.of("you").covers("/home/you/a.ini") && !Placed.of("home").covers("/Users/you/a.ini") && Placed.of("home").covers("/Users/you/home plan.ini"))
+}

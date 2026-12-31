@@ -13,6 +13,8 @@ pub struct Asked {
     pub rest: str = ""
     /// The endings a file may have; none is any.
     pub endings: Vec<str> = []
+    /// What a name may have instead of such an ending.
+    pub stems: Vec<str> = []
     pub folders: bool = false
     /// Its name must have this.
     pub named: str = ""
@@ -153,6 +155,16 @@ priv fn places(mut w: Words, mut a: Asked) {
 /// Whether what comes before place `i` stands by itself: nothing follows, or what joins it to the rest.
 priv fn Words.ends_at(w: Words, i: u64) -> bool { i >= w.words.len() || w.taken[i] || has(JOINS, w.at(i)) }
 
+/// The kind the word at `i` is. "Settings" alone are the system's: only "settings file" is one.
+priv fn Words.kind_at(w: Words, i: u64) -> Option<(u64, bool)> {
+    if has(SETTINGS_WORDS, w.at(i)) && !has("file files", w.at(i + 1)) { .None } else { kind_of(w.at(i)) }
+}
+
+priv fn Asked.wants(mut a: Asked, k: Kind) {
+    for e in k.endings.split(" ") { if !a.endings.contains(e) { a.endings.push(e.clone()) } }
+    for e in k.stems.split(" ") { if !e.is_empty() { a.stems.push(e.clone()) } }
+}
+
 priv fn kinds(mut w: Words, mut a: Asked, strict: bool) {
     let last: Option<u64> = .None
     for i in 0..w.words.len() {
@@ -162,13 +174,13 @@ priv fn kinds(mut w: Words, mut a: Asked, strict: bool) {
         if (word == "folder" || word == "folders") && said && !strict { a.folders = true; last = .Some(i); w.take(i, i + 1, mut a); continue }
         // ".psd", or "psd files".
         if word.starts_with(".") && word.len() > 1 { a.endings.push(word[1..word.len()].clone()); w.take(i, i + 1, mut a); continue }
-        let .Some((k, sure)) = kind_of(word) else { continue }
+        let .Some((k, sure)) = w.kind_at(i) else { continue }
         // Of words that may be kinds the first one is, and those joined to it: "a script that copies my
         // pictures" is a script.
         let joined = last is .Some(l) && l + 2 == i && (w.words[i - 1] == "and" || w.words[i - 1] == "or")
         if !sure && (strict || !said || last.is_some() && !joined) { continue }
         last = .Some(i)
-        for e in KINDS[k].endings.split(" ") { if !a.endings.contains(e) { a.endings.push(e.clone()) } }
+        a.wants(KINDS[k])
         if word.starts_with("screenshot") { a.named = "screen" }
         w.take(i, i + 1, mut a)
     }

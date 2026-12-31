@@ -204,3 +204,29 @@ test "what only the cloud has is found by name and is left unread" {
         for i in 0..x.count { assert(x.row(file, i).has(DONE) == !x.name(file, i).starts_with("cloud")) }
     }
 }
+
+test "the config of a program is found by its folder's name, not by what else is called config" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let game = "Games/English.ver King Exit (RJ01)/kingexit"
+        let files: [(str, str); 9] = [
+            ("${game}/Options.ini", "[Display]\nFullscreen=1"), ("${game}/Game.ini", "[Game]\nTitle=x"), ("${game}/ke_options.rb", "module Options")
+            ("${game}/settings.png", "xx"), ("Games/English.ver King Exit (RJ01)/King Exit Guide.pdf", "How to beat the king and exit the castle")
+            ("backups/config.toml", "king exit config"), ("sdk/__config", "define config"), ("app/config_info", "config of the exit"), ("app/config.cfg", "a=1")
+        ]
+        for f in files { write("${top}/files/${f.0}", f.1, 5) }
+        std.sys.Fs.make_dir_all("${top}/index") ?? ()
+        for reads in [true, false] {
+            run(top, Scope { folders: ["${top}/files"], reads }, false)?
+            for q in ["king exit config", "config files for king exit", "kingexit config", "king exit settings files"] {
+                let got = look(top, .Asked, q)
+                assert(!got.contains("png"))
+                assert("${reads} ${q}: ${got.contains("Options.ini") && got.contains("Game.ini") && got.contains("ke_options.rb")} ${got}".starts_with("${reads} ${q}: true"))
+            }
+            let guide = look(top, .Asked, "king exit guide")
+            assert("${reads}: ${guide}".starts_with("${reads}: King Exit Guide.pdf"))
+        }
+    }
+}

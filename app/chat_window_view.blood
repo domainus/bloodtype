@@ -43,7 +43,7 @@ fn chat_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, m
         }
         if dress_sided(s.theme, mut look, mut worn, resources, mut w) { again = true }
         if look.icons.settle(mut w) { again = true }
-        if land_pictures(mut s, mut look, mut w) { again = true }
+        if land_pictures(mut s.chat.pictures, mut s.decoded, mut s.jobs, mut look, mut w) { again = true }
     }
     if settle_chat(mut s, mut look) { again = true }
     if std.mem.replace(mut s.chat.pastes, false) {
@@ -56,27 +56,6 @@ fn chat_turn(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut look: kit.Look, m
         let _ = r.send(mut s, .Chat, .Chat(.Focus), { mut s, move m, mut c => update(mut s, move m, mut c) })
         again = true
     } else if s.chat.show is .Reaching { r.wake_now() }
-    again
-}
-
-/// Pictures belong to the window they were uploaded to, so those this one asked for are kept from the
-/// launcher, which takes the rest.
-priv fn land_pictures(mut s: State, mut look: kit.Look, mut w: ui.Window) -> bool needs { ui.WindowHost } {
-    let again = false
-    if !s.chat.pictures.is_empty() {
-        let rest: Vec<(kit.PictureKey, Option<bloodtype.os.Picture>)> = []
-        for pair in move std.mem.replace(mut s.decoded, []) {
-            let (key, picture) = move pair
-            let mine = s.chat.pictures.len()
-            for i in 0..s.chat.pictures.len() { if s.chat.pictures[i] == key { mine = i; break } }
-            if mine == s.chat.pictures.len() { rest.push((move key, move picture)); continue }
-            let _ = s.chat.pictures.try_remove(mine)
-            if picture is .Some(p) { look.pictures.landed(key, w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()), p.w, p.h) } else { look.pictures.missing(key) }
-            again = true
-        }
-        s.decoded = move rest
-    }
-    for key in move look.pictures.take_wanted() { s.chat.pictures.push(key.clone()); s.jobs.push(.Picture(key)) }
     again
 }
 

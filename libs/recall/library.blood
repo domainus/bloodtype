@@ -96,7 +96,9 @@ priv fn Library.answers(l: Library, a: Asked, now: u64, east: i64, limit: u64) -
         if !a.rest.is_empty() && p.0.meant == 0 { named.append_move(Library.hits(p.0, file, p.0.named(file, a.rest, sieve, now, limit))); continue }
         let known: Set<str> = []
         for f in found { known.insert(f.path.clone()) }
-        for f in move p.0.likely(file, l.store.view_of(), a, about, sieve) { if !known.contains(f.path) { found.push(f) } }
+        let own: Set<str> = []
+        for f in move p.0.likely(file, l.store.view_of(), a, about, sieve) { if !known.contains(f.path) { own.insert(f.path.clone()); found.push(f) } }
+        for f in move p.0.placed(file, a, sieve, now) { if !known.contains(f.path) && !own.contains(f.path) { found.push(f) } }
     }
     if !found.is_empty() { return [Hit { path: f.path.clone(), folder: f.folder, bytes: f.bytes, score: 0 } for f in judged(move found, a, limit)] }
     together(move named, limit)

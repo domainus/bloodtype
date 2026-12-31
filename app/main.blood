@@ -310,10 +310,11 @@ fn windows(mut s: State, mut look: kit.Look, resources: str, ask: Hands, orders:
         // Before the launcher, which takes every picture left.
         if !s.chat.show.is_up() && chat_worn != 0 { chat = look.fresh(); chat_worn = 0; s.chat.pictures = [] }
         if opened && chat_turn(mut s, mut r, mut chat, mut chat_worn, resources) { again = true }
+        side_pictures(mut s, mut r, mut pane, mut banner, mut again)
         let _ = r.with_window(.Launcher) { mut w => if settle(mut s, mut look, mut worn, resources, mut w) { again = true } }
         // Before Settings' window is made, so that it opens in an app with a menu bar.
         tend_dock(s, mut r, mut docked)
-        if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0; pane_put = Worn {} } }
+        if s.settings.display is .Closed { if pane_worn != 0 { pane = look.fresh(); pane_worn = 0; pane_put = Worn {}; s.settings.pictures = [] } }
         else if settle_settings(mut s, mut r, mut pane, mut pane_worn, resources) { again = true }
         if opened { put_arrival(s, r.window_handle(.Launcher), mut panel_put) }
         if opened { if put_look(mut s, .Panel, r.window_handle(.Launcher), mut panel_put) { again = true } }

@@ -11,6 +11,12 @@ priv const ALIKE: f32 = 0.24
 priv fn floor_of(a: Asked) -> f32 { if a.filters() { ALIKE - 0.1 } else { ALIKE } }
 /// What a name with every asked word gains.
 priv const NAMED: f32 = 0.1
+/// What a path with every asked word gains, over any likeness, and what a file whose meaning isn't among the
+/// likeliest starts from.
+priv const PLACED: f32 = 0.5
+priv const UNLIKE: f32 = 0.1
+/// As many of those are looked at.
+const PLACED_AT: u64 = 200
 /// As far behind the best as a file still counts.
 priv const NEAR: f32 = 0.3
 /// As many of the likeliest have their names looked at.
@@ -112,6 +118,23 @@ priv fn place_of(row: Row, order: Order) -> u64 {
     }
 }
 
+/// Whether the words' own places count: one word alone is in too many paths, unless a kind or time was asked too.
+fn Asked.is_placed(a: Asked) -> bool { !a.rest.is_empty() && (a.filters() || a.rest.contains(" ")) }
+
+/// The files whose path has every asked word, whatever is in them.
+fn Index.placed(x: Index, file: [u8], a: Asked, sieve: Sieve, now: u64) -> Vec<Found> needs { std.tasks.Tasks } {
+    if !a.is_placed() { return [] }
+    let words = Placed.of(a.rest)
+    let out: Vec<Found> = []
+    for n in x.named(file, a.rest, sieve, now, PLACED_AT) {
+        let path = x.path(file, n.row)
+        if !words.covers(path) { continue }
+        let row = x.row(file, n.row)
+        out.push(Found { path, score: UNLIKE + n.score.to_f32() / 10_000.0, modified: row.modified, bytes: row.bytes, folder: row.has(FOLDER) })
+    }
+    out
+}
+
 /// How `p` and `q` stand in the asked order, or level.
 priv fn in_order_of(p: Found, q: Found, order: Order) -> std.Ordering {
     match order {
@@ -131,12 +154,14 @@ fn judged(move found: Vec<Found>, a: Asked, limit: u64) -> Vec<Found> {
         return without_copies(move found, limit)
     }
     let words = [w.clone() for w in plain_of(a.rest).split(" ") if w.len() > 2]
+    let (at_place, placed) = (a.is_placed(), Placed.of(a.rest))
     let out: Vec<Found> = []
     for f in move found {
         let plain = plain_of(std.path.file_name(f.path) ?? "")
         let (hits, all) = (0.0f32, 0.0f32)
         for w in words { all += 1.0; if plain.contains(w) { hits += 1.0 } }
         f.score += if all > 0.0 { NAMED * hits / all } else { 0.0 }
+        if at_place && placed.covers(f.path) { f.score += PLACED }
         if f.score >= floor_of(a) { out.push(f) }
     }
     out.sort_by({ p, q => in_order_of(p, q, .Best) })

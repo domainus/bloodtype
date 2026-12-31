@@ -1,0 +1,13 @@
+namespace bloodtype.kit
+
+test "a picture is waited for once, and one asked for by a window that closed is not counted here" {
+    let p = Pictures.new()
+    let key = PictureKey.fit("app:/a", 20.0, 20.0)
+    assert(p.get(key) is .None && p.get(key) is .None && p.waiting())
+    assert(p.take_wanted().len() == 1 && p.take_wanted().is_empty())
+    p.missing(key)
+    assert(!p.waiting() && p.get(key) is .None && !p.waiting())
+    // Settings closed while its picture was decoded, and the launcher takes what is left.
+    p.missing(PictureKey.fit("app:/b", 20.0, 20.0))
+    assert(!p.waiting())
+}
