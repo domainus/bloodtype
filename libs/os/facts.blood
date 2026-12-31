@@ -7,6 +7,8 @@ pub shareable extern service MetaSys {
     fn lstat(path: std.ffi.CStr, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "lstat"
     fn access(path: std.ffi.CStr, mode: i32) -> i32 fails { std.os.Errno } = "access"
     fn geteuid() -> u32 = "geteuid"
+    /// macOS's, which has two more arguments than Linux's.
+    fn getxattr(path: std.ffi.CStr, name: std.ffi.CStr, @ptr mut value: [u8], size: u64, at: u32, options: i32) -> i64 fails { std.os.Errno } = "getxattr"
 }
 
 priv const W_OK: i32 = 2
@@ -41,4 +43,36 @@ fn read_facts(path: str) -> Option<bloodtype.platform.Facts> needs { MetaSys } {
         writable: refused == 0
         sticky: mode & S_ISVTX != 0
     })
+}
+
+/// A file's size and time, and whether only the cloud has what is in it.
+@derive(Copy, Eq, Show)
+pub struct Shape { pub bytes: u64, pub modified: i64, pub away: bool }
+
+/// iCloud's mark on a file it has taken off this disk (`SF_DATALESS`): reading it downloads it.
+priv const SF_DATALESS: u32 = 0x4000_0000
+
+/// `.None` when nothing is at `path`.
+pub fn shape_of(path: str) -> Option<Shape> needs { MetaSys } {
+    let st = std.sys.stat_of(0, 0)
+    let there = provide { std.mem.Arena } { try { let _ = MetaSys.lstat(std.ffi.CStr.from_str(path)?, mut st)?; true } catch { _ => false } }
+    if !there { return .None }
+    let meta = std.sys.stat_meta(st)
+    .Some(Shape { bytes: std.num.max(std.sys.stat_size(st), 0).to_u64(), modified: meta.modified.ns / 1_000_000_000, away: std.os.macos() && std.sys.stat_flags(st) & SF_DATALESS != 0 })
+}
+
+/// When `path` was last opened from the Finder or an app, in seconds since 1970, or 0. macOS keeps it beside
+/// the file; Linux doesn't.
+pub fn last_used(path: str) -> u64 needs { MetaSys } {
+    if !std.os.macos() { return 0 }
+    let when: [u8; 16] = [0; 16]
+    let got: i64 = provide { std.mem.Arena } { try { MetaSys.getxattr(std.ffi.CStr.from_str(path)?, std.ffi.CStr.from_str("com.apple.lastuseddate#PS")?, mut when, 16, 0, 0)? } catch { _ => 0 } }
+    if got == 16 { std.bytes.load_u64_le(when, 0) } else { 0 }
+}
+
+/// When what is in `folder` last changed, in nanoseconds since 1970, or 0 when it isn't there.
+pub fn stamp_of(folder: str) -> u64 needs { MetaSys } {
+    let st = std.sys.stat_of(0, 0)
+    let there = provide { std.mem.Arena } { try { let _ = MetaSys.lstat(std.ffi.CStr.from_str(folder)?, mut st)?; true } catch { _ => false } }
+    if there { std.num.max(std.sys.stat_meta(st).modified.ns, 0).to_u64() } else { 0 }
 }

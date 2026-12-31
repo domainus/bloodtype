@@ -88,7 +88,7 @@ priv fn take_flags(mut words: Vec<str>) -> Flags fails { Usage } {
 
 /// Refuses flags the command would ignore.
 priv fn check_flags(c: Command, f: Flags) fails { Usage } {
-    if f.limit.is_some() && !(c is .Panel(.Search { .. })) { fail Usage { why: "--limit only goes with search" } }
+    if f.limit.is_some() && !(c is .Panel(.Search { .. }) | .App(.FilesAsk { .. })) { fail Usage { why: "--limit only goes with search and files" } }
     if f.explain && !(c is .Panel(.Calc { .. })) { fail Usage { why: "--explain only goes with calc" } }
     if f.theme.is_some() && !(c is .Panel(.Preview { .. })) { fail Usage { why: "--theme only goes with preview" } }
     let runs = f.query.is_some() || f.arguments.is_some() || f.then.is_some() || (f.context.is_some() && !(c is .Panel(.Preview { view: .Some(_), .. })))
@@ -207,6 +207,7 @@ priv fn parse_words(w: [str], f: Flags) -> Command needs { std.sys.Fs, std.sys.E
             "stop" if n == 2 => .Browser(.Stop)
             _ => unknown(w)?
         }
+        "files" if n > 1 => .App(.FilesAsk { question: rest(w, 1), limit: f.limit })
         "widgets" => match sub {
             "" | "list" if n < 3 => .App(.WidgetsList)
             "set" if n > 2 => .App(.WidgetsSet { ids: if n == 3 && third == "none" { [] } else { [w[i].clone() for i in 2..n] } })

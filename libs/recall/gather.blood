@@ -1,0 +1,289 @@
+/// Makes the index and brings it up to date, in a process of its own (`app/recall.blood`). A whole run
+/// lists every folder, which takes seconds, saves the names, and then reads what is new or changed. A
+/// quick run asks only which folders changed, and keeps what they have now in a second, small index
+/// beside the first. Whatever ends a run, the index on the disk is whole, and the next goes on from it.
+namespace bloodtype.recall
+
+/// How far a run has come: kept beside the index for the app to show.
+@derive(Eq, Show, std.Json)
+pub struct Progress {
+    /// Files in the index.
+    pub files: u64 = 0
+    /// Files whose text is still to be read.
+    pub left: u64 = 0
+    /// When the last whole run began, and the last one ended, in seconds since 1970; 0 before the first.
+    pub began: i64 = 0
+    pub ended: i64 = 0
+    /// When a run last looked for changes.
+    pub looked: i64 = 0
+    /// The files being read, so that one that ends the process is known by the next.
+    pub reading: Vec<str> = []
+}
+
+/// Read at a time, in parts and by so many threads: a few, as the user is doing something else.
+priv const BATCH: u64 = 512
+priv const PART: u64 = 16
+priv const THREADS: u64 = 6
+/// Saving takes at most one part in so many of the time.
+priv const SAVE_NS: u64 = 20_000_000_000
+priv const SAVE_SHARE: u64 = 20
+/// As many meanings are worked out from names at a time.
+priv const NAMES: u64 = 8192
+/// More changes than this and a whole run is due.
+priv const MOST_CHANGES: u64 = 20_000
+
+pub fn index_path(folder: str) -> str { "${folder}/index.bin" }
+/// What changed since that one was made.
+pub fn changes_path(folder: str) -> str { "${folder}/changes.bin" }
+priv fn progress_path(folder: str) -> str { "${folder}/progress.json" }
+
+pub fn Progress.read(folder: str) -> Progress needs { std.sys.Fs } {
+    try { std.json.decode<Progress>(std.sys.Fs.read_text(progress_path(folder))?)? } catch { _ => Progress {} }
+}
+
+priv fn Progress.write(p: Progress, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(progress_path(folder), std.bytes.of_str(std.json.encode(p)))?
+}
+
+/// `0..n` in pieces of `size`: from, and up to and without.
+fn spans(n: u64, size: u64) -> Vec<(u64, u64)> { [(at * size, std.num.min((at + 1) * size, n)) for at in 0..(n + size - 1) / size] }
+
+priv fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+fn mapped(path: str) -> std.ReadMap needs { std.sys.Fs } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path)) ?? std.ReadMap.empty() }
+
+/// What a run has: where it saves, the word model, and the index as it was, mapped.
+priv struct Run { priv folder: str, priv model: Model, priv words: [u8], priv scope: Scope, priv whole: [u8], priv changes: [u8], priv store: [u8] }
+
+/// One run. `folder` must be there already: when it goes (the user turned this off), saving fails and the
+/// run ends. `words` is the word model's file. A `quick` run becomes a whole one when it has to.
+pub fn gather(folder: str, words: [u8], scope: Scope, quick: bool) needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let .Some(model) = Model.of(words) else { return }
+    let whole = mapped(index_path(folder))
+    let changes = mapped(changes_path(folder))
+    let store = mapped(store_path(folder, if Index.of(whole.view_of()) is .Some(x) { x.store } else { 0 }))
+    let run = Run { folder: folder.clone(), model, words, scope: scope.clone(), whole: whole.view_of(), changes: changes.view_of(), store: store.view_of() }
+    // Closed whatever goes wrong in between.
+    let wrong: Option<std.sys.IoError> = try { run.go(quick)?; .None } catch { std.sys.IoError { kind, path } => .Some(std.sys.IoError { kind, path }) }
+    let _ = try whole.close()
+    let _ = try changes.close()
+    let _ = try store.close()
+    if move wrong is .Some(std.sys.IoError { kind, path }) { fail std.sys.IoError { kind, path } }
+}
+
+priv fn Run.go(run: Run, quick: bool) needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let was = Progress.read(run.folder)
+    let old = Index.of(run.whole)
+    if quick && (old is .Some(x)) && x.settings == run.scope.stamp() {
+        let tree = Tree.since(x, run.whole, run.scope)
+        if tree.seen.len() < MOST_CHANGES {
+            was.looked = now_s()
+            run.keep(changes_path(run.folder), run.changes, move tree, was)?
+            was.left = 0
+            was.reading = []
+            return was.write(run.folder)?
+        }
+    }
+    was.began = now_s()
+    was.write(run.folder)?
+    let tree = Tree.whole(run.scope)
+    let files = std.num.min(tree.seen.len(), MOST_FILES)
+    let store = run.keep(index_path(run.folder), run.whole, move tree, was)?
+    // The whole index has them now.
+    removed(changes_path(run.folder))
+    if (old is .Some(x)) && x.store != store { removed(store_path(run.folder, x.store)) }
+    Progress { files, began: was.began, ended: now_s(), looked: now_s() }.write(run.folder)?
+}
+
+priv fn removed(path: str) needs { std.sys.Fs } { try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} } }
+
+/// Where the store has what earlier indexes knew: the upper half of the file's key, and which meaning. Keys
+/// are spread evenly, so where one would be is nearly where it is.
+priv struct Known { priv index: Option<Index>, priv keys: Vec<u64> }
+
+priv fn seed_of(folder: str) -> u64 { std.hash.xxh64(std.bytes.of_str(folder), 0) }
+
+priv fn Known.of(file: [u8], store: u64) -> Known {
+    let k = Known { index: .None, keys: [] }
+    let .Some(x) = Index.of(file) else { return k }
+    if x.store != store { return k }
+    let seeds: Vec<u64> = [seed_of(x.folder(file, i)) for i in 0..x.folders]
+    for n in 0..x.meant {
+        let (_, i) = x.pair(file, n)
+        if i >= x.count { continue }
+        let place = x.row(file, i).folder
+        if place < seeds.len() { k.keys.push(std.hash.xxh64(x.name_bytes(file, i), seeds[place]) >> 32 << 32 | n) }
+    }
+    k.keys.sort_u64()
+    k.index = .Some(x)
+    k
+}
+
+/// The place in the store and the flags of the file `key` stands for, if it hasn't changed since.
+priv fn Known.find(k: Known, file: [u8], store: [u8], key: u64, name: str, row: Row) -> Option<(u64, u32)> {
+    let x = k.index?
+    let n = k.keys.len()
+    if n == 0 { return .None }
+    let half = key >> 32
+    let at = (half * n) >> 32
+    while at > 0 && k.keys[at - 1] >> 32 >= half { at -= 1 }
+    while at < n && k.keys[at] >> 32 < half { at += 1 }
+    while at < n && k.keys[at] >> 32 == half {
+        let (slot, i) = x.pair(file, k.keys[at] & 0xFFFF_FFFF)
+        let was = x.row(file, i)
+        if was.modified == row.modified && was.bytes == row.bytes && check_at(store, slot) == check_of(key) && x.name(file, i) == name { return .Some((slot, was.flags & (DONE | BAD))) }
+        at += 1
+    }
+    .None
+}
+
+/// Never 0, which is what a place that was never written has.
+priv fn check_of(key: u64) -> u32 { (key & 0xFFFF_FFFF).to_u32() | 1 }
+
+/// Files being given a meaning: the index they are in, and by row their place in the store, plus one.
+priv struct Work { priv making: Making, priv slots: Vec<u64>, priv checks: Vec<u32> }
+
+/// Saves `tree` at `path`: its names at once, then what its files are about. Answers which store it used.
+priv fn Run.keep(run: Run, path: str, old: [u8], move tree: Tree, was: Progress) -> u64 needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let readable = if run.scope.reads { tree.ordered() } else { let _ = tree.ordered(); 0 }
+    let store = if Index.of(run.whole) is .Some(x) { x.store } else { 1 }
+    let settings = run.scope.stamp()
+    // The tree is let go here: with millions of files, twice what is known of them is much.
+    let making = Tree.packed(move tree)
+    readable = std.num.min(readable, making.count())
+    if old.is_empty() { making.save(path, settings, store)? }
+    let w = Work { making, slots: Vec.filled(readable, 0u64), checks: Vec.filled(readable, 0u32) }
+    let new = run.recall(mut w, store)
+    let own = store
+    let waste = run.store.len() / RECORD
+    waste -= std.num.min(waste, readable - new.len())
+    if path == index_path(run.folder) && waste > readable / 2 + 50_000 { own = store + 1; run.rewrite(mut w, own)? }
+    let into = Store.open(run.folder, own)?
+    let wrong: Option<std.sys.IoError> = try { run.learn(mut w, mut into, new, path, old, settings, own, was)?; .None } catch { std.sys.IoError { kind, path } => .Some(std.sys.IoError { kind, path }) }
+    into.close()
+    if move wrong is .Some(std.sys.IoError { kind, path }) { fail std.sys.IoError { kind, path } }
+    own
+}
+
+/// Gives each file the meaning earlier indexes have for it, and answers the ones they don't know.
+priv fn Run.recall(run: Run, mut w: Work, store: u64) -> Vec<u64> {
+    let late = Known.of(run.changes, store)
+    let known = Known.of(run.whole, store)
+    let seeds: Vec<u64> = [seed_of(w.making.folder(n)) for n in 0..w.making.folders()]
+    let new: Vec<u64> = []
+    for i in 0..w.slots.len() {
+        let row = w.making.row(i)
+        let name = w.making.name(i)
+        let key = std.hash.xxh64(std.bytes.of_str(name), seeds[row.folder])
+        w.checks[i] = check_of(key)
+        let found = late.find(run.changes, run.store, key, name, row)
+        if found is .None { found = known.find(run.whole, run.store, key, name, row) }
+        let .Some((slot, flags)) = found else { new.push(i); continue }
+        w.slots[i] = slot + 1
+        w.making.point(i, slot)
+        w.making.mark(i, flags)
+    }
+    new
+}
+
+/// Copies what is still named to a store of its own.
+priv fn Run.rewrite(run: Run, mut w: Work, store: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    removed(store_path(run.folder, store))
+    let into = Store.open(run.folder, store)?
+    defer into.close()
+    w.making.forget()
+    let some = std.bytes.Bytes.new()
+    let slot: u64 = 0
+    for i in 0..w.slots.len() {
+        if w.slots[i] == 0 { continue }
+        let from = (w.slots[i] - 1) * RECORD
+        some.push_bytes(run.store[from..from + RECORD])
+        w.slots[i] = slot + 1
+        w.making.point(i, slot)
+        slot += 1
+        if some.len() >= NAMES * RECORD { let _ = into.add(some.view_of())?; some.clear() }
+    }
+    let _ = into.add(some.view_of())?
+}
+
+/// Works out what is not known yet: from the names first, which is soon done, then from what the files say.
+priv fn Run.learn(run: Run, mut w: Work, mut into: Store, new: [u64], path: str, old: [u8], settings: u64, store: u64, was: Progress) needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    for run_of in spans(new.len(), NAMES) {
+        let some = new[run_of.0..run_of.1]
+        let parts = spans(some.len(), 256)
+        let making = w.making
+        let checks = w.checks.view_of()
+        let made: Vec<Vec<u8>> = std.tasks.for_n_bounded(parts.len(), THREADS, { n =>
+            let out = std.bytes.Bytes.new()
+            for i in some[parts[n].0..parts[n].1] { push_record(mut out, run.model.meaning(run.words, file_words(making.path(i), "")), checks[i]) }
+            out.into_vec()
+        })
+        let all = std.bytes.Bytes.new()
+        for m in made { all.push_bytes(m) }
+        let first = into.add(all.view_of())?
+        for n in 0..some.len() { w.slots[some[n]] = first + n + 1; w.making.point(some[n], first + n) }
+    }
+    if !w.making.is(old) { w.making.save(path, settings, store)? }
+    let todo: Vec<u64> = [i for i in 0..w.slots.len() if !w.making.is_done(i)]
+    if !todo.is_empty() { run.read_all(mut w, into, todo, path, settings, store, was)? }
+}
+
+priv fn Run.read_all(run: Run, mut w: Work, into: Store, todo: [u64], path: str, settings: u64, store: u64, was: Progress) needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let now = Progress { files: std.num.max(was.files, w.making.count()), left: todo.len(), began: was.began, ended: was.ended, looked: was.looked }
+    // What was being read when the last run was cut short goes first and one at a time: one that is alone
+    // when a run ends early is what ended it.
+    let doubted: Set<str> = []
+    for p in was.reading { doubted.insert(p.clone()) }
+    let rest: Vec<u64> = []
+    for i in todo {
+        if doubted.is_empty() || !doubted.contains(w.making.path(i)) { rest.push(i); continue }
+        if was.reading.len() == 1 { w.making.mark(i, DONE | BAD) } else { run.read_some(mut w, into, [i], mut now)? }
+    }
+    let saved = std.sys.Clock.now()
+    let every = SAVE_NS
+    for b in spans(rest.len(), BATCH) {
+        run.read_some(mut w, into, rest[b.0..b.1], mut now)?
+        let at = std.sys.Clock.now()
+        if at - saved < every { continue }
+        w.making.save(path, settings, store)?
+        saved = std.sys.Clock.now()
+        every = std.num.max(SAVE_NS, (saved - at) * SAVE_SHARE)
+    }
+    w.making.save(path, settings, store)?
+}
+
+/// Reads `some` files on a few threads.
+priv fn Run.read_some(run: Run, mut w: Work, into: Store, some: [u64], mut now: Progress) needs { Reader, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let making = w.making
+    now.reading = [making.path(i) for i in some]
+    now.write(run.folder)?
+    let (pdfs, others): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in some { if source_of(ending_of(making.name(i))) is .Pdf { pdfs.push(i) } else { others.push(i) } }
+    // PDFs together, as starting their reader takes longer than reading.
+    let papers = spans(pdfs.len(), PART * 2)
+    let parts = spans(others.len(), PART)
+    let checks = w.checks.view_of()
+    let read: Vec<Vec<(u64, Vec<u8>)>> = std.tasks.for_n_bounded(papers.len() + parts.len(), THREADS, { n => if n < papers.len() { run.read_part(making, checks, pdfs[papers[n].0..papers[n].1], true) } else { let p = parts[n - papers.len()]; run.read_part(making, checks, others[p.0..p.1], false) } })
+    for part in read {
+        for one in part {
+            into.put(w.slots[one.0] - 1, one.1)?
+            w.making.mark(one.0, DONE)
+        }
+    }
+    now.left -= std.num.min(now.left, some.len())
+}
+
+/// The records of some files, once read. One that only the cloud has is left for when it is here.
+priv fn Run.read_part(run: Run, making: Making, checks: [u32], some: [u64], pdf: bool) -> Vec<(u64, Vec<u8>)> needs { Reader, std.sys.Fs } {
+    let here: Vec<u64> = []
+    let paths: Vec<str> = []
+    for i in some { let path = making.path(i); if !Reader.away(path) { here.push(i); paths.push(path) } }
+    let pages = if pdf && !here.is_empty() { Reader.pdfs(paths) } else { [] }
+    let out: Vec<(u64, Vec<u8>)> = []
+    for n in 0..here.len() {
+        let text = if !pdf { first_text(paths[n], source_of(ending_of(std.path.file_name(paths[n]) ?? "")), MOST_TEXT) } else if n < pages.len() { pages[n].clone() } else { "" }
+        let record = std.bytes.Bytes.new()
+        push_record(mut record, run.model.meaning(run.words, file_words(paths[n], text)), checks[here[n]])
+        out.push((here[n], record.into_vec()))
+    }
+    out
+}

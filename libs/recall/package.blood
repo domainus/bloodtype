@@ -1,0 +1,10 @@
+/// `bloodtype.recall`: finds files by what they are about, asked in plain words. A small table of
+/// word meanings (`model.blood`) turns a file's name and first lines into 256 numbers, kept in one
+/// index file (`index.blood`); a sentence's kinds, dates and sizes are read by rule (`asked.blood`) and
+/// the rest is compared with those numbers. Nothing leaves the computer, and no text is kept.
+Package {
+    name: "bloodtype.recall"
+    caps: [.Clock, .Env, .Fs]
+    test_caps: [.Scheduler]
+    deps: [Dep { name: "bloodtype.search" }, Dep { name: "zip" }]
+}

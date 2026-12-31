@@ -8,7 +8,7 @@ import { calls, load } from "./harness";
 const roots: string[] = [];
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true })));
 
-const STATUS = "kdotool\tno\thome\nplocate\tno\thome\nwl-clipboard\tyes\thome\ntesseract\tno\tbrew\nzbar\tno\tnone\n";
+const STATUS = "kdotool\tno\thome\nwl-clipboard\tyes\thome\ntesseract\tno\tbrew\nzbar\tno\tnone\n";
 
 function screen(status = STATUS, failure = "") {
     const ran: string[][] = [];
@@ -35,32 +35,23 @@ test("there is nothing of it on macOS", () => {
 test("each tool says whether it is here and how it would come", async () => {
     const shown = await screen().view.render();
     expect(shown.items.map((i: any) => [i.id, i.icon.symbol, i.accessories[0].text])).toEqual([
-        ["kdotool", "circle-alert", "Into your home folder"], ["plocate", "circle-alert", "Into your home folder"], ["wl-clipboard", "circle-check", "wl-clipboard"],
+        ["kdotool", "circle-alert", "Into your home folder"], ["wl-clipboard", "circle-check", "wl-clipboard"],
         ["tesseract", "circle-alert", "With Homebrew"], ["zbar", "circle-alert", "Not packaged for this system"],
     ]);
     expect(shown.items[0].actions[0]).toEqual({ id: "install", title: "Install kdotool" });
     // What no package has can't be installed, alone or with the rest.
-    expect(shown.items[4].actions.map((a: any) => a.id)).toEqual(["all", "again"]);
-    expect(shown.items[4].actions[0].title).toBe("Install All 3 Missing");
+    expect(shown.items[3].actions.map((a: any) => a.id)).toEqual(["all", "again"]);
+    expect(shown.items[3].actions[0].title).toBe("Install All 2 Missing");
 });
 
 test("one or all are installed, and a failure says why", async () => {
     const a = screen();
-    await a.view.onAction("install", "plocate");
+    await a.view.onAction("install", "kdotool");
     await a.view.onAction("all", "zbar");
-    expect(a.ran.filter((r) => r[0] === "install")).toEqual([["install", "plocate"], ["install", "kdotool", "plocate", "tesseract"]]);
+    expect(a.ran.filter((r) => r[0] === "install")).toEqual([["install", "kdotool"], ["install", "kdotool", "tesseract"]]);
     const b = screen(STATUS, "No network");
-    await b.view.onAction("install", "plocate");
+    await b.view.onAction("install", "kdotool");
     expect(calls(b.h, "Toast.Show").at(-1)![0]).toMatchObject({ style: "failure", message: "No network" });
-});
-
-test("only an index of Blood Type's own is made anew on time", async () => {
-    const without = screen();
-    await without.h.tasks.index.run({ on: "every" });
-    expect(without.ran).toEqual([["status"]]);
-    const own = screen(`${STATUS}index\t1700000000\n`);
-    await own.h.tasks.index.run({ on: "every" });
-    expect(own.ran).toEqual([["status"], ["index"]]);
 });
 
 /** Runs the script with only stand-in programs that write down how they were called. */
@@ -82,7 +73,7 @@ function script(programs: Record<string, string>, ...args: string[]) {
 // The computer running this may be of any kind: these hold wherever it isn't an image-based Linux itself.
 test.skipIf(existsSync("/run/ostree-booted"))("an unknown name and a refused password install nothing", () => {
     expect(script({ dnf: "" }, "install", "kdotool; reboot")).toMatchObject({ status: 1, log: "" });
-    const refused = script({ dnf: "", pkexec: "exit 126" }, "install", "plocate");
+    const refused = script({ dnf: "", pkexec: "exit 126" }, "install", "wl-clipboard");
     expect(refused.status).toBe(126);
-    expect(refused.log).toBe("pkexec /bin/sh -c dnf install -y plocate && updatedb\n");
+    expect(refused.log).toBe("pkexec /bin/sh -c dnf install -y wl-clipboard\n");
 });

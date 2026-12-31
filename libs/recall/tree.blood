@@ -1,0 +1,186 @@
+/// Lists the folders a person's files are in, many at a time, and says which files are worth keeping.
+namespace bloodtype.recall
+
+/// What only the operating system can say. It is asked on several threads at once.
+pub shareable service Reader {
+    /// What is in `folder`; `.None` when it can't be read or isn't there.
+    fn list(folder: str) -> Option<Listing>
+    /// When `folder` last gained, lost or renamed something, in nanoseconds since 1970, or 0 when it is gone.
+    fn stamp(folder: str) -> u64
+    /// Whether only the cloud has what is in `path`: reading it would download it.
+    fn away(path: str) -> bool
+    /// When `path` was last opened, in seconds since 1970, or 0.
+    fn used(path: str) -> u64
+    /// The first pages' text of each PDF, in order; empty for one that can't be read.
+    fn pdfs(paths: Vec<str>) -> Vec<str>
+}
+
+pub struct Listing { pub stamp: u64, pub entries: Vec<Listed> }
+/// `modified` in seconds since 1970.
+pub struct Listed { pub name: str, pub folder: bool, pub modified: u64, pub bytes: u64 }
+
+@derive(Eq, Show)
+pub struct Scope {
+    pub folders: Vec<str>
+    /// Whole paths, and folder names left out wherever they are.
+    pub paths: Vec<str> = []
+    pub names: Vec<str> = []
+    /// Whether files are read, or only their names kept.
+    pub reads: bool = true
+}
+
+/// Stands for these settings.
+pub fn Scope.stamp(s: Scope) -> u64 { std.hash.xxh64("${s.reads}\n${std.text.join(s.folders, "\n")}\n\n${std.text.join(s.paths, "\n")}\n\n${std.text.join(s.names, "\n")}", 0) }
+
+/// What building a program leaves behind, by ending: never wanted.
+priv const LEAVINGS: str = "o a d lo la obj bc s class pyc pyo pyd rlib rmeta dwarf dia pcm swiftmodule swiftdoc modulemap tbd timestamp stamp swp tmp temp crdownload part ninja"
+/// What only programs read.
+priv const FOR_MACHINES: str = "so dylib dll lib ll map lock wasm bin dat db sqlite sqlite-wal sqlite-shm db-wal db-shm idx pack rev snap nib car strings cache plist xcuserstate"
+/// Folders that are one thing to a person.
+priv const BUNDLES: str = "app photoslibrary framework bundle xcodeproj xcworkspace musiclibrary tvlibrary fcpbundle logicx band plugin kext lproj xcassets dsym"
+/// As many files as an index has room for: a row's number and a name's place are four bytes each.
+priv const MOST_FILES: u64 = 100_000_000
+/// As many folders are listed at a time: what they hold is in memory twice until it is sorted out.
+priv const AT_ONCE: u64 = 4096
+
+/// A folder that was listed.
+struct Place { path: str, stamp: u64, kept: bool }
+
+/// A file or folder that was seen, in 40 bytes, as there may be millions. Its name is in the tree's `names`.
+@derive(Copy)
+struct Seen { row: Row, name_at: u32, name_len: u16 }
+
+struct Tree { places: Vec<Place>, seen: Vec<Seen>, names: std.bytes.Bytes }
+
+fn Tree.new() -> Tree { Tree { places: [], seen: [], names: std.bytes.Bytes.new() } }
+fn Tree.name(t: Tree, s: Seen) -> str { let at = s.name_at.to_u64(); std.text.from_utf8_lossy(t.names.view_range(at, at + s.name_len.to_u64())) }
+fn Tree.path(t: Tree, s: Seen) -> str { joined(t.places[s.row.folder].path, t.name(s)) }
+
+fn Tree.see(mut t: Tree, e: Listed, folder: u64, kept: bool) {
+    let ending = if e.folder { "" } else { ending_of(e.name) }
+    let machine = has(FOR_MACHINES, ending)
+    let silent = source_of(ending) is .Nothing
+    let flags = (if e.folder { FOLDER | DONE } else if silent { BARE | DONE } else { 0 }) | (if has(CODE, ending) { OF_CODE } else { 0 }) | (if kept { KEPT } else { 0 }) | (if machine { MACHINE } else { 0 })
+    if e.name.len() > 0xFFFF || t.names.len() > 0xFFF0_0000 { return }
+    t.seen.push(Seen { name_at: t.names.len().to_u32(), name_len: e.name.len().to_u16(), row: Row { modified: e.modified, bytes: if e.folder { 0 } else { e.bytes }, folder, flags } })
+    t.names.push_str(e.name)
+}
+
+/// Whether a file or folder of this name is anything to a person.
+fn Scope.wants(s: Scope, e: Listed) -> bool {
+    if e.name.starts_with(".") || e.name.is_empty() { return false }
+    if e.folder { !s.names.any({ n => n == e.name }) } else { !has(LEAVINGS, ending_of(e.name)) }
+}
+
+/// Lists `from`, places of `t` that have not been, and every folder below them.
+fn Tree.walk(mut t: Tree, scope: Scope, move from: Vec<u64>) needs { Reader, std.tasks.Tasks } {
+    let left = move from
+    while !left.is_empty() && t.seen.len() < MOST_FILES {
+        // The last ones first, so that few wait at any time.
+        let next: Vec<u64> = left[left.len() - std.num.min(left.len(), AT_ONCE)..left.len()].to_vec()
+        left.truncate(left.len() - next.len())
+        let paths: Vec<str> = [t.places[p].path.clone() for p in next]
+        let listed: Vec<Option<Listing>> = std.tasks.par_map_dynamic(paths, 16, { p => Reader.list(p) })
+        let at: u64 = 0
+        for one in move listed {
+            let place = next[at]
+            at += 1
+            let .Some(l) = move one else { continue }
+            t.places[place].stamp = l.stamp
+            if l.entries.any({ e => e.name == ".git" }) { t.places[place].kept = true }
+            let kept = t.places[place].kept
+            for e in l.entries {
+                if !scope.wants(e) { continue }
+                if !e.folder { t.see(e, place, kept); continue }
+                let path = joined(t.places[place].path, e.name)
+                if scope.paths.any({ p => p == path }) { continue }
+                t.see(e, place, kept)
+                if has(BUNDLES, ending_of(e.name)) { continue }
+                left.push(t.places.len())
+                t.places.push(Place { path, stamp: 0, kept })
+            }
+        }
+    }
+}
+
+/// Whether a folder of a whole run is inside another one of them, and so listed with it.
+priv fn is_inside(f: str, folders: [str]) -> bool { folders.any({ g => g != f && (g == "/" || f.starts_with("${g}/")) }) }
+
+/// Every file there is.
+fn Tree.whole(scope: Scope) -> Tree needs { Reader, std.tasks.Tasks } {
+    let t = Tree.new()
+    let tops: Vec<u64> = []
+    for f in scope.folders {
+        if is_inside(f, scope.folders) || t.places.any({ p => p.path == f }) { continue }
+        tops.push(t.places.len())
+        t.places.push(Place { path: f.clone(), stamp: 0, kept: false })
+    }
+    t.walk(scope, move tops)
+    t
+}
+
+/// What the folders that changed since `x` was made have now that it doesn't know.
+fn Tree.since(x: Index, file: [u8], scope: Scope) -> Tree needs { Reader, std.tasks.Tasks } {
+    let all: Vec<u64> = [i for i in 0..x.folders]
+    let changed: Vec<bool> = std.tasks.par_map_dynamic(all, 64, { i => { let now = Reader.stamp(x.folder(file, i)); now != 0 && now != x.stamp(file, i) } })
+    let kept: Vec<bool> = Vec.filled(x.folders, false)
+    let known: Map<u64, (u64, u64)> = []
+    for i in 0..x.count {
+        let row = x.row(file, i)
+        if row.folder >= x.folders || !changed[row.folder] { continue }
+        if row.has(KEPT) { kept[row.folder] = true }
+        known.insert(std.hash.xxh64(x.name_bytes(file, i), row.folder), (row.modified, row.bytes))
+    }
+    let t = Tree.new()
+    let below: Vec<u64> = []
+    for i in 0..x.folders {
+        if !changed[i] { continue }
+        let path = x.folder(file, i)
+        let .Some(l) = Reader.list(path) else { continue }
+        let place = t.places.len()
+        t.places.push(Place { path: path.clone(), stamp: l.stamp, kept: kept[i] })
+        for e in l.entries {
+            if !scope.wants(e) { continue }
+            if known.lookup(std.hash.xxh64(std.bytes.of_str(e.name), i)) is .Some(was) { if e.folder || was.0 == e.modified && was.1 == e.bytes { continue } }
+            let own = joined(path, e.name)
+            if e.folder && scope.paths.any({ p => p == own }) { continue }
+            t.see(e, place, kept[i])
+            if !e.folder || has(BUNDLES, ending_of(e.name)) { continue }
+            below.push(t.places.len())
+            t.places.push(Place { path: own, stamp: 0, kept: kept[i] })
+        }
+    }
+    t.walk(scope, move below)
+    t
+}
+
+/// Puts what is likeliest to be asked for first: documents and pictures, then what projects hold, code and
+/// data, each the newest first. Answers how many of them people read.
+fn Tree.ordered(mut t: Tree) -> u64 needs { Reader, std.tasks.Tasks } {
+    let keys: Vec<u64> = []
+    let readable: u64 = 0
+    for i in 0..std.num.min(t.seen.len(), MOST_FILES) {
+        let s = t.seen[i]
+        let own = s.row.has(FOLDER) || is_personal(ending_of(t.name(s)))
+        let class: u64 = if s.row.has(MACHINE) { 3 } else if own && !s.row.has(KEPT) { 0 } else if own { 1 } else { 2 }
+        if class < 3 { readable += 1 }
+        // The hour is enough, and leaves room for the row.
+        keys.push(class << 62 | (0xFF_FFFF - std.num.min(s.row.modified / 3600, 0xFF_FFFF)) << 32 | i)
+    }
+    keys.sort_u64()
+    let sorted: Vec<Seen> = [t.seen[k & 0xFFFF_FFFF] for k in keys]
+    // Only of a person's own files is it worth asking when they were opened.
+    let first: Vec<u64> = [i for i in 0..keys.len() if keys[i] >> 62 == 0 && !sorted[i].row.has(FOLDER)]
+    let used: Vec<u64> = std.tasks.par_map_dynamic(first, 256, { i => Reader.used(t.path(sorted[i])) })
+    for n in 0..first.len() { sorted[first[n]].row.used = std.num.min(used[n], 0xFFFF_FFFF).to_u32() }
+    t.seen = move sorted
+    readable
+}
+
+/// The index of a tree's files, still without meanings.
+fn Tree.packed(move t: Tree) -> Making {
+    let making = Making.of_size(t.seen.len(), t.names.len(), t.places.len())
+    for p in t.places { making.add_folder(p.path, p.stamp) }
+    for s in t.seen { let _ = making.add(t.name(s), s.row) }
+    making
+}

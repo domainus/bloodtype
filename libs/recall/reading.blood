@@ -1,0 +1,121 @@
+/// The first words of a file, for the word model: plain text, web pages, and the documents that are ZIP
+/// files of XML (Word, Excel, PowerPoint, OpenDocument, EPUB). PDFs are the system's to read.
+namespace bloodtype.recall
+
+/// A page or two says what a file is about.
+const MOST_TEXT: u64 = 6000
+priv const LARGEST_ZIP: u64 = 40_000_000
+
+priv const PLAIN: str = "txt md markdown rst org tex text log csv tsv json yaml yml toml ini conf cfg xml srt vtt eml ics vcf ipynb"
+priv const PAGES: str = "html htm xhtml svg"
+priv const OFFICE: str = "docx pptx xlsx odt ods odp epub"
+
+/// How a file's text is had.
+@derive(Copy, Eq, Show)
+pub enum Source { Nothing, Plain, Page, Office, Pdf }
+
+pub fn source_of(ending: str) -> Source {
+    if ending == "pdf" { return .Pdf }
+    // Without an ending it may be a `README` or a program: `decoded` tells.
+    if ending.is_empty() || has(PLAIN, ending) || has(CODE, ending) { return .Plain }
+    if has(PAGES, ending) { return .Page }
+    if has(OFFICE, ending) { return .Office }
+    .Nothing
+}
+
+/// The words of a file's name, with what runs together taken apart: `Lease_2024-signedFinal.pdf`.
+pub fn name_words(name: str) -> str {
+    let end = ending_of(name)
+    let stem = if end.is_empty() { name } else { name[0..name.len() - end.len() - 1] }
+    let out = ""
+    let small = false
+    for c in std.text.chars(stem) {
+        let upper = c >= 'A' && c <= 'Z'
+        if upper && small { out.push(" ") }
+        small = c >= 'a' && c <= 'z'
+        if c == '_' || c == '-' || c == '.' || c == '+' { out.push(" ") } else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+/// The text that stands for a file: its name twice, which people word with care, then its folder's name
+/// and its first page.
+pub fn file_words(path: str, text: str) -> str {
+    let name = name_words(std.path.file_name(path) ?? "")
+    let folder = name_words(std.path.file_name(std.path.parent(path) ?? "") ?? "")
+    "${name} ${name} ${folder} ${text}"
+}
+
+/// The first `most` bytes of what `path` says, or nothing when it can't be read.
+pub fn first_text(path: str, source: Source, most: u64) -> str needs { std.sys.Fs } {
+    match source {
+        .Nothing | .Pdf => ""
+        .Plain => decoded(first_bytes(path, most))
+        // The head of a page is mostly not its text.
+        .Page => without_tags(decoded(first_bytes(path, most * 10)), most)
+        .Office => office_text(path, most)
+    }
+}
+
+priv fn first_bytes(path: str, most: u64) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let into = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let _ = std.sys.Fs.read_at(fd, 0, most, mut into)?
+    } catch { std.sys.IoError { .. } => {} }
+    into
+}
+
+/// Nothing for what isn't text.
+priv fn decoded(bytes: std.bytes.Bytes) -> str {
+    let b = bytes.view_of()
+    if b.any({ one => one == 0 }) { "" } else { std.text.from_utf8_lossy(b) }
+}
+
+priv fn is_at(text: str, at: u64, tag: str) -> bool {
+    let all = std.bytes.of_str(text)
+    let own = std.bytes.of_str(tag)
+    at + own.len() <= all.len() && all[at..at + own.len()] == own
+}
+
+/// What a page or an XML file shows, up to `most` bytes.
+fn without_tags(text: str, most: u64 = MOST_TEXT) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() && out.len() < most {
+        let next = text.find_from("<", at) ?? text.len()
+        out.push(text[at..next])
+        if next == text.len() { break }
+        // Neither a script nor a style is shown.
+        let past = if is_at(text, next, "<script") { "</script" } else if is_at(text, next, "<style") { "</style" } else { ">" }
+        at = (text.find_from(past, next) ?? text.len()) + 1
+        out.push(" ")
+        if past != ">" { at = (text.find_from(">", std.num.min(at, text.len())) ?? text.len()) + 1 }
+    }
+    out.replace("&amp;", "&").replace("&nbsp;", " ").replace("&#160;", " ").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+}
+
+/// Whether `name` in a document's ZIP holds its words, and nothing else does.
+priv fn is_words(name: str) -> bool {
+    name == "word/document.xml" || name == "content.xml" || name == "xl/sharedStrings.xml" || name.starts_with("ppt/slides/slide") && name.ends_with(".xml")
+        || name.ends_with(".xhtml") || name.ends_with(".html") || name.ends_with(".htm")
+}
+
+priv fn office_text(path: str, most: u64) -> str needs { std.sys.Fs } {
+    let out = ""
+    try {
+        let info = std.sys.Fs.stat(path)?
+        if info.len > LARGEST_ZIP { return "" }
+        let how = zip.Options { max_inflated_bytes: 400_000_000, max_inflate_bytes: 8_000_000, max_entry_bytes: 200_000_000, .. zip.Options.default() }
+        let file = zip.Archive.from_bytes_with(std.sys.Fs.read(path)?, how)?
+        for i in 0..file.entries().len() {
+            if out.len() >= most { break }
+            let one = file.entries()[i]
+            if !is_words(one.path) || one.uncompressed_size > 8_000_000 { continue }
+            out.push(without_tags(std.text.from_utf8_lossy(file.bytes_at(i, how)?), most))
+            out.push(" ")
+        }
+    } catch { _ => return out }
+    out
+}

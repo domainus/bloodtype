@@ -22,9 +22,10 @@ Blood Type is not aiming for Raycast parity. [Tinycast](https://github.com/abue-
 - **Open Camera on Linux** (it needs a V4L2 backend).
 - **The rest of Linux:** the Hyper Key, text expansion, and copying without `wl-copy`, which takes the focus for a moment with Fedora 43's wl-clipboard.
 
-## File search: a stopgap, likely replaced
+## File search
 
-File search follows [Nanolight](https://github.com/justrach/nanolight) (`src/files.zig`, MIT): no index of our own. On macOS it asks Spotlight (`mdfind -onlyin`) up to four times per query, strictest first, then ranks the names with Blood Type's own matcher.
+Files are found through an index of our own on both systems (`libs/recall`, `app/recall.blood`): no Spotlight, no `plocate`.
 
-- **Probably replaced eventually** by an index of our own, as Tinycast has (`Tinycast/Features/FileSearch/`): a helper process crawls the chosen folders into a compact mapped file, FSEvents keeps it current, and every keystroke searches in process in a few milliseconds, with a Recent list on an empty query. The `Files` service and the plugin stay; only `libs/os/files.blood` and `app/files.blood` change.
-- **Linux needs something better than `plocate`:** it may not be installed, and it is only as fresh as its daily `updatedb`. The same index fits.
+- **Changes inside a file** are seen by the next whole run, up to 15 minutes later; new, renamed and removed files within seconds of opening the launcher. FSEvents and `fanotify` would close that gap.
+- **Pictures and scanned pages** are found by name and date only. The text recognition screenshots use could read them.
+- **A small transformer** could put the best twenty answers in a better order, for some tens of milliseconds more.

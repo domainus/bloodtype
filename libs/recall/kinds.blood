@@ -1,0 +1,82 @@
+/// The kinds of file people name, as the endings those files have.
+namespace bloodtype.recall
+
+pub struct Kind {
+    /// The words for it. `formats` name nothing else, so they count wherever they stand; `words` also
+    /// have other meanings ("music theory") and count only where a kind is said ("music from May").
+    priv formats: str
+    priv words: str
+    priv endings: str
+}
+
+const PHOTOS: str = "jpg jpeg png heic heif gif webp tif tiff bmp raw dng avif"
+const FILMS: str = "mp4 mov mkv webm avi m4v mpg"
+const SOUNDS: str = "mp3 m4a flac wav ogg opus aac aiff"
+const TABLES: str = "xlsx xls numbers ods csv tsv"
+const SLIDES: str = "pptx ppt key odp"
+const WRITING: str = "pdf docx doc pages odt rtf txt md tex epub html markdown"
+pub const CODE: str = "py js ts jsx tsx mjs cjs rs go c h cc cpp hpp m mm swift java kt cs rb php sh zsh fish lua pl r sql css scss vue svelte zig blood scala hs ex clj dart ps1 wgsl metal glsl"
+
+pub const KINDS: [Kind; 27] = [
+    Kind { formats: "pdf pdfs", words: "", endings: "pdf" }
+    Kind { formats: "jpg jpgs jpeg jpegs", words: "", endings: "jpg jpeg" }
+    Kind { formats: "png pngs", words: "", endings: "png" }
+    Kind { formats: "gif gifs", words: "", endings: "gif" }
+    Kind { formats: "heic", words: "", endings: "heic" }
+    Kind { formats: "svg svgs", words: "", endings: "svg" }
+    Kind { formats: "mp4 mp4s", words: "", endings: "mp4 m4v" }
+    Kind { formats: "mp3 mp3s", words: "", endings: "mp3" }
+    Kind { formats: "csv csvs", words: "", endings: "csv" }
+    Kind { formats: "docx", words: "", endings: "docx doc" }
+    Kind { formats: "xlsx xls", words: "excel", endings: "xlsx xls" }
+    Kind { formats: "pptx ppt powerpoint powerpoints", words: "", endings: "pptx ppt" }
+    Kind { formats: "epub epubs ebook ebooks", words: "books", endings: "epub mobi azw3 pdf" }
+    Kind { formats: "dmg dmgs", words: "installer installers", endings: "dmg pkg iso exe msi appimage deb rpm flatpak" }
+    Kind { formats: "zip zips", words: "archives", endings: "zip tar gz tgz xz zst 7z rar bz2" }
+    Kind { formats: "markdown", words: "", endings: "md markdown" }
+    Kind { formats: "", words: "photo photos picture pictures image images pic pics", endings: PHOTOS }
+    Kind { formats: "screenshot screenshots", words: "", endings: PHOTOS }
+    Kind { formats: "", words: "video videos movie movies clips recordings", endings: FILMS }
+    Kind { formats: "", words: "song songs music audio podcast podcasts", endings: SOUNDS }
+    Kind { formats: "spreadsheet spreadsheets", words: "", endings: TABLES }
+    Kind { formats: "slideshow slideshows", words: "slides presentation presentations deck decks", endings: SLIDES }
+    Kind { formats: "", words: "documents docs", endings: WRITING }
+    Kind { formats: "", words: "script scripts", endings: CODE }
+    Kind { formats: "", words: "python", endings: "py ipynb" }
+    Kind { formats: "", words: "javascript typescript", endings: "js ts jsx tsx mjs" }
+    Kind { formats: "", words: "fonts", endings: "ttf otf woff woff2" }
+]
+
+/// Whether `word` is one of `list`'s words, which are one space apart.
+pub fn has(list: str, word: str) -> bool { !word.is_empty() && " ${list} ".contains(" ${word} ") }
+
+/// Which of them it is, from 0.
+fn place_in(list: str, word: str) -> Option<i64> {
+    let at: i64 = 0
+    for one in list.split(" ") { if one == word { return .Some(at) }; at += 1 }
+    .None
+}
+
+/// Which kind `word` names, and whether it names nothing else.
+fn kind_of(word: str) -> Option<(u64, bool)> {
+    for i in 0..KINDS.len() {
+        if has(KINDS[i].formats, word) { return .Some((i, true)) }
+        if has(KINDS[i].words, word) { return .Some((i, false)) }
+    }
+    .None
+}
+
+/// What follows the last dot of a file's name, small, or nothing.
+pub fn ending_of(name: str) -> str {
+    let at = name.len()
+    while at > 0 && name.byte(at - 1) != '.' { at -= 1 }
+    if at < 2 || name.len() - at > 12 { return "" }
+    let end = name[at..name.len()]
+    if std.bytes.of_str(end).any({ b => b > 127 }) { return "" }
+    std.text.lower(end)
+}
+
+/// Whether people make or keep files that end so themselves: every kind here but code.
+fn is_personal(ending: str) -> bool {
+    !has(CODE, ending) && KINDS.any({ k => has(k.endings, ending) })
+}

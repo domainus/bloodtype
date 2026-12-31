@@ -5,7 +5,13 @@ pub enum HostJob {
     /// Read the system's time zones, for reading typed dates with what `sets` add (`next fri`).
     Zones { load: u64, tz: Option<str>, sets: Vec<bloodtype.calc.Added>, good: Vec<bloodtype.calc.Good> }
     /// Root search's files for `query`.
-    Files { query: str, folders: Vec<str>, skip: Vec<str> }
+    Files { query: str, by: FileIndex }
+    /// The launcher opened: bring the index of files up to date.
+    FilesLook(FileIndex)
+    /// The settings of file search changed.
+    FilesSet(FileIndex)
+    /// The command line's or Quick AI's question about files.
+    FilesAsked { question: str, by: FileIndex, limit: u64, promise: u64 }
     /// Show the system's panel for field `at` of the form at `depth`.
     Choose { pick: bloodtype.os.Pick, depth: u64, at: u64 }
     /// Put `text` (also as `html`, unless that is empty) where the `chars` just typed are, the caret `back` from its end; or only take
@@ -64,7 +70,10 @@ priv fn expand_typed(session: bloodtype.platform.Session, held: str, chars: u64,
 
 pub fn host_work(session: bloodtype.platform.Session, cache: str, move job: HostJob) -> HostDone needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, bloodtype.os.Files, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Secrets, std.tasks.Tasks } {
     match move job {
-        .Files { query, folders, skip } => .Files(try { file_hits(session, query, folders, skip, ROOT_FILES)? } catch { bloodtype.os.Refused { .. } => [] })
+        .Files { query, by } => .Files(root_files(session, query, by))
+        .FilesLook(by) => { let _ = look(session, by); .Nothing }
+        .FilesSet(by) => { files_set(session, by); .Nothing }
+        .FilesAsked { question, by, limit, promise } => .Kept { promise, reply: files_reply(session, question, by, limit) }
         .Zones { load, tz, sets, good } => {
             let calc = bloodtype.calc.Calculator.new(bloodtype.calc.Zones.load_with(tz), move good)
             let _ = calc.sync(move sets)

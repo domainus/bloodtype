@@ -1,0 +1,41 @@
+/// The first pages of PDFs as text: macOS's PDFKit, and `pdftotext` (Poppler) on Linux.
+namespace bloodtype.os
+
+/// Many at once, as starting takes longer than reading. Kept out of this process: a broken file can end
+/// its reader.
+priv const PDFKIT: str = """
+function run(argv) {
+  ObjC.import('PDFKit');
+  return JSON.stringify(argv.map((path) => {
+    const doc = $$.PDFDocument.alloc.initWithURL($$.NSURL.fileURLWithPath(path));
+    if (doc.isNil() || doc.isLocked) return '';
+    let text = '';
+    for (let i = 0; i < Math.min(doc.pageCount, 4) && text.length < 6000; i++) text += (ObjC.unwrap(doc.pageAtIndex(i).string) || '') + ' ';
+    return text.slice(0, 6000);
+  }));
+}
+"""
+
+/// The text of each, in order; empty for one that has none or can't be read. Call it on a worker.
+pub fn pdf_texts(paths: [str]) -> Vec<str> needs { std.sys.Process } {
+    if std.os.macos() {
+        if pdfkit(paths) is .Some(all) { return all }
+        // One of them ended the reader: each on its own, so only that one is lost.
+        let out: Vec<str> = []
+        for p in paths { out.push(match pdfkit([p.clone()]) { .Some(one) => one[0].clone(), .None => "" }) }
+        return out
+    }
+    let out: Vec<str> = []
+    for p in paths { out.push(try { let ran = run(Program { name: "pdftotext", args: ["-q", "-l", "4", p.clone(), "-"], timeout_ms: 10_000 })?; ran.stdout.clone() } catch { Refused { .. } => "" }) }
+    out
+}
+
+priv fn pdfkit(paths: [str]) -> Option<Vec<str>> needs { std.sys.Process } {
+    let args: Vec<str> = ["-l", "JavaScript", "-e", PDFKIT]
+    for p in paths { args.push(p.clone()) }
+    try {
+        let ran = run(Program { name: "/usr/bin/osascript", args, timeout_ms: 5_000 + paths.len() * 1_000 })?
+        let all = std.json.decode<Vec<str>>(ran.stdout)?
+        if all.len() == paths.len() { .Some(all) } else { .None }
+    } catch { _ => .None }
+}

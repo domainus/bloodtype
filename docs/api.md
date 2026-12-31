@@ -318,11 +318,15 @@ Running apps, and the app the user came from. To find or open an installed app, 
 
 ### Files
 
-File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences.
+File search over Blood Type's own index, inside the folders set in the Files plugin's preferences. The first call of all makes the index, and may take some seconds.
 
 | Method | Returns | Permission | Description |
 |---|---|---|---|
-| `Files.Search(query: string, limit?: number)` | `Promise<FileHit[]>` | `files.search` | Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. |
+| `Files.Search(query: string, limit?: number, kind?: "folders" | "images" | "documents" | "code" | "media" | "archives")` | `Promise<FileHit[]>` | `files.search` | Files and folders whose name matches, best first (at most `limit`, default 50), of one `kind` or any. Words may also be in the names of the folders above, and one wrong letter in a word is forgiven when nothing else matches. A query starting with `/` or `~` lists that path and its folder's matching children. |
+| `Files.Recent(limit?: number, kind?: "folders" | "images" | "documents" | "code" | "media" | "archives")` | `Promise<FileHit[]>` | `files.search` | The files opened or changed last, newest first (at most `limit`, default 50). Linux keeps no time of opening, so there it is when they were changed. |
+| `Files.Inside(text: string, limit?: number, kind?: "documents" | "code")` | `Promise<FileHit[]>` | `files.search` | Files whose text holds every word of `text` (at most `limit`, default 50), those that hold it as written first. The files are read again each time, the user's own and the newest first, for up to four seconds. |
+| `Files.Ask(question: string, limit?: number)` | `Promise<FileAnswer>` | `files.search` | Files by what they are about, asked in plain words: `"the pdf about my lease from last spring"` (at most `limit`, default 30). A small word model on this computer answers; nothing leaves it. What files say counts only once the user turns that on in the Files plugin's settings; kinds, times, sizes and names always do. |
+| `Files.Learn(on?: boolean)` | `Promise<void>` | `files.search` | Has files read for `Ask`, or stops that and forgets what was read. Only for the Files plugin. |
 | `Files.Reveal(path: string)` | `Promise<void>` | `files.search` | Shows a file in the file manager. |
 | `Files.Trash(paths: string | string[])` | `Promise<void>` | `files.trash` | Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved. |
 
@@ -1412,6 +1416,19 @@ A file or folder that file search found.
 | `name` | `string` | Its name. |
 | `folder` | `boolean` | Whether it is a folder. |
 | `where` | `string` | The folder it is in, with the home folder written `~`. |
+| `used?` | `number` | When it was last opened or changed, in milliseconds since 1970. Only `Files.Recent` says. |
+
+### FileAnswer
+
+What a question in plain words found (`Files.Ask`).
+
+| Field | Type | Description |
+|---|---|---|
+| `on` | `boolean` | Whether the user lets Blood Type read what files say. While it is off, the words of a question are looked for in names. |
+| `hits` | `FileHit[]` | The files, best first. |
+| `read` | `string[]` | The words of the question read as a kind, a time, a size or a folder; the rest is what the files are about. |
+| `files` | `number` | How many files are known. |
+| `left` | `number` | How many of them are still to be read. Until then they are found by their names. |
 
 ### SoundDevice
 

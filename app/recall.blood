@@ -1,0 +1,199 @@
+/// File search over an index of our own (`bloodtype.recall`): by name, by what files are about, by the text
+/// in them. A process of its own, at the lowest priority, lists the user's folders and writes the index; a
+/// question only maps it. Nothing runs between questions: opening the launcher has what changed looked at.
+/// What the files say is read only when the user turns that on in the Files plugin's settings.
+namespace bloodtype
+
+/// The argument that makes this program that process.
+const READ_FILES: str = "--read-files"
+/// How soon changes are looked for again, and a run that was cut short goes on, in seconds.
+priv const LOOK_S: i64 = 10
+priv const RESUME_S: i64 = 30
+/// A whole run, which also sees what changed inside a file, is due after so long, and never more than one
+/// part in so many of the time.
+priv const WHOLE_S: i64 = 900
+priv const WHOLE_SHARE: i64 = 60
+/// How long a question waits for the very first index, which has the names in seconds.
+priv const FIRST_MS: u64 = 12_000
+priv const INSIDE_NS: u64 = 4_000_000_000
+
+/// Where the index is, the word model, and which files are in it.
+@derive(Eq, std.Json)
+pub struct FileIndex { folder: str, model: str, folders: Vec<str>, skip: Vec<str>, reads: bool }
+
+fn FileIndex.to_json(x: FileIndex) -> std.json.Value { std.json.decode<std.json.Value>(std.json.encode(x)) ?? .Null }
+
+fn file_index(s: State) -> FileIndex {
+    let (folders, skip) = file_scope(s)
+    FileIndex { folder: "${s.store.dir}/file-index", model: "${s.resources}/meaning/model.bin", folders, skip, reads: files_pref(s, "meaning").as_bool() ?? false }
+}
+
+/// A setting of the Files plugin changed.
+fn file_settings_changed(mut s: State) { let by = file_index(s); s.jobs.push(.Host(.FilesSet(by))) }
+
+/// The launcher opened: what changed is known by the time something is typed.
+fn look_at_files(mut s: State) { if files_pref(s, "rootSearch").as_bool() ?? false { let by = file_index(s); s.jobs.push(.Host(.FilesLook(by))) } }
+
+/// Starts a run with the new settings. What was read is forgotten when reading is off now.
+fn files_set(session: bloodtype.platform.Session, by: FileIndex) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    if !(std.sys.Fs.exists(by.folder) ?? false) { return }
+    // A run that is going can't save any more, and ends.
+    if !by.reads { std.sys.Fs.remove_tree(by.folder) ?? () }
+    let _ = look(session, by, true)
+}
+
+priv fn wall_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// Whether a run is going: it holds the lock for as long as it lives.
+priv fn is_reading(folder: str) -> bool needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open("${folder}/lock", std.sys.OpenHow.Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+        false
+    } catch { std.sys.IoError { kind, .. } => kind is .WouldBlock }
+}
+
+/// Has the index brought up to date if that is due, or `now`. Makes its folder, the user's alone, if there is none.
+fn look(session: bloodtype.platform.Session, by: FileIndex, now: bool = false) -> bloodtype.recall.Progress needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let p = bloodtype.recall.Progress.read(by.folder)
+    let at = wall_s()
+    let cut = p.ended < p.began
+    let whole = cut || at - p.ended > std.num.max(WHOLE_S, (p.ended - p.began) * WHOLE_SHARE)
+    // A clock that was set back must not stop this for good.
+    let since = at - (if cut { p.began } else { std.num.max(p.looked, p.ended) })
+    if !now && since >= 0 && since < (if cut { RESUME_S } else { LOOK_S }) { return p }
+    try { std.sys.Fs.make_dir_all(std.path.parent(by.folder) ?? "/")?; if !std.sys.Fs.exists(by.folder)? { std.sys.Fs.create_dir_mode(by.folder, 448)? } } catch { std.sys.IoError { .. } => return p }
+    if !is_reading(by.folder) { start_reading(session, by, whole) }
+    p
+}
+
+/// On Linux this program goes by its number: `nice` starts it, and `/proc/self` would be `nice` by then.
+priv fn start_reading(session: bloodtype.platform.Session, by: FileIndex, whole: bool) needs { std.sys.Process } {
+    let own = if std.os.macos() { std.sys.Process.self_path() ?? return } else if session.appimage.is_empty() { "/proc/${std.sys.Process.pid()}/exe" } else { session.appimage.clone() }
+    let cmd = std.sys.command("/usr/bin/env")
+    for a in ["nice", "-n", "15", own, READ_FILES, by.folder.clone(), by.model.clone(), std.text.join(by.folders, "\n"), std.text.join(by.skip, "\n"), if by.reads { "text" } else { "names" }, if whole { "whole" } else { "quick" }] { std.sys.arg(mut cmd, a) }
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })? } catch { std.sys.IoError { .. } => return }
+    if std.sys.IoChild.detach(move child) is .Err(e) { let std.sys.IoDetachError { child, .. } = move e; std.sys.IoChild.abort(move child) }
+}
+
+/// That process's whole life. `args`: the flag, the index's folder, the word model, the folders to list,
+/// what to skip in them, whether files are read, and what kind of run.
+fn read_files(args: [str]) needs { std.os.Libc, walk.DarwinBulkSys, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, std.tasks.Tasks, bloodtype.os.MetaSys } {
+    let scope = bloodtype.os.FileScope.new(args[3].lines(), args[4].lines(), bloodtype.platform.Session.resolve().home)
+    let (paths, names) = scope.left_out()
+    paths.append_move(far_folders(scope.folders))
+    try {
+        let lock = std.sys.Fs.open("${args[1]}/lock", std.sys.OpenHow.Append)?
+        defer std.sys.Fs.close_quiet(move lock)
+        std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?
+        let model = std.sys.Fs.read(args[2])?
+        provide { FileReader } { bloodtype.recall.gather(args[1], model, bloodtype.recall.Scope { folders: scope.folders.clone(), paths, names, reads: args[5] == "text" }, args[6] == "quick")? }
+    // The folder is gone, or another run is going.
+    } catch { std.sys.IoError { .. } => {} }
+}
+
+/// The index, open. The first question of all `waits` for it to be there.
+priv fn opened(by: FileIndex, waits: bool) -> bloodtype.recall.Library needs { std.sys.Fs, std.sys.Clock } {
+    let library = bloodtype.recall.Library.open(by.folder, by.model)
+    let left = if waits { FIRST_MS / 50 } else { 0 }
+    while left > 0 && !library.is_ready() {
+        library.close()
+        std.sys.Clock.sleep(std.time.Duration { ns: 50_000_000 })
+        library = bloodtype.recall.Library.open(by.folder, by.model)
+        left -= 1
+    }
+    library
+}
+
+/// What is there of `hits` now. An index made with other settings may still have what is left out today.
+priv fn shown(session: bloodtype.platform.Session, by: FileIndex, hits: [bloodtype.recall.Hit], limit: u64) -> Vec<bloodtype.launcher.FileHit> needs { std.sys.Fs } {
+    let scope = bloodtype.os.FileScope.new(by.folders, by.skip, session.home)
+    hits_at(session, [h.path.clone() for h in hits if scope.has(h.path)], limit)
+}
+
+/// More than are shown, as some may be gone.
+priv fn with_spare(limit: u64) -> u64 { limit + limit / 4 + 10 }
+
+/// Root search's files: the names that have every word typed, then what the words are about, then the
+/// other names.
+fn root_files(session: bloodtype.platform.Session, query: str, by: FileIndex) -> Vec<bloodtype.launcher.FileHit> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    if bloodtype.os.FileQuery.parse(query, session.home) is .Path(p) { return hits_at(session, bloodtype.os.complete(p, ROOT_FILES), ROOT_FILES) }
+    let _ = look(session, by)
+    let library = opened(by, false)
+    defer library.close()
+    let named = shown(session, by, bloodtype.recall.once(library.named(query, "", ROOT_FILES * 10)), ROOT_FILES)
+    let words = [w.clone() for w in std.text.lower(query).split(" ") if !w.is_empty()]
+    // A word or two is the start of a name or an app's; a question is longer.
+    if words.len() < 3 && !bloodtype.recall.Asked.read(query, 0).filters() { return named }
+    let out: Vec<bloodtype.launcher.FileHit> = []
+    for h in named { let name = std.text.lower(h.name); if words.all({ w => name.contains(w) }) { out.push(h.clone()) } }
+    let about = shown(session, by, library.ask(query, zone_east(), with_spare(ROOT_FILES)).0, ROOT_FILES)
+    for more in [about, named] {
+        for h in more { if out.len() < ROOT_FILES && !out.any({ o => o.path == h.path }) { out.push(h.clone()) } }
+    }
+    out
+}
+
+/// Seconds the user's time is ahead of UTC.
+priv fn zone_east() -> i64 needs { std.sys.Clock } { std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0 }
+
+/// The Files service's searches, to whose arguments the app added the index: `Search`, `Recent`, `Inside`
+/// and `Ask`.
+fn file_service(session: bloodtype.platform.Session, m: bloodtype.plugins.Method, call: bloodtype.plugins.Call) -> std.json.Value needs { std.os.Libc, walk.DarwinBulkSys, bloodtype.os.MetaSys, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let at = if m is .FilesRecent { 0 } else { 1 }
+    let limit = if arg(call, at).as_f64() is .Some(n) { std.num.clamp(n, 1.0, 500.0).to_u64() } else { 50 }
+    let kind = text_arg(call, at + 1)
+    let by = try { std.json.decode<FileIndex>(std.json.encode<std.json.Value>(arg(call, at + 2)))? } catch { _ => return .Null }
+    let text = text_arg(call, 0)
+    if m is .FilesSearch {
+        match bloodtype.os.FileQuery.parse(text, session.home) { .Path(p) => return hits_json(hits_at(session, bloodtype.os.complete(p, limit), limit), []), .Ignored => return hits_json([], []), _ => {} }
+    }
+    let progress = look(session, by)
+    let library = opened(by, true)
+    defer library.close()
+    match m {
+        .FilesAsk => answer_json(ask_files(session, library, text, by, limit), by.reads, progress)
+        .FilesInside => provide { FileReader } { hits_json(shown(session, by, library.inside(text, kind, INSIDE_NS, with_spare(limit)), limit), []) }
+        .FilesRecent => {
+            let found = library.recent(kind, with_spare(limit))
+            let when: Map<str, u64> = []
+            for f in found { when.insert(f.path.clone(), f.score) }
+            hits_json(shown(session, by, found, limit), when)
+        }
+        _ => hits_json(shown(session, by, library.named(text, kind, with_spare(limit)), limit), [])
+    }
+}
+
+/// What a question found, and how it was read.
+struct FileAnswer { hits: Vec<bloodtype.launcher.FileHit>, read: Vec<str> }
+
+priv fn ask_files(session: bloodtype.platform.Session, library: bloodtype.recall.Library, question: str, by: FileIndex, limit: u64) -> FileAnswer needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let (found, read) = library.ask(question, zone_east(), with_spare(limit))
+    FileAnswer { hits: shown(session, by, found, limit), read }
+}
+
+priv fn answer_json(a: FileAnswer, on: bool, p: bloodtype.recall.Progress) -> std.json.Value {
+    let o = std.json.object()
+    o.push("on", .Bool(on))
+    o.push("hits", hits_json(a.hits, []))
+    o.push("read", list_json(a.read))
+    o.push("files", std.json.Value.from_i64(p.files.to_i64()))
+    o.push("left", std.json.Value.from_i64(p.left.to_i64()))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// The `files` command.
+fn files_command(mut s: State, question: str, limit: Option<u64>) -> bloodtype.control.Reply {
+    let by = file_index(s)
+    s.jobs.push(.Host(.FilesAsked { question: question.clone(), by, limit: std.num.clamp(limit ?? 20, 1, 200), promise: promise(mut s) }))
+    .Done("asked")
+}
+
+fn files_reply(session: bloodtype.platform.Session, question: str, by: FileIndex, limit: u64) -> bloodtype.control.Reply needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let p = look(session, by)
+    let library = opened(by, true)
+    defer library.close()
+    let a = ask_files(session, library, question, by, limit)
+    .Files { files: [bloodtype.control.FileFound { path: h.path.clone(), folder: h.folder } for h in a.hits], read: a.read.clone(), indexed: p.files, left: p.left }
+}

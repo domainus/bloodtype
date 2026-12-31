@@ -184,7 +184,7 @@ status() {
   echo "helper programs on this PATH (docs/linux.md says what each is for):"
   for name in gdbus kdotool wl-copy wl-paste wtype kwin-input ydotool dotool kscreen-doctor \
     plasma-apply-colorscheme kreadconfig6 kwriteconfig6 gsettings loginctl systemctl gio wpctl \
-    xdotool xclip plocate secret-tool notify-send; do
+    xdotool xclip secret-tool notify-send; do
     if have "$name"; then echo "  yes  $name"; else echo "  no   $name"; fi
   done
   if [ -x "$COMMAND" ]; then "$COMMAND" status || true; fi

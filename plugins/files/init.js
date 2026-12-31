@@ -1,7 +1,6 @@
 // Files: the Search Files command, and file search's settings. Root search's own file rows come
-// from the host (`app/files.blood`), which reads these preferences, so typing there never runs JS.
-// A plain name asks `Files.Search`, as root search does; one kind of file, the text inside files
-// and what was used last ask the same index themselves (query.js).
+// from the host (`app/files.blood`), which reads these preferences, so typing there never runs JS. Both
+// ask the host's own index of file names (`app/recall.blood`).
 
 const plugin = require("@bloodtype/plugin");
 const q = require("./query");
@@ -14,6 +13,7 @@ module.exports = plugin.defineLauncher((ctx) => {
     const Files = ctx.GetService("Files");
     const Process = ctx.GetService("Process");
     const Toast = ctx.GetService("Toast");
+    const Alert = ctx.GetService("Alert");
     // `WriteFiles` is newer than some hosts.
     const Clipboard = /** @type {any} */ (ctx.GetService("Clipboard"));
     const Preferences = ctx.GetService("Preferences");
@@ -23,7 +23,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "rootSearch",
         title: "Show files in root search",
         type: "checkbox",
-        description: "Lists up to five matching files under the other results as you type.",
+        description: "Lists up to five matching files under the other results as you type. Blood Type keeps a list of your files' names for it, on this computer only.",
         default: true,
     });
     ctx.AddPreference({
@@ -37,10 +37,18 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "skip",
         title: "Skip",
         type: "text",
-        description: "Folder names or paths to leave out, separated by commas. ~/Library, node_modules, .git, caches and build output are always skipped.",
+        description: "Folder names or paths to leave out, separated by commas. ~/Library, hidden folders, node_modules, caches and build output are always skipped.",
         default: "",
     });
 
+    // The host reads this one (`app/recall.blood`).
+    ctx.AddPreference({
+        id: "meaning",
+        title: "Find files by what they're about",
+        type: "checkbox",
+        description: "Ask in plain words: “the pdf about my lease from last spring”. " + q.PROMISE,
+        default: false,
+    });
     ctx.AddPreference({
         id: "terminal",
         title: "Terminal",
@@ -101,83 +109,36 @@ module.exports = plugin.defineLauncher((ctx) => {
         const items = hits.map(row);
         return {
             kind: "list",
-            placeholder: plain.inside ? "Search the text inside files" : "Search files and folders by name, or type a path",
+            placeholder: plain.inside ? "Search the text inside files" : Preferences.Get("meaning") === true ? "Search by name, or say what the file is about" : "Search files and folders by name, or type a path",
             searchable: true,
-            // The text inside is a heavier question than a name.
-            throttle: plain.inside || plain.kind !== undefined,
+            // The text inside is read again for each question.
+            throttle: plain.inside,
             dropdown: q.dropdown(),
             ...(more && more.title && items.length ? { sections: [{ title: more.title, items }] } : { items }),
             emptyView: (more && more.empty) || { icon: { symbol: "file-search" }, title: "No Files Found" },
         };
     }
 
-    /** The home folder, asked once. @type {Promise<string> | undefined} */
-    let home;
-    async function scope() {
-        home = home || Process.Run("/bin/sh", ["-c", 'printf %s "$HOME"']).then((r) => r.stdout);
-        return q.scope(Preferences.Get("folders"), Preferences.Get("skip"), await home);
+    /** The row that turns asking in plain words on. @returns {ViewItem} */
+    function offer() {
+        return {
+            id: "learn",
+            title: "Find Files by What They're About",
+            subtitle: "“the pdf about my lease from last spring”",
+            icon: { symbol: "sparkles" },
+            accessories: [{ tag: "Off" }],
+            actions: [{ id: "learn", title: "Turn On", icon: { symbol: "sparkles" } }],
+        };
     }
 
-    /** What is at each path now, in order. @param {string[]} paths @param {string} homeFolder */
-    async function hits(paths, homeFolder) {
-        if (!paths.length) return [];
-        const c = q.facts(paths, mac);
-        const found = q.readFacts((await Process.Run(c.program, c.args)).stdout);
-        return paths.filter((p) => found.has(p)).map((p) => ({ path: p, name: q.nameOf(p), folder: found.get(p).folder, where: q.folderOf(p, homeFolder) }));
-    }
-
-    /** @param {string | undefined} kind */
-    async function recent(kind) {
-        const s = await scope();
-        /** @type {{ path: string, used: number }[]} */
-        let used = [];
-        if (mac) {
-            for (const days of [7, 90]) {
-                const c = q.recentSpotlight(days, s);
-                used = q.readRecentSpotlight((await Process.Run(c.program, c.args, { timeout: 5 })).stdout, s);
-                if (used.length >= LIMIT) break;
-            }
-        } else {
-            const r = await Process.Run("/bin/sh", ["-c", 'cat "${XDG_DATA_HOME:-$HOME/.local/share}/recently-used.xbel" 2>/dev/null']);
-            used = q.readRecentXbel(r.stdout, s);
-        }
-        const when = new Map(used.map((u) => [u.path, u.used]));
-        const now = (await hits(used.slice(0, kind ? 400 : LIMIT * 2).map((u) => u.path), s.home)).map((h) => ({ ...h, used: when.get(h.path) }));
-        return ofKind(now, kind).slice(0, LIMIT);
-    }
-
-    /** @template {FileHit} T @param {T[]} all @param {string | undefined} kind @returns {T[]} */
-    function ofKind(all, kind) {
-        if (!kind) return all;
-        if (kind === "folders") return all.filter((h) => h.folder);
-        return all.filter((h) => !h.folder && q.KINDS[kind].endings.includes(h.name.slice(h.name.lastIndexOf(".") + 1).toLowerCase()));
-    }
-
-    /** @param {string} text @param {{ inside: boolean, kind: string | undefined }} f */
-    async function deep(text, f) {
-        const s = await scope();
-        if (mac) {
-            const c = q.macSearch(text, f, s);
-            const out = c ? (await Process.Run(c.program, c.args, { timeout: 6 })).stdout : "";
-            const found = q.paths(out, s, undefined);
-            return hits((f.inside ? found : q.ranked(text, found)).slice(0, LIMIT), s.home);
-        }
-        let installed = false;
-        /** @type {string[]} */
-        let found = [];
-        for (const way of q.linuxSearch(text, f, s)) {
-            for (const c of way) {
-                const r = await Process.Run(c.program, c.args, { timeout: 8 });
-                if (r.status !== q.MISSING) installed = true;
-                for (const p of q.paths(r.stdout, s, f.kind)) if (!found.includes(p)) found.push(p);
-            }
-            if (found.length) break;
-        }
-        if (!installed) throw new Error(f.inside ? "Searching inside files needs Baloo, `rg` or `grep`" : "File search needs `plocate`: run Set Up Linux Tools");
-        // Names don't say what a folder is, so more are looked at than are shown.
-        const best = f.inside ? found : q.ranked(text, found);
-        const seen = await hits(best.slice(0, f.kind === "folders" ? 500 : LIMIT), s.home);
-        return ofKind(seen, f.kind).slice(0, LIMIT);
+    /** The files whose names have every word typed, then what the words are about, then the looser names.
+     * @param {string} query @param {string | null} filter @returns {Promise<ViewData>} */
+    async function everything(query, filter) {
+        const [named, about] = await Promise.all([Files.Search(query, LIMIT), Files.Ask(query, 20)]);
+        const view = list([], filter);
+        const sections = q.sections(query, named, about).map((s) => ({ title: s.title, items: s.hits.map(row) }));
+        if (!about.on && !sections.length) return { ...view, items: [offer()] };
+        return sections.length ? { ...view, items: undefined, sections } : view;
     }
 
     /** @param {string} query @param {string | null} filter @returns {Promise<ViewData>} */
@@ -186,15 +147,18 @@ module.exports = plugin.defineLauncher((ctx) => {
         const text = query.trim();
         try {
             if (!text) {
-                const used = f.inside ? [] : await recent(f.kind);
+                const used = f.inside ? [] : await Files.Recent(LIMIT, f.kind);
                 const empty = f.inside
                     ? { icon: { symbol: "text-search" }, title: "Search Inside Files", description: "Type words to find the files that hold all of them." }
                     : { icon: { symbol: "file-search" }, title: "No Recent Files", description: "Type a name to search, or a path to look in a folder." };
-                return list(used, filter, { title: "Recent", empty });
+                const view = list(used, filter, { title: "Recent", empty });
+                if (f.inside || f.kind || !used.length || Preferences.Get("meaning") === true) return view;
+                return { ...view, sections: [...view.sections, { title: "Try", items: [offer()] }] };
             }
-            if (/^[/~]/.test(text) && !f.inside) return list(ofKind(await Files.Search(text, 500), f.kind).slice(0, LIMIT), filter);
-            if (!f.inside && !f.kind) return list(await Files.Search(query, LIMIT), filter);
-            return list(await deep(text, f), filter);
+            if (/^[/~]/.test(text) && !f.inside) return list(await Files.Search(text, LIMIT), filter);
+            if (!f.inside && !f.kind) return await everything(query, filter);
+            const inside = f.kind === "documents" || f.kind === "code" ? f.kind : undefined;
+            return list(f.inside ? await Files.Inside(text, LIMIT, inside) : await Files.Search(text, LIMIT, f.kind), filter);
         } catch (e) {
             return list([], filter, { empty: { icon: { symbol: "circle-alert" }, title: "Search Failed", description: String(e.message || e) } });
         }
@@ -213,6 +177,13 @@ module.exports = plugin.defineLauncher((ctx) => {
 
     /** @type {Record<string, (path: string) => Promise<void | Nav>>} */
     const does = {
+        learn: async () => {
+            const sure = await Alert.Confirm({ title: "Read Your Files?", message: `${q.PROMISE}`, primaryAction: { title: "Turn On" } });
+            if (!sure) return undefined;
+            await Files.Learn(true);
+            Toast.Show({ style: "success", title: "Reading Your Files", message: "Ask now: the answers get better as it reads" });
+            return { reload: true };
+        },
         "copy-file": async (path) => {
             await Clipboard.WriteFiles([path]);
             Toast.Show(`Copied “${q.nameOf(path)}”`);
@@ -266,7 +237,7 @@ module.exports = plugin.defineLauncher((ctx) => {
         id: "search",
         title: "Search Files",
         icon: { symbol: "file-search" },
-        keywords: ["find", "files", "folders", "documents", "spotlight", "recent", "contents"],
+        keywords: ["find", "files", "folders", "documents", "recent", "contents"],
         render: (_props, query, filter) => search(query || "", filter),
         onSearch: (query, _props, filter) => search(query, filter),
         // Root search's file rows ask here too, by the same ids (`run_file_verb` in `app/plugins.blood`).

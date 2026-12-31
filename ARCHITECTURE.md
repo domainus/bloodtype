@@ -45,6 +45,7 @@ Workers: `worker.blood` (disk, processes, pictures, in order), `serve.blood` (wh
 | `store` | The user's data as small JSON documents; a save is a value handed to a worker | |
 | `uninstall` | What an app leaves behind and which of it may go, and the uninstall screen's machine | `platform`, `search`, `walk` |
 | `os` | Everything asked of macOS or Linux; the only package that calls native frameworks | `platform` |
+| `recall` | Files found by name, by the text in them and by what they are about: one mapped index, a word model, and rules that read kinds, times and sizes. `app/recall.blood` runs what makes the index as a process of its own | `search`, `zip` |
 | `platform` | Where files live, and the session's environment, read once | |
 
 Each `package.blood` declares what its package may reach (`deps`, `caps`), and the compiler holds it to that: a package without the `Fs` capability can't touch a file.

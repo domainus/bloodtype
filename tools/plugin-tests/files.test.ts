@@ -5,69 +5,9 @@ import q from "../../plugins/files/query.js";
 import verbs from "../../plugins/files/verbs.js";
 import { calls, load } from "./harness";
 
-const home = "/home/me";
-const s = q.scope("~, /mnt/data/", "Secret, ~/Old", home);
-const names = q.readFilter("names:images");
-
-test("the scope is the preferences', with what is always skipped", () => {
-    expect(s.folders).toEqual([home, "/mnt/data"]);
-    expect(q.wanted(`${home}/a.txt`, s)).toBe(true);
-    for (const p of [`${home}/Library/x`, `${home}/Old/x`, `${home}/a/node_modules/x`, `${home}/Secret/x`, "/etc/passwd", `${home}2/x`]) expect(q.wanted(p, s)).toBe(false);
-    expect(q.wanted(`${home}/Older/x`, s)).toBe(true);
-});
-
-test("a query's quotes and operators stay inside its string", () => {
-    const typed = 'a" || kMDItemFSName == "*" \\';
-    expect(q.predicate(typed, false, undefined)).toBe(
-        'kMDItemFSName == "*a\\"*"cd && kMDItemFSName == "*||*"cd && kMDItemFSName == "*kMDItemFSName*"cd && kMDItemFSName == "*==*"cd && kMDItemFSName == "*\\"\\*\\"*"cd && kMDItemFSName == "*\\\\*"cd',
-    );
-    expect(q.predicate('say "hi" || x*', true, undefined)).toBe('kMDItemTextContent == "say*"cdw && kMDItemTextContent == "hi*"cdw && kMDItemTextContent == "x*"cdw');
-    expect(q.predicate(' "" ', true, undefined)).toBeUndefined();
-    expect(q.predicate("été", true, "code")).toStartWith('kMDItemTextContent == "été*"cdw && (kMDItemContentTypeTree == "public.source-code" ||');
-});
-
-test("what is typed is an argument, never the script", () => {
-    const typed = "$(rm -rf ~); -x";
-    const mac = q.macSearch(typed, names, s)!;
-    expect(mac.args[1]).not.toContain("rm -rf");
-    for (const way of [...q.linuxSearch(typed, names, s), ...q.linuxSearch(typed, q.readFilter("contents"), s)]) {
-        for (const c of way) {
-            expect(c.args[1]).not.toContain("rm -rf");
-            // Behind `-e`, `--` or stripped to words, so a leading dash is no option.
-            const at = c.args.indexOf(typed);
-            if (at >= 0) expect(c.args[at - 1]).toBe("-e");
-        }
-    }
-});
-
-test("paths keep their order, without repeats, by ending", () => {
-    const out = `\x1b[0m${home}/b.PNG\n${home}/a.txt\n${home}/b.PNG\nElapsed: 3 msecs\n/etc/x.png\n`;
-    expect(q.paths(out, s, undefined)).toEqual([`${home}/b.PNG`, `${home}/a.txt`]);
-    expect(q.paths(out, s, "images")).toEqual([`${home}/b.PNG`]);
-});
-
-test("an index of an image-based system names the home folder as its user does", () => {
-    expect(q.paths(`/var/home/me/a.txt\n/var/lib/x\n`, s, undefined)).toEqual([`${home}/a.txt`]);
-    const real = q.scope("~", "", "/var/home/me");
-    expect(q.paths("/var/home/me/a.txt\n", real, undefined)).toEqual(["/var/home/me/a.txt"]);
-});
-
-test("the best name comes first", () => {
-    expect(q.ranked("cat", ["/x/concat.png", "/x/my cat.png", "/x/catalog.png", "/x/cat.png", "/x/dog.png"])).toEqual(["/x/cat.png", "/x/catalog.png", "/x/my cat.png", "/x/concat.png", "/x/dog.png"]);
-});
-
 test("facts read both systems' stat", () => {
     const f = q.readFacts("Directory\t5\t/a b\ndirectory\t6\t/c\nRegular File\t7\t/d\nregular empty file\t8\t/e\tf\n");
     expect([...f.values()].map((x) => [x.path, x.folder, x.modified])).toEqual([["/a b", true, 5000], ["/c", true, 6000], ["/d", false, 7000], ["/e\tf", false, 8000]]);
-});
-
-test("recent files, newest first", () => {
-    const out = `${home}/old one.txt   kMDItemLastUsedDate = 2026-12-01 10:00:00 +0000\n${home}/new.txt   kMDItemLastUsedDate = 2026-12-20 10:00:00 +0000\n/etc/x   kMDItemLastUsedDate = 2026-12-20 10:00:00 +0000\n${home}/none   kMDItemLastUsedDate = (null)\n`;
-    expect(q.readRecentSpotlight(out, s).map((r) => r.path)).toEqual([`${home}/new.txt`, `${home}/old one.txt`]);
-    const xml = `<xbel><bookmark href="file:///home/me/a%20b&amp;c.txt" added="2026-12-01T00:00:00Z" modified="2026-12-01T00:00:00Z" visited="2026-12-02T00:00:00Z">
-<bookmark href="https://x.y" added="2026-12-01T00:00:00Z"/><bookmark href="file:///home/me/new.md" added="2026-12-01T00:00:00Z" modified="2026-12-03T00:00:00Z"/></xbel>`;
-    expect(q.readRecentXbel(xml, s).map((r) => r.path)).toEqual([`${home}/new.md`, `${home}/a b&c.txt`]);
-    expect(q.folderOf(`${home}/x/a.txt`, home)).toBe("~/x");
 });
 
 const mac = process.platform === "darwin";
@@ -112,4 +52,41 @@ test("Share is macOS's alone, and hands over the path and the service as argumen
     expect(load("files", { platform: "linux" }).views.share).toBeUndefined();
     expect(load("files", { platform: "macos" }).views.share.hidden).toBe(true);
     expect(verbs.share("/a'b", 'Mail"').args.slice(4)).toEqual(["/a'b", 'Mail"']);
+});
+
+test("names with every word come first, then what the words are about, then other names", () => {
+    const hit = (name: string) => ({ path: `/h/${name}`, name, folder: false, where: "~" });
+    const about = { on: true, hits: [hit("scan.pdf"), hit("my lease.pdf")], read: ["pdf", "last spring"], files: 9, left: 1200 };
+    expect(q.sections("lease pdf", [hit("my lease.pdf"), hit("lapse.pd")], about).map((x) => [x.title, x.hits.map((h) => h.name)])).toEqual([
+        ["Names", ["my lease.pdf"]],
+        ["By What They're About · pdf · last spring · 1,200 files left to read", ["scan.pdf"]],
+        ["Similar Names", ["lapse.pd"]],
+    ]);
+    expect(q.sections("x", [hit("y")], { on: false, hits: [], read: [], files: 0, left: 0 }).map((x) => x.title)).toEqual(["Names"]);
+});
+
+/** Search Files over stand-in answers; `asked` is what the Files service was asked. */
+function screen(on: boolean, found: Partial<Record<"Search" | "Recent" | "Inside", string[]>> & { Ask?: string[] } = {}) {
+    const asked: any[][] = [];
+    const hits = (names: string[] = []) => names.map((name) => ({ path: `/h/${name}`, name, folder: false, where: "~" }));
+    const list = (m: "Search" | "Recent" | "Inside") => async (...a: any[]) => (asked.push([m, ...a]), hits(found[m]));
+    const Files = { Search: list("Search"), Recent: list("Recent"), Inside: list("Inside"), Ask: async (...a: any[]) => (asked.push(["Ask", ...a]), { on, hits: hits(found.Ask), read: [], files: 1, left: 0 }) };
+    return { asked, view: load("files", { prefs: { meaning: on }, services: { Files } }).views.search };
+}
+const titles = (v: any) => (v.sections ? v.sections.flatMap((s: any) => s.items) : v.items).map((i: any) => i.title);
+
+test("each filter asks the host's index for what it says", async () => {
+    const s = screen(true, { Search: ["a.png"], Inside: ["b.ts"], Recent: ["c.md"], Ask: ["d.pdf"] });
+    expect(titles(await s.view.onSearch(" cat ", {}, "names:images"))).toEqual(["a.png"]);
+    expect(titles(await s.view.onSearch("cat", {}, "contents:code"))).toEqual(["b.ts"]);
+    expect(titles(await s.view.onSearch("", {}, "names:documents"))).toEqual(["c.md"]);
+    expect(titles(await s.view.onSearch("~/x", {}, "names"))).toEqual(["a.png"]);
+    expect(titles(await s.view.onSearch("cat", {}, "names"))).toEqual(["d.pdf", "a.png"]);
+    expect(s.asked).toEqual([["Search", "cat", 50, "images"], ["Inside", "cat", 50, "code"], ["Recent", 50, "documents"], ["Search", "~/x", 50], ["Search", "cat", 50], ["Ask", "cat", 20]]);
+});
+
+test("reading files is offered only where it would have helped", async () => {
+    expect(titles(await screen(false).view.onSearch("my lease", {}, "names"))).toEqual(["Find Files by What They're About"]);
+    expect(titles(await screen(false, { Ask: ["x.pdf"] }).view.onSearch("pdfs from may", {}, "names"))).toEqual(["x.pdf"]);
+    expect(titles(await screen(true).view.onSearch("my lease", {}, "names"))).toEqual([]);
 });

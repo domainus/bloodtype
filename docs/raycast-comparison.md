@@ -16,7 +16,7 @@ New here means added in December 2026: covered by tests, but much of it not used
 | [Script Commands](https://manual.raycast.com/script-commands) | New: Raycast's own format, all four output modes | Yes |
 | [System commands](https://manual.raycast.com/system-commands) | Power, trash, dark mode, media keys, volume, Bluetooth, hide and quit apps; new: choose the speaker and microphone, mute the microphone, Wi-Fi, Night Shift, unhide all, Stage Manager, dismiss notifications, apps that Quit All leaves alone | Yes, with [these programs](linux.md) |
 | [Window layouts](https://manual.raycast.com/window-management) and custom sizes (Pro) | New: layouts that open files and links, sixths and fourths, typed sizes and positions, a grid to drag over (Mac) | Plasma; without the grid |
-| [File Search](https://manual.raycast.com/file-search) | Names; new: contents, kinds, recent files, Open in Terminal, Duplicate, Share (Mac). It asks Spotlight and has no index of its own | `baloosearch6`, `rg` or `grep` |
+| [File Search](https://manual.raycast.com/file-search) | Names, contents, kinds, recent files, and questions in plain words, from an index of its own; Open in Terminal, Duplicate, Share (Mac) | The same; `pdftotext` for what PDFs say |
 | [Import and export](https://manual.raycast.com/import-export), scheduled backups (Pro) | New. The file isn't encrypted; keychain secrets stay out of it | Yes |
 | [Notes](https://manual.raycast.com/notes) in a floating window | New: plain Markdown files, styled as you type, with Raycast's shortcuts, a daily note, pins, counts, copy as HTML | Yes, but on Wayland it can't stay on top by itself or take an input method |
 | [Focus](https://manual.raycast.com/focus) | New: apps and websites, categories, history. It can't read Firefox's tabs | Apps only |
@@ -64,7 +64,6 @@ New here means added in December 2026: covered by tests, but much of it not used
 - **Typing `:name` for an emoji** in any app.
 - **Notes with pictures**, a `/` menu, and lists you can drag.
 - **Dictation styles by website.**
-- **An index of its own for files**, which finds new files sooner than Spotlight.
 - **Encrypted backups.**
 - **Themes with a picture behind the window.**
 - **Raycast Agents**, a separate app for coding agents.

@@ -130,6 +130,7 @@ fn fire_tasks(mut s: State, fires: |bloodtype.plugins.Trigger| -> Option<Fire>) 
 fn preferences_changed(mut s: State, plugin: str) {
     // Where the calendars are is one.
     s.host.watch.stale = true
+    if plugin == "files" { file_settings_changed(mut s) }
     for i in 0..s.host.tasks.list.len() {
         if s.host.tasks.list[i].plugin == plugin && s.host.tasks.list[i].triggers.any({ g => g.kind == "preferences" }) { step_task(mut s, i, .Fired(.Preferences)) }
     }

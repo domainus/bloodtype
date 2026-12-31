@@ -1,0 +1,63 @@
+/// Finding files by the text in them. Nothing keeps that text, so the files are read again: the user's own
+/// first, the newest before the oldest, on many threads, until enough are found or the time is up.
+namespace bloodtype.recall
+
+priv const READERS: u64 = 8
+priv const SHARE: u64 = 32
+priv const ROUND: u64 = READERS * SHARE * 4
+/// As much of a file as is read, and as many PDFs, which take the longest.
+priv const MOST_READ: u64 = 1_000_000
+priv const MOST_PDFS: u64 = 96
+
+/// The files that hold every word of `text`, those with the words together first. Answers after `for_ns`
+/// whatever is still unread.
+pub fn Library.inside(l: Library, text: str, kind: str, for_ns: u64, limit: u64) -> Vec<Hit> needs { Reader, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let until = std.sys.Clock.now() + for_ns
+    let phrase = plain_of(text.trim())
+    let words = [w.clone() for w in phrase.split(" ") if !w.is_empty()]
+    if words.is_empty() || limit == 0 { return [] }
+    let sieve = Sieve.of_kind(kind)
+    let found: Vec<Hit> = []
+    for p in l.parts() {
+        let (x, file) = (p.0, l.file(p.1))
+        let papers: Vec<str> = []
+        let some: Vec<str> = []
+        let read: u64 = 0
+        for i in 0..x.count {
+            let row = x.row(file, i)
+            if row.flags & (FOLDER | BARE | MACHINE) == 0 && row.bytes > 0 && sieve.passes(x, file, i) {
+                let path = x.path(file, i)
+                if source_of(ending_of(x.name(file, i))) is .Pdf { if papers.len() < MOST_PDFS { papers.push(path) } } else { some.push(path) }
+            }
+            if some.len() < ROUND && i + 1 < x.count { continue }
+            found.append_move(holding(some, words, phrase, read))
+            read += some.len()
+            some.clear()
+            if std.sys.Clock.now() > until || found.len() >= limit { break }
+        }
+        if found.len() < limit && std.sys.Clock.now() < until { found.append_move(holding(papers, words, phrase, 0)) }
+    }
+    together(move found, limit)
+}
+
+/// Those of `paths` that hold `words`. `read`: how many came before them.
+priv fn holding(paths: [str], words: [str], phrase: str, read: u64) -> Vec<Hit> needs { Reader, std.sys.Fs, std.tasks.Tasks } {
+    let parts = spans(paths.len(), SHARE)
+    let each: Vec<Vec<Hit>> = std.tasks.for_n_bounded(parts.len(), READERS, { n =>
+        let here: Vec<str> = []
+        for p in paths[parts[n].0..parts[n].1] { if !Reader.away(p) { here.push(p.clone()) } }
+        let pdf = !here.is_empty() && here[0].lower().ends_with(".pdf")
+        let pages = if pdf { Reader.pdfs(here) } else { [] }
+        let out: Vec<Hit> = []
+        for i in 0..here.len() {
+            let said = plain_of(if !pdf { first_text(here[i], source_of(ending_of(std.path.file_name(here[i]) ?? "")), MOST_READ) } else if i < pages.len() { pages[i].clone() } else { "" })
+            if !words.all({ w => said.contains(w) }) { continue }
+            let together: u64 = if said.contains(phrase) { 1u64 << 40 } else { 0 }
+            out.push(Hit { path: here[i].clone(), folder: false, bytes: 0, score: together + (1u64 << 39) - std.num.min(read + n * SHARE + i, 1u64 << 38) })
+        }
+        out
+    })
+    let all: Vec<Hit> = []
+    for e in move each { all.append_move(e) }
+    all
+}

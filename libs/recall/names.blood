@@ -1,0 +1,252 @@
+/// Finding files by their names. Each name has a sign: a bit for every two letters that follow each other
+/// in it. A name can hold a word only if it has the word's bits, which rules nearly all of a million
+/// names out in about a millisecond; the rest are read.
+namespace bloodtype.recall
+
+/// `name` as names are compared: small letters, no accents.
+pub fn plain_of(name: str) -> str { if std.text.is_ascii(name) { std.text.ascii_lower_str(name) } else { std.text.lower(bloodtype.search.fold(name)) } }
+
+@overflow(wrap)
+fn sign_of(plain: str) -> u64 {
+    let b = std.bytes.of_str(plain)
+    let sign: u64 = 0
+    for i in 1..b.len() { sign |= 1u64 << (((b[i - 1].to_u32() * 257 + b[i].to_u32()) * 0x9E37_79B1) >> 26).to_u64() }
+    sign
+}
+
+/// As many files as one thread looks through at a time.
+priv const SPAN: u64 = 50_000
+
+/// How well a name fits, before what kind of file it is counts.
+priv const WHOLE: u64 = 900
+priv const BEGINS: u64 = 700
+priv const AT_WORDS: u64 = 600
+priv const HOLDS: u64 = 480
+/// Some words are in the name and the others in its folders' names.
+priv const IN_FOLDERS: u64 = 380
+/// One letter was added, left out or wrong.
+priv const MISTYPED: u64 = 250
+/// The letters are all there, in order.
+priv const IN_ORDER: u64 = 150
+/// Names up to this long are looked at where they are.
+priv const SHORT: u64 = 128
+
+/// A file whose name answers: `score` and its row.
+@derive(Copy, Eq, Show)
+pub struct Named { pub score: u64, pub row: u64 }
+
+/// What was typed, taken apart.
+priv struct Typed {
+    priv whole: str
+    priv words: Vec<str>
+    priv signs: Vec<u64>
+    /// For each word and each byte there is, a bit for each place in the word that has it.
+    priv places: Vec<u64>
+    priv now: u64
+}
+
+priv fn Typed.of(text: str, now: u64) -> Typed {
+    let whole = plain_of(text.trim())
+    let words = [w.clone() for w in whole.split(" ") if !w.is_empty()]
+    let places: Vec<u64> = Vec.filled(words.len() * 256, 0u64)
+    for w in 0..words.len() {
+        let b = std.bytes.of_str(words[w])
+        for i in 0..std.num.min(b.len(), 64) { places[w * 256 + b[i].to_u64()] |= 1u64 << i }
+    }
+    Typed { signs: [sign_of(w) for w in words], whole, words, places, now }
+}
+
+priv fn is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b > 127 }
+
+/// Whether `word` is in `name`, and whether it is where a word of the name begins: 0, 1 or 2.
+priv fn holds(name: [u8], word: [u8]) -> u64 {
+    let best: u64 = 0
+    let at: u64 = 0
+    while at + word.len() <= name.len() {
+        let found = std.bytes.find(name, at, name.len(), word)
+        if found + word.len() > name.len() || name[found..found + word.len()] != word { break }
+        if found == 0 || !is_letter(name[found - 1]) || !is_letter(word[0]) { return 2 }
+        best = 1
+        at = found + 1
+    }
+    best
+}
+
+/// `name`'s fit when it holds every word, or 0.
+priv fn Typed.fit(t: Typed, name: [u8]) -> u64 {
+    let whole = std.bytes.of_str(t.whole)
+    if name.len() >= whole.len() && name[0..whole.len()] == whole {
+        return if name.len() == whole.len() || name[whole.len()] == '.' { WHOLE } else { BEGINS }
+    }
+    let least: u64 = 2
+    for w in t.words { least = std.num.min(least, holds(name, w)); if least == 0 { return 0 } }
+    if least == 2 { AT_WORDS } else { HOLDS }
+}
+
+/// What a file's kind, age and place add to its name's fit: 0 to 200.
+priv fn Typed.worth(t: Typed, x: Index, file: [u8], i: u64, name_len: u64) -> u64 {
+    let row = x.row(file, i)
+    let good: u64 = 200
+    if row.has(MACHINE) { good -= 90 } else if row.has(KEPT) { good -= 60 } else if row.has(OF_CODE) { good -= 40 }
+    // A day, a week, a month, a year, and more.
+    let days = (t.now - std.num.min(t.now, std.num.max(row.modified, row.used.to_u64()))) / 86_400
+    good -= if days < 2 { 0 } else if days < 8 { 8 } else if days < 32 { 16 } else if days < 366 { 28 } else { 40 }
+    good - std.num.min((name_len - std.num.min(name_len, t.whole.len())) / 2, 30)
+}
+
+/// How rows are looked at.
+priv enum Way {
+    /// Every word is in the name.
+    Held
+    /// Each word is in the name or in its folder's path: for each folder, a bit for each word its path has.
+    InFolders(Vec<u8>)
+    /// A letter is wrong, or the name was abbreviated.
+    Loose
+    /// Nothing was typed: the last ones used.
+    Used
+}
+
+/// One look at every row, on several threads.
+priv struct Look { priv typed: Typed, priv need: u64, priv sieve: Sieve, priv way: Way }
+
+/// The rows with a fit, best first and at most `limit`.
+priv fn Look.best(l: Look, x: Index, file: [u8], limit: u64) -> Vec<Named> needs { std.tasks.Tasks } {
+    let parts: Vec<u64> = [n for n in 0..(x.count + SPAN - 1) / SPAN]
+    let each: Vec<Vec<u64>> = std.tasks.par_map_dynamic(parts, 1, { n =>
+        let some: Vec<u64> = []
+        for i in n * SPAN..std.num.min((n + 1) * SPAN, x.count) { let fit = l.fit(x, file, i); if fit > 0 { some.push(fit << 32 | (0xFFFF_FFFF - i)) } }
+        some.sort_u64()
+        if some.len() > limit { some = some[some.len() - limit..some.len()].to_vec() }
+        some
+    })
+    let all: Vec<u64> = []
+    for e in move each { all.append_move(e) }
+    all.sort_u64()
+    let last = all.len()
+    [Named { score: all[last - n] >> 32, row: 0xFFFF_FFFF - (all[last - n] & 0xFFFF_FFFF) } for n in 1..std.num.min(limit, last) + 1]
+}
+
+/// Row `i`'s place among the answers, or 0 when it is none.
+@inline
+priv fn Look.fit(l: Look, x: Index, file: [u8], i: u64) -> u64 {
+    // Most rows end here.
+    if l.way is .Held && x.sign(file, i) & l.need != l.need || !l.sieve.passes(x, file, i) { return 0 }
+    if l.way is .Used { return used_at(x.row(file, i), !l.sieve.open) }
+    let name = x.name_bytes(file, i)
+    let fit: u64 = 0
+    // Most names are ASCII, and are made small without a copy on the heap.
+    if name.len() <= SHORT && std.bytes.is_ascii(name) {
+        let small: [u8; 128] = [0; 128]
+        for n in 0..name.len() { let b = name[n]; small[n] = if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+        fit = l.fit_name(x, file, i, small[0..name.len()])
+    } else { fit = l.fit_name(x, file, i, std.bytes.of_str(plain_of(x.name(file, i)))) }
+    if fit == 0 { 0 } else { fit + l.typed.worth(x, file, i, name.len()) }
+}
+
+@inline
+priv fn Look.fit_name(l: Look, x: Index, file: [u8], i: u64, name: [u8]) -> u64 {
+    match l.way { .Held => l.typed.fit(name), .InFolders(has) => l.in_folder(x, file, i, name, has), .Loose => l.loose(x.sign(file, i), name), .Used => 0 }
+}
+
+/// When a file was last used. A program's own files count only when they were opened, and code and folders
+/// also when they changed if they are what is `asked` for.
+priv fn used_at(row: Row, asked: bool) -> u64 {
+    if row.used > 0 { return row.used.to_u64() }
+    let own = row.flags & (FOLDER | KEPT | MACHINE | OF_CODE) == 0 || asked && row.has(OF_CODE | FOLDER) && !row.has(MACHINE)
+    if own { row.modified } else { 0 }
+}
+
+priv fn Look.in_folder(l: Look, x: Index, file: [u8], i: u64, name: [u8], has: [u8]) -> u64 {
+    let folder = x.row(file, i).folder
+    let there = if folder < has.len() { has[folder] } else { 0u8 }
+    if there == 0 { return 0 }
+    let t = l.typed
+    let left: u64 = 0
+    for w in 0..t.words.len() { if there & (1u8 << w.to_u8()) == 0 { left |= t.signs[w] } }
+    if x.sign(file, i) & left != left { return 0 }
+    let own = false
+    for w in 0..t.words.len() {
+        if holds(name, t.words[w]) > 0 { own = true } else if there & (1u8 << w.to_u8()) == 0 { return 0 }
+    }
+    if own { IN_FOLDERS } else { 0 }
+}
+
+priv fn Look.loose(l: Look, sign: u64, name: [u8]) -> u64 {
+    let t = l.typed
+    // One wrong letter changes two pairs of them.
+    let missing = (l.need & (sign ^ 0xFFFF_FFFF_FFFF_FFFF)).popcount()
+    let near = missing <= 2 * t.words.len()
+    if !near && t.words.len() > 1 { return 0 }
+    let all = near
+    for w in 0..t.words.len() { if all && !is_mistyped(name, t.words[w], t.places[w * 256..(w + 1) * 256]) { all = false } }
+    if all { MISTYPED } else if t.words.len() == 1 && in_order(name, t.whole) { IN_ORDER } else { 0 }
+}
+
+/// Which of the typed words each folder's path holds, a bit for each; nothing for one word.
+priv fn Typed.in_folders(t: Typed, x: Index, file: [u8]) -> Vec<u8> needs { std.tasks.Tasks } {
+    if t.words.len() < 2 || t.words.len() > 8 { return [] }
+    let all: Vec<u64> = [n for n in 0..x.folders]
+    std.tasks.par_map_dynamic(all, 4_000, { n =>
+        let path = plain_of(x.folder(file, n))
+        let has: u8 = 0
+        for w in 0..t.words.len() { if holds(path, t.words[w]) > 0 { has |= 1u8 << w.to_u8() } }
+        has
+    })
+}
+
+/// The files `sieve` lets through whose names answer `text`, best first. Looser fits are looked for only
+/// when the closer ones are fewer than `limit`.
+pub fn Index.named(x: Index, file: [u8], text: str, sieve: Sieve, now: u64, limit: u64) -> Vec<Named> needs { std.tasks.Tasks } {
+    let typed = Typed.of(text, now)
+    if typed.words.is_empty() || limit == 0 { return [] }
+    let need: u64 = 0
+    for s in typed.signs { need |= s }
+    let long = typed.whole.len() > 3
+    let l = Look { typed, need, sieve: sieve.clone(), way: .Held }
+    let found = l.best(x, file, limit)
+    if found.len() >= limit { return found }
+    let has = l.typed.in_folders(x, file)
+    if !has.is_empty() {
+        l.way = .InFolders(has)
+        let known = found.len()
+        for m in l.best(x, file, limit) { if found.len() < limit && !found[0..known].any({ f => f.row == m.row }) { found.push(m) } }
+    }
+    if !found.is_empty() || !long { return found }
+    l.way = .Loose
+    l.best(x, file, limit)
+}
+
+/// Whether `word` is in `name` but for one letter added, left out or wrong (Wu and Manber's bit rows).
+/// `places` as in `Typed`.
+@overflow(wrap)
+priv fn is_mistyped(name: [u8], word_text: str, places: [u64]) -> bool {
+    let word = std.bytes.of_str(word_text)
+    if word.len() < 4 || word.len() > 60 { return holds(name, word) > 0 }
+    let end = 1u64 << (word.len() - 1)
+    let (exact, near) = (0u64, 1u64)
+    for b in name {
+        let mask = places[b.to_u64()]
+        let was = exact
+        exact = ((exact << 1) | 1) & mask
+        near = (((near << 1) | 1) & mask) | was | (was << 1) | (exact << 1) | 1
+        if (exact | near) & end != 0 { return true }
+    }
+    false
+}
+
+/// Whether `word` is an abbreviation of `name`: each letter follows the one before it, or begins a word.
+fn in_order(name: [u8], word_text: str) -> bool {
+    let word = std.bytes.of_str(word_text)
+    let at: u64 = 0
+    for i in 0..name.len() {
+        if at == word.len() { break }
+        let begins = is_letter(name[i]) && (i == 0 || !is_letter(name[i - 1]))
+        if name[i] == word[at] && (begins || at > 0 && name[i - 1] == word[at - 1]) { at += 1 }
+    }
+    at == word.len()
+}
+
+/// What was opened or changed last, newest first.
+pub fn Index.recent(x: Index, file: [u8], sieve: Sieve, limit: u64) -> Vec<Named> needs { std.tasks.Tasks } {
+    Look { typed: Typed.of("", 0), need: 0, sieve: sieve.clone(), way: .Used }.best(x, file, limit)
+}

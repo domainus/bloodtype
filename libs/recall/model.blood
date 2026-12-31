@@ -1,0 +1,149 @@
+/// The word model: Minish's `blink-8M-int8` (MIT), 30,000 pieces of words with 256 small numbers
+/// each. What a text is about is the sum of its pieces' numbers: no network runs, so a page takes
+/// microseconds. `scripts/gen-meaning-model.py` packs the file, which is mapped, never parsed.
+namespace bloodtype.recall
+
+/// Numbers per text.
+pub const WIDTH: u64 = 256
+/// As many pieces of a text as count.
+priv const MOST_PIECES: u64 = 1200
+priv const LONGEST_WORD: u64 = 100
+priv const HEAD: u64 = 20
+
+/// Where the parts of a mapped `model.bin` are.
+@derive(Copy)
+pub struct Model { priv slots: u64, priv table: u64, priv offsets: u64, priv text: u64, priv numbers: u64 }
+
+@inline
+fn u16_at(b: [u8], at: u64) -> u64 { std.bytes.load_u16_le(b, at).to_u64() }
+@inline
+fn u32_at(b: [u8], at: u64) -> u64 { std.bytes.load_u32_le(b, at).to_u64() }
+@inline
+fn u64_at(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at) }
+
+/// `.None` when `file` isn't a whole model of this width.
+pub fn Model.of(file: [u8]) -> Option<Model> {
+    if file.len() < HEAD || file[0..4] != std.bytes.of_str("BTM1") || u32_at(file, 8) != WIDTH { return .None }
+    let words = u32_at(file, 4)
+    let slots = u32_at(file, 12)
+    let offsets = HEAD + slots * 2
+    let text = offsets + (words + 1) * 4
+    let numbers = (text + u32_at(file, 16) + 15) / 16 * 16
+    if file.len() != numbers + words * WIDTH { return .None }
+    .Some(Model { slots, table: HEAD, offsets, text, numbers })
+}
+
+priv const FNV_START: u32 = 0x811C_9DC5
+
+@overflow(wrap)
+priv fn fnv(start: u32, bytes: [u8]) -> u32 {
+    let h = start
+    for b in bytes { h = (h ^ b.to_u32()) * 0x0100_0193 }
+    h
+}
+
+/// A name for `text` in four bytes.
+pub fn short_hash(text: str) -> u32 { fnv(FNV_START, text) }
+
+/// The number of the piece spelled `bytes`; one inside a word is spelled `##…`.
+priv fn Model.piece(m: Model, file: [u8], bytes: [u8], inside: bool) -> Option<u64> {
+    let mark: u64 = if inside { 2 } else { 0 }
+    let h = fnv(if inside { fnv(FNV_START, std.bytes.of_str("##")) } else { FNV_START }, bytes)
+    let at = (h ^ (h >> 16)).to_u64() & (m.slots - 1)
+    loop {
+        let found = u16_at(file, m.table + at * 2)
+        if found == 0 { return .None }
+        let from = u32_at(file, m.offsets + (found - 1) * 4)
+        let to = u32_at(file, m.offsets + found * 4)
+        if to - from == bytes.len() + mark {
+            let word = file[m.text + from..m.text + to]
+            if (!inside || word[0] == '#' && word[1] == '#') && word[mark..word.len()] == bytes { return .Some(found - 1) }
+        }
+        at = (at + 1) & (m.slots - 1)
+    }
+}
+
+/// Adds the pieces of one word, longest first; a word that isn't all pieces adds none (BERT's rule).
+priv fn Model.word(m: Model, file: [u8], word: [u8], mut out: Vec<u64>) {
+    if word.len() > LONGEST_WORD { return }
+    let before = out.len()
+    let from: u64 = 0
+    while from < word.len() {
+        let to = word.len()
+        loop {
+            if to == from { out.truncate(before); return }
+            if m.piece(file, word[from..to], from > 0) is .Some(n) { out.push(n); break }
+            to -= 1
+        }
+        from = to
+    }
+}
+
+/// ASCII signs, and the general, CJK and full-width punctuation blocks.
+priv fn is_mark(c: u32) -> bool {
+    if c < 127 { return c > 32 && c < 48 || c > 57 && c < 65 || c > 90 && c < 97 || c > 122 }
+    c >= 0xA1 && c <= 0xBF && !is_latin_letter(c) || c >= 0x2010 && c <= 0x205E || c >= 0x3001 && c <= 0x3011 || c >= 0xFF01 && c <= 0xFF0F
+}
+
+/// Letters and digits among Latin-1's signs: ª ² ³ µ ¹ º.
+priv fn is_latin_letter(c: u32) -> bool { c == 0xAA || c == 0xB2 || c == 0xB3 || c == 0xB5 || c == 0xB9 || c == 0xBA }
+
+/// Written without spaces: each letter is a word.
+priv fn is_ideograph(c: u32) -> bool { c >= 0x4E00 && c <= 0x9FFF || c >= 0x3400 && c <= 0x4DBF || c >= 0xF900 && c <= 0xFAFF }
+
+/// The numbers of `text`'s pieces, in order.
+pub fn Model.pieces(m: Model, file: [u8], text: str) -> Vec<u64> {
+    let plain = bloodtype.search.fold(text)
+    let bytes: [u8] = plain
+    let out: Vec<u64> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < bytes.len() && out.len() < MOST_PIECES {
+        let c = std.text.decode_char(plain, at)
+        let next = at + c.len
+        let alone = is_mark(c.c) || is_ideograph(c.c)
+        if alone || c.c <= 32 || c.c == 0xA0 {
+            if at > start { m.word(file, bytes[start..at], mut out) }
+            if alone { m.word(file, bytes[at..next], mut out) }
+            start = next
+        }
+        at = next
+    }
+    if at > start && out.len() < MOST_PIECES { m.word(file, bytes[start..at], mut out) }
+    out
+}
+
+/// What a text is about: 256 numbers from -127 to 127, and what makes their length one. `scale` is
+/// 0 for a text with no known word.
+pub struct Meaning { pub numbers: Vec<i8>, pub scale: f32 }
+
+@overflow(wrap)
+pub fn Model.meaning(m: Model, file: [u8], text: str) -> Meaning {
+    let sums: [i32; 256] = [0; 256]
+    let pieces = m.pieces(file, text)
+    pieces.sort_u64()
+    let at: u64 = 0
+    while at < pieces.len() {
+        let n = pieces[at]
+        let from = at
+        while at < pieces.len() && pieces[at] == n { at += 1 }
+        // A word said eight times counts as two: what a page repeats most is seldom what it is about.
+        let times = ((at - from).to_f32().cbrt() * 64.0).round().to_i32()
+        let row = file[m.numbers + n * WIDTH..m.numbers + (n + 1) * WIDTH]
+        for i in 0..WIDTH { sums[i] += signed(row[i]) * times }
+    }
+    let most: i32 = 0
+    for s in sums { most = std.num.max(most, if s < 0 { 0 - s } else { s }) }
+    if most == 0 { return Meaning { numbers: Vec.filled(WIDTH, 0i8), scale: 0.0 } }
+    let numbers = Vec.with_capacity<i8>(WIDTH)
+    let square: i32 = 0
+    for s in sums {
+        let n = (s.to_f32() * 127.0 / most.to_f32()).round().to_i32()
+        square += n * n
+        numbers.push(n.to_i8())
+    }
+    Meaning { numbers, scale: 1.0 / square.to_f32().sqrt() }
+}
+
+@inline
+priv fn signed(b: u8) -> i32 { let n = b.to_i32(); if n > 127 { n - 256 } else { n } }

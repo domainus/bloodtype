@@ -1,0 +1,175 @@
+/// A sentence about files read by rule: "pdfs about the lease from last spring over 2 MB" is a kind, a
+/// time, a size, and the words that say what it is about. A rule is instant, gives the same answer each
+/// time, and can say what it understood; only `rest` is left to the word model.
+namespace bloodtype.recall
+
+/// How the found files are ordered.
+@derive(Copy, Eq, Show)
+pub enum Order { Best, Newest, Oldest, Largest, Smallest }
+
+@derive(Eq, Show)
+pub struct Asked {
+    /// What the files are about, or nothing when only kinds, times or sizes were asked.
+    pub rest: str = ""
+    /// The endings a file may have; none is any.
+    pub endings: Vec<str> = []
+    pub folders: bool = false
+    /// Its name must have this.
+    pub named: str = ""
+    /// Days since 1970 in the user's own time zone: from the first, up to and without the second.
+    pub from: Option<i64> = .None
+    pub to: Option<i64> = .None
+    /// A year that was said. A file named after it counts, whenever it was changed.
+    pub year: str = ""
+    pub least: Option<u64> = .None
+    pub most: Option<u64> = .None
+    /// A folder's name the file must be under.
+    pub place: str = ""
+    pub order: Order = .Best
+    /// What was read by rule, in the user's words.
+    pub said: Vec<str> = []
+}
+
+/// Whether anything but what the files are about was asked.
+pub fn Asked.filters(a: Asked) -> bool { !a.said.is_empty() }
+
+/// The words being read, and which of them a rule has taken.
+struct Words { words: Vec<str>, typed: Vec<str>, taken: Vec<bool>, today: i64 }
+
+fn Words.at(w: Words, i: u64) -> str { if i < w.words.len() && !w.taken[i] { w.words[i].clone() } else { "" } }
+
+fn Words.take(mut w: Words, from: u64, to: u64, mut a: Asked) {
+    let said: Vec<str> = []
+    for i in from..to { w.taken[i] = true; said.push(w.typed[i].clone()) }
+    a.said.push(std.text.join(said, " "))
+}
+
+/// Said around a request and never about the file.
+priv const FILLERS: str = "a an the my our your me i we it this that these those which what where is are was were be do did does have has had find show get open look looking search locate give need want please can could you for of to in on at from about with by and or file files some any all named called"
+/// What was done with a file, said beside when.
+priv const DEEDS: str = "took taken take saved downloaded made created wrote written modified edited changed updated worked working opened received got sent added shot recorded used been"
+/// After a kind, these say it was meant as one.
+priv const JOINS: str = "from about of with for that i we in on named called which to by where regarding containing and or showing file files at since before"
+
+/// Reads `text`; `today` is the day since 1970 where the user is. `strict` takes words such as "photos" as
+/// what the file is about rather than as its kind, for when nothing of that kind was found.
+pub fn Asked.read(text: str, today: i64, strict: bool = false) -> Asked {
+    let a = Asked {}
+    let w = Words { words: [], typed: [], taken: [], today }
+    for part in text.replace("\n", " ").replace("\t", " ").split(" ") {
+        let bare = trimmed(part)
+        if bare.is_empty() { continue }
+        w.words.push(std.text.lower(bare))
+        w.typed.push(bare.clone())
+        w.taken.push(false)
+    }
+    sizes(mut w, mut a)
+    orders(mut w, mut a)
+    places(mut w, mut a)
+    times(mut w, mut a)
+    kinds(mut w, mut a, strict)
+    let rest: Vec<str> = []
+    let timed = a.from.is_some() || a.to.is_some()
+    for i in 0..w.words.len() {
+        if w.taken[i] || has(FILLERS, w.words[i]) || timed && has(DEEDS, w.words[i]) { continue }
+        rest.push(w.typed[i].clone())
+    }
+    a.rest = std.text.join(rest, " ")
+    a
+}
+
+/// Without the signs around a word: `"lease",` is `lease`.
+priv fn trimmed(word: str) -> str {
+    let (from, to) = (0u64, word.len())
+    while from < to && is_edge(word.byte(from)) && !(word.byte(from) == '.' && to - from > 2) { from += 1 }
+    while to > from && (is_edge(word.byte(to - 1)) || word.byte(to - 1) == '.') { to -= 1 }
+    word[from..to].clone()
+}
+
+priv fn is_edge(b: u8) -> bool { b == '"' || b == '\'' || b == ',' || b == '?' || b == '!' || b == ';' || b == ':' || b == '(' || b == ')' || b == '.' }
+
+priv fn sizes(mut w: Words, mut a: Asked) {
+    for i in 0..w.words.len() {
+        let over = has("bigger larger over above more", w.at(i))
+        if !over && !has("smaller under below less", w.at(i)) { continue }
+        let at = if w.at(i + 1) == "than" { i + 2 } else { i + 1 }
+        let .Some((bytes, used)) = amount(w, at) else { continue }
+        if over { a.least = .Some(bytes) } else { a.most = .Some(bytes) }
+        w.take(i, at + used, mut a)
+    }
+}
+
+/// "10 MB" or "10mb" at `at`, and how many words that is.
+priv fn amount(w: Words, at: u64) -> Option<(u64, u64)> {
+    let first = w.at(at)
+    let digits: u64 = 0
+    while digits < first.len() && (first.byte(digits) >= '0' && first.byte(digits) <= '9' || first.byte(digits) == '.') { digits += 1 }
+    if digits == 0 { return .None }
+    let number: f64 = std.num.parse_f64(first[0..digits]) ?? return .None
+    let own = first[digits..first.len()].clone()
+    let (unit, used) = if own.is_empty() { (w.at(at + 1), 2u64) } else { (own, 1u64) }
+    let each: f64 = match unit {
+        "kb" | "k" | "kilobytes" => 1.0e3
+        "mb" | "m" | "megs" | "meg" | "megabytes" | "megabyte" => 1.0e6
+        "gb" | "g" | "gigs" | "gig" | "gigabytes" | "gigabyte" => 1.0e9
+        "tb" | "terabytes" | "terabyte" => 1.0e12
+        _ => return .None
+    }
+    .Some(((number * each).to_u64(), used))
+}
+
+priv fn orders(mut w: Words, mut a: Asked) {
+    for i in 0..w.words.len() {
+        let next = w.at(i + 1)
+        let order: Order = match w.at(i) {
+            "newest" | "latest" | "recent" | "recently" => .Newest
+            "oldest" => .Oldest
+            "biggest" | "largest" => .Largest
+            "smallest" => .Smallest
+            "big" | "large" | "huge" => if next == "file" || next == "files" || kind_of(next).is_some() { .Largest } else { continue }
+            _ => continue
+        }
+        a.order = order
+        w.take(if i > 0 && w.at(i - 1) == "most" { i - 1 } else { i }, i + 1, mut a)
+    }
+}
+
+/// Folders that need no "folder" said after them.
+priv const PLACES: str = "downloads desktop documents pictures music movies videos dropbox"
+
+priv fn places(mut w: Words, mut a: Asked) {
+    for i in 0..w.words.len() {
+        if !has("in on inside under from", w.at(i)) { continue }
+        let at = if w.at(i + 1) == "my" || w.at(i + 1) == "the" { i + 2 } else { i + 1 }
+        let name = w.at(at)
+        let folder = w.at(at + 1) == "folder" || w.at(at + 1) == "directory"
+        if name.is_empty() || !folder && !has(PLACES, name) { continue }
+        a.place = name
+        w.take(i, if folder { at + 2 } else { at + 1 }, mut a)
+        return
+    }
+}
+
+/// Whether what comes before place `i` stands by itself: nothing follows, or what joins it to the rest.
+priv fn Words.ends_at(w: Words, i: u64) -> bool { i >= w.words.len() || w.taken[i] || has(JOINS, w.at(i)) }
+
+priv fn kinds(mut w: Words, mut a: Asked, strict: bool) {
+    let last: Option<u64> = .None
+    for i in 0..w.words.len() {
+        let word = w.at(i)
+        if word.is_empty() { continue }
+        let said = w.ends_at(i + 1)
+        if (word == "folder" || word == "folders") && said && !strict { a.folders = true; last = .Some(i); w.take(i, i + 1, mut a); continue }
+        // ".psd", or "psd files".
+        if word.starts_with(".") && word.len() > 1 { a.endings.push(word[1..word.len()].clone()); w.take(i, i + 1, mut a); continue }
+        let .Some((k, sure)) = kind_of(word) else { continue }
+        // Of words that may be kinds the first one is, and those joined to it: "a script that copies my
+        // pictures" is a script.
+        let joined = last is .Some(l) && l + 2 == i && (w.words[i - 1] == "and" || w.words[i - 1] == "or")
+        if !sure && (strict || !said || last.is_some() && !joined) { continue }
+        last = .Some(i)
+        for e in KINDS[k].endings.split(" ") { if !a.endings.contains(e) { a.endings.push(e.clone()) } }
+        if word.starts_with("screenshot") { a.named = "screen" }
+        w.take(i, i + 1, mut a)
+    }
+}

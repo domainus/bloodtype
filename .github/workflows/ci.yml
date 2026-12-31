@@ -84,6 +84,7 @@ jobs:
         run: |
           BLOODTYPE_HOME=$(mktemp -d) build/bloodtype --resources resources --snap "$RUNNER_TEMP/launcher.png" --scene open
           test -s "$RUNNER_TEMP/launcher.png"
+          scripts/smoke-files.sh build/bloodtype --resources resources
       - uses: actions/upload-artifact@v7
         if: always() && matrix.task == 'build'
         with:
@@ -96,6 +97,7 @@ jobs:
           scripts/install-linux.sh --no-start
           "$HOME/.local/bin/bloodtype" --snap "$RUNNER_TEMP/installed.png" --scene open
           test -s "$RUNNER_TEMP/installed.png"
+          scripts/smoke-files.sh "$HOME/.local/bin/bloodtype"
           scripts/install-linux.sh --uninstall
           test ! -e "$HOME/.local/lib/bloodtype"
       # Pull requests read the store of main and do not store their own.

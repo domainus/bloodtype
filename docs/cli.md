@@ -107,6 +107,7 @@ Add `--json` to any command for its reply as one JSON object.
 | `bloodtype ai attach FILE...` | show Quick AI with FILEs in the composer, sent with the next question (pictures show as thumbnails), as ⌘V of files copied in Finder does |
 | `bloodtype ai servers` | the MCP servers set up in OpenCode, which @NAME in root search and the "Ask NAME" commands (run ask:NAME) ask Quick AI with |
 | `bloodtype ai save [N] [TITLE...] [--answer]` | save the Code Mode program answer N ran (the last one that ran one) as a command called TITLE that reruns it with no model; with --answer, a model then answers from what it returned |
+| `bloodtype files QUESTION... [--limit N]` | find files by what they are about, asked in plain words (the Files plugin's setting turns it on) |
 | `bloodtype widgets [list]` | every widget the plugins offer, and which show over root search |
 | `bloodtype widgets set ID...\|none` | show the widgets ID over root search, in that order (three at most), or none |
 | `bloodtype notes [list [WORDS...]]` | the notes (Markdown files in one folder), or those with every one of WORDS: the pinned ones, then the one opened or changed last |

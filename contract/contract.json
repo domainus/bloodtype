@@ -2737,6 +2737,48 @@
           "type": "string",
           "doc": "The folder it is in, with the home folder written `~`.",
           "optional": false
+        },
+        {
+          "name": "used",
+          "type": "number",
+          "doc": "When it was last opened or changed, in milliseconds since 1970. Only `Files.Recent` says.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "FileAnswer",
+      "doc": "What a question in plain words found (`Files.Ask`).",
+      "fields": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "doc": "Whether the user lets Blood Type read what files say. While it is off, the words of a question are looked for in names.",
+          "optional": false
+        },
+        {
+          "name": "hits",
+          "type": "FileHit[]",
+          "doc": "The files, best first.",
+          "optional": false
+        },
+        {
+          "name": "read",
+          "type": "string[]",
+          "doc": "The words of the question read as a kind, a time, a size or a folder; the rest is what the files are about.",
+          "optional": false
+        },
+        {
+          "name": "files",
+          "type": "number",
+          "doc": "How many files are known.",
+          "optional": false
+        },
+        {
+          "name": "left",
+          "type": "number",
+          "doc": "How many of them are still to be read. Until then they are found by their names.",
+          "optional": false
         }
       ]
     },
@@ -4209,13 +4251,41 @@
     },
     {
       "name": "Files",
-      "doc": "File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences.",
+      "doc": "File search over Blood Type's own index, inside the folders set in the Files plugin's preferences. The first call of all makes the index, and may take some seconds.",
       "methods": [
         {
           "name": "Search",
-          "params": "query: string, limit?: number",
+          "params": "query: string, limit?: number, kind?: \"folders\" | \"images\" | \"documents\" | \"code\" | \"media\" | \"archives\"",
           "returns": "Promise<FileHit[]>",
-          "doc": "Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits.",
+          "doc": "Files and folders whose name matches, best first (at most `limit`, default 50), of one `kind` or any. Words may also be in the names of the folders above, and one wrong letter in a word is forgiven when nothing else matches. A query starting with `/` or `~` lists that path and its folder's matching children.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Recent",
+          "params": "limit?: number, kind?: \"folders\" | \"images\" | \"documents\" | \"code\" | \"media\" | \"archives\"",
+          "returns": "Promise<FileHit[]>",
+          "doc": "The files opened or changed last, newest first (at most `limit`, default 50). Linux keeps no time of opening, so there it is when they were changed.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Inside",
+          "params": "text: string, limit?: number, kind?: \"documents\" | \"code\"",
+          "returns": "Promise<FileHit[]>",
+          "doc": "Files whose text holds every word of `text` (at most `limit`, default 50), those that hold it as written first. The files are read again each time, the user's own and the newest first, for up to four seconds.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Ask",
+          "params": "question: string, limit?: number",
+          "returns": "Promise<FileAnswer>",
+          "doc": "Files by what they are about, asked in plain words: `\"the pdf about my lease from last spring\"` (at most `limit`, default 30). A small word model on this computer answers; nothing leaves it. What files say counts only once the user turns that on in the Files plugin's settings; kinds, times, sizes and names always do.",
+          "permission": "files.search"
+        },
+        {
+          "name": "Learn",
+          "params": "on?: boolean",
+          "returns": "Promise<void>",
+          "doc": "Has files read for `Ask`, or stops that and forgets what was read. Only for the Files plugin.",
           "permission": "files.search"
         },
         {

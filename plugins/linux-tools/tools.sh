@@ -1,10 +1,8 @@
 #!/bin/sh
 # Finds and installs the programs Blood Type calls on Linux, for init.js beside it.
 #
-#   tools.sh status         one line each: name, `yes` or `no`, how it would be installed; then `index`
-#                           and when it was last made (seconds since 1970), if Blood Type keeps one
+#   tools.sh status         one line each: name, `yes` or `no`, how it would be installed
 #   tools.sh install NAME…  installs them
-#   tools.sh index          makes the index of file names anew
 #
 # How: `home` takes Fedora's own signed package and unpacks its programs into ~/.local/bin, for systems
 # whose /usr is an image (Bazzite): no password, no restart. `brew` is Homebrew. The rest are the
@@ -13,8 +11,7 @@ set -eu
 
 PATH="$PATH:$HOME/.local/bin"
 BIN=$HOME/.local/bin
-INDEX=${XDG_DATA_HOME:-$HOME/.local/share}/bloodtype/files.db
-TOOLS="kdotool plocate wl-clipboard tesseract zbar"
+TOOLS="kdotool wl-clipboard tesseract zbar"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 die() { echo "$*" >&2; exit 1; }
@@ -59,7 +56,6 @@ status() {
     if have "$(program "$t")"; then found=yes; else found=no; fi
     printf '%s\t%s\t%s\n' "$t" "$found" "$(way "$t")"
   done
-  if [ -e "$INDEX" ]; then printf 'index\t%s\n' "$(stat -c %Y "$INDEX")"; fi
 }
 
 install_home() {
@@ -72,22 +68,12 @@ install_home() {
   for r in ./*.rpm; do rpm2cpio "$r" | cpio -idm --quiet; done
   mkdir -p "$BIN"
   # Only what Blood Type calls: a package brings others.
-  for p in kdotool plocate updatedb wl-copy wl-paste; do
+  for p in kdotool wl-copy wl-paste; do
     [ -f "usr/bin/$p" ] || continue
     if ldd "usr/bin/$p" 2>/dev/null | grep -q 'not found'; then die "$p needs a library this system lacks"; fi
     install -m 755 "usr/bin/$p" "$BIN/"
   done
   cd /
-}
-
-index() {
-  have updatedb || die "updatedb isn't installed"
-  mkdir -p "$(dirname "$INDEX")"
-  # Never through a cloud or network drive: reading one takes minutes and downloads things.
-  remote=$(awk '$3 ~ /^(fuse|nfs|cifs|smb|9p|ceph|afs|autofs)/ { print $3 }' /proc/self/mounts | sort -u | tr '\n' ' ')
-  # Bind mounts count: the home folder is one on image-based systems.
-  set -- -l 0 -o "$INDEX" -U "$HOME" --prune-bind-mounts no -n ".git node_modules .cache" -f "$remote"
-  if have ionice; then nice -n 19 ionice -c 3 updatedb "$@"; else nice -n 19 updatedb "$@"; fi
 }
 
 install_all() {
@@ -113,16 +99,12 @@ install_all() {
       apt) add="apt-get update && apt-get install -y$system" ;;
       *) add="pacman -S --needed --noconfirm$system" ;;
     esac
-    # The package brings a daily index of its own; the first is made now.
-    case "$system" in *plocate*) add="$add && updatedb" ;; esac
     pkexec /bin/sh -c "$add" >&2
   fi
-  case "$home " in *" plocate "*) index ;; esac
 }
 
 case "${1-}" in
   status) status ;;
   install) shift; install_all "$@" ;;
-  index) index ;;
-  *) die "usage: tools.sh status | install NAME... | index" ;;
+  *) die "usage: tools.sh status | install NAME..." ;;
 esac

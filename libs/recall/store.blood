@@ -1,0 +1,41 @@
+/// The meanings themselves, in a file of their own beside the index: each file's 256 numbers, what makes
+/// their length one, and a check. New ones go at the end, so an update writes only what is new however
+/// many there are. What the index no longer names is waste, and a store with much of it is written anew.
+namespace bloodtype.recall
+
+pub const RECORD: u64 = WIDTH + 8
+
+pub fn store_path(folder: str, store: u64) -> str { "${folder}/meanings-${store}.bin" }
+
+linear struct Store { fd: std.os.Fd, count: u64 }
+
+fn Store.open(folder: str, store: u64) -> Store needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(store_path(folder, store), std.sys.OpenHow.ReadWriteCreate)?
+    let bytes = std.sys.Fs.size(fd) ?? 0
+    // A run that was cut short may have left part of one.
+    Store { fd, count: bytes / RECORD }
+}
+
+fn Store.close(move s: Store) needs { std.sys.Fs } { let Store { fd, .. } = move s; std.sys.Fs.close_quiet(move fd) }
+
+/// One meaning's bytes. `check` stands for its file, so that a place the disk never got isn't believed.
+fn push_record(mut out: std.bytes.Bytes, about: Meaning, check: u32) {
+    for i in 0..WIDTH { out.push_byte(if i < about.numbers.len() { about.numbers[i].to_u8() } else { 0u8 }) }
+    out.push_u32_le(std.f32.to_bits(about.scale))
+    out.push_u32_le(check)
+}
+
+fn Store.put(s: Store, slot: u64, records: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < records.len() { at += std.sys.Fs.write_at(s.fd, slot * RECORD + at, records[at..records.len()])? }
+}
+
+/// Adds `records` and answers the first one's place.
+fn Store.add(mut s: Store, records: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let first = s.count
+    s.put(first, records)?
+    s.count += records.len() / RECORD
+    first
+}
+
+fn check_at(store: [u8], slot: u64) -> u32 { if (slot + 1) * RECORD > store.len() { 0 } else { std.bytes.load_u32_le(store, slot * RECORD + WIDTH + 4) } }

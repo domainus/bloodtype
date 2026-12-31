@@ -46,7 +46,7 @@ fn paste(session: bloodtype.platform.Session, front: Option<i64>, what: bloodtyp
 }
 
 fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, done: std.sync.Sink<Landed>, quit: || -> bool) -> std.json.Value
-    needs { bloodtype.control.Poke, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets }
+    needs { std.os.Libc, walk.DarwinBulkSys, bloodtype.os.MetaSys, std.tasks.Tasks, bloodtype.control.Poke, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, bloodtype.os.Desktop, bloodtype.os.Clipboard, bloodtype.os.Accessibility, bloodtype.os.Calendars, bloodtype.os.Contacts, bloodtype.os.Files, bloodtype.os.Notices, bloodtype.os.Secrets }
     fails { bloodtype.os.Refused } {
     let call = a.call
     let front: Option<i64> = if a.front is .Some(f) { .Some(f.pid) } else { .None }
@@ -67,7 +67,7 @@ fn serve(session: bloodtype.platform.Session, mut path: LoginPath, a: Asked, don
             for f in files { bloodtype.os.trash(session, expand_home(session, f))? }
             .Null
         }
-        .FilesSearch => found_files(session, call)?
+        .FilesSearch | .FilesRecent | .FilesInside | .FilesAsk => file_service(session, a.does, call)
         .HttpFetch => fetched(call)?
         .ProcessRun => ran_process(session, mut path, call)?
         .NotifyShow => {

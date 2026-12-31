@@ -1,0 +1,62 @@
+namespace bloodtype.recall
+
+/// Tuesday 30 December 2025.
+priv const NOW: i64 = 20452
+
+priv fn dates(a: Asked) -> str { "${day_text(a.from)}..${day_text(a.to)}" }
+
+priv fn day_text(d: Option<i64>) -> str { match d { .Some(n) => { let c = std.time.civil_from_days(n); "${c.year.to_i64()}-${c.month.to_u64()}-${c.day.to_u64()}" }, .None => "" } }
+
+test "a sentence is a kind, a time, a size, a place, and what is left" {
+    let a = Asked.read("find me the pdfs about the lease from last spring over 2 MB in my downloads", NOW)
+    assert(a.rest == "lease" && a.endings == ["pdf"])
+    assert(dates(a) == "2025-3-1..2025-6-1")
+    assert(a.least == .Some(2_000_000) && a.place == "downloads")
+    assert(a.said == ["over 2 MB", "in my downloads", "from last spring", "pdfs"])
+}
+
+test "a time is whole days where the user is" {
+    let cases: [(str, str); 17] = [
+        ("notes from yesterday", "2025-12-29..2025-12-30")
+        ("photos last week", "2025-12-22..2025-12-29")
+        ("what I wrote last month", "2025-11-1..2025-12-1")
+        ("videos from the last 3 days", "2025-12-27..2025-12-31")
+        ("essay from 2 years ago", "2023-1-1..2024-1-1")
+        ("essay from a month ago", "2025-11-1..2025-12-1")
+        ("photos from march 2024", "2024-3-1..2024-4-1")
+        ("photos in june", "2025-6-1..2025-7-1")
+        ("letter of July 4th 2022", "2022-7-4..2022-7-5")
+        ("budget since october", "2025-10-1..")
+        ("budget before 2020", "..2020-1-1")
+        ("budget after 2020", "2021-1-1..")
+        ("photos from last winter", "2024-12-1..2025-3-1")
+        ("draft from last friday", "2025-12-26..2025-12-27")
+        ("slides from 2023", "2023-1-1..2024-1-1")
+        ("things may help", "..")
+        ("2024 taxes", "..")
+    ]
+    for c in cases { let got = dates(Asked.read(c.0, NOW)); assert("${c.0}: ${got}" == "${c.0}: ${c.1}") }
+}
+
+test "a word is a kind only where one is said" {
+    assert(Asked.read("music theory", NOW) == Asked { rest: "music theory" })
+    assert(Asked.read("photo editing tutorial", NOW).endings.is_empty())
+    assert(Asked.read("japan photos", NOW).rest == "japan" && Asked.read("japan photos", NOW).endings.contains("heic"))
+    let script = Asked.read("the script that copies my pictures", NOW)
+    assert(script.endings.contains("sh") && !script.endings.contains("png") && script.rest == "copies pictures")
+    let both = Asked.read("photos and videos of the beach", NOW)
+    assert(both.endings.contains("png") && both.endings.contains("mov") && both.rest == "beach")
+    assert(Asked.read("japan photos", NOW, true).rest == "japan photos")
+    assert(Asked.read("screenshots from today", NOW).named == "screen")
+    assert(Asked.read(".psd files", NOW).endings == ["psd"])
+    assert(Asked.read("the taxes folder", NOW).folders)
+}
+
+test "sizes and orders" {
+    assert(Asked.read("videos bigger than 1.5gb", NOW).least == .Some(1_500_000_000))
+    assert(Asked.read("images under 200 kb", NOW).most == .Some(200_000))
+    assert(Asked.read("largest files", NOW) == Asked { order: .Largest, said: ["largest"] })
+    assert(Asked.read("most recent invoice", NOW) == Asked { rest: "invoice", order: .Newest, said: ["most recent"] })
+    assert(Asked.read("big data essay", NOW).rest == "big data essay")
+    assert(Asked.read("", NOW) == Asked {} && Asked.read("??? .", NOW) == Asked {})
+}

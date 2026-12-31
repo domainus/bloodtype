@@ -33,12 +33,12 @@ Settings → Appearance → Liquid Glass, or `bloodtype theme glass system|clear
 
 Blood Type calls small programs for what a Wayland app may not do by itself. A missing one only turns off its own feature. `scripts/install-linux.sh --status` lists which are on your `PATH`.
 
-**Set Up Linux Tools**, a command in Blood Type, installs `kdotool`, `plocate`, `wl-clipboard`, `tesseract` and `zbar` for you. How depends on the system:
+**Set Up Linux Tools**, a command in Blood Type, installs `kdotool`, `wl-clipboard`, `tesseract` and `zbar` for you. How depends on the system:
 
-- **Bazzite and other Fedora Atomic images:** the first three come from Fedora's own packages. Their signatures are checked, and their programs go into `~/.local/bin`: no password, no layering, no restart. The other two come from Homebrew.
+- **Bazzite and other Fedora Atomic images:** the first two come from Fedora's own packages. Their signatures are checked, and their programs go into `~/.local/bin`: no password, no layering, no restart. The other two come from Homebrew.
 - **Fedora, Debian and Ubuntu, Arch:** the system's package manager, which asks for your password. Debian and Arch don't package `kdotool`.
 
-On an image-based system Blood Type also keeps the index `plocate` reads, in `~/.local/share/bloodtype/files.db`, and makes it anew every two hours while it runs. It has your home folder only, without `.git`, `node_modules`, `.cache` and network or cloud drives. Deleting the file ends that. To remove the programs, delete `kdotool`, `plocate` and `updatedb` from `~/.local/bin`.
+To remove `kdotool` there, delete it from `~/.local/bin`. File search no longer uses `plocate`: if an earlier version installed it, `plocate` and `updatedb` in `~/.local/bin` and `~/.local/share/bloodtype/files.db` can go too.
 
 | Feature | Programs on Wayland | Notes |
 | --- | --- | --- |
@@ -60,8 +60,9 @@ On an image-based system Blood Type also keeps the index `plocate` reads, in `~/
 | Wi-Fi on and off | `nmcli` (NetworkManager) | |
 | Night Light | `gdbus` and KWin's own shortcut on Plasma, `gsettings` on GNOME | |
 | Open in Terminal | the first of `xdg-terminal-exec`, Konsole, Ptyxis, GNOME Terminal, kitty, Alacritty, foot, WezTerm, xterm | Another one can be named in Settings → Extensions → Files. |
-| File search | `plocate` or `locate` | As fresh as its last `updatedb`. Set Up Linux Tools installs it. |
-| Searching inside files | `baloosearch6`, `rg` or `grep` | |
+| File search | none | An index of its own, in `~/.local/share/bloodtype/file-index`, without network and cloud drives. |
+| Searching inside files | none; `pdftotext` (Poppler) for PDFs | |
+| Finding files by what they are about | none; `pdftotext` (Poppler) for what PDFs say | Without it a PDF is found by its name. |
 | Switch Windows, running apps | none on Plasma; `xdotool` on X11 | Other Wayland desktops don't let an app list windows, and the command says so. |
 | The app a copy came from | `kdotool` or `xdotool` | Clipboard History's Disabled Applications needs it. |
 | Text in pictures | `tesseract` | Without it, pictures are read once it is installed. |

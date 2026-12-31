@@ -1,0 +1,65 @@
+/// The part of a question that is a rule: a kind, a time, a size, a place.
+namespace bloodtype.recall
+
+pub struct Sieve {
+    priv endings: Vec<u32> = []
+    priv folders: bool = false
+    /// Nothing is asked, so everything passes.
+    open: bool = true
+    priv from: u64 = 0
+    priv to: u64 = 0xFFFF_FFFF_FFFF
+    priv least: u64 = 0
+    priv most: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    priv year: str = ""
+    priv place: str = ""
+    priv named: str = ""
+    /// For each folder: 1 when it is under the asked place, 2 when its path has the asked year.
+    priv where: Vec<u8> = []
+}
+
+/// The kinds the search bar's filter offers, by its names for them.
+pub fn Sieve.of_kind(kind: str) -> Sieve {
+    if kind == "folders" { return Sieve { open: false, folders: true } }
+    let endings = match kind { "images" => "${PHOTOS} svg ico psd", "documents" => "${WRITING} ${TABLES} ${SLIDES}", "code" => "${CODE} html htm json yaml yml toml xml", "media" => "${FILMS} ${SOUNDS}", "archives" => "zip tar gz tgz xz zst bz2 7z rar dmg iso", _ => "" }
+    if endings.is_empty() { return Sieve {} }
+    Sieve { open: false, endings: [short_hash(e) for e in endings.split(" ")] }
+}
+
+/// When day `d` begins where the user is.
+priv fn second_of(d: i64, east: i64) -> u64 { std.num.max(d * 86_400 - east, 0).to_u64() }
+
+/// `east`: seconds the user's time is ahead of UTC.
+pub fn Sieve.of(a: Asked, x: Index, file: [u8], east: i64) -> Sieve {
+    if !a.filters() { return Sieve {} }
+    let where: Vec<u8> = []
+    if !a.place.is_empty() || !a.year.is_empty() {
+        for i in 0..x.folders {
+            let path = plain_of(x.folder(file, i))
+            where.push((if a.place.is_empty() || path.split("/").any({ p => p == a.place }) { 1u8 } else { 0u8 }) | (if !a.year.is_empty() && path.contains(a.year) { 2u8 } else { 0u8 }))
+        }
+    }
+    Sieve {
+        open: false, endings: [short_hash(e) for e in a.endings], folders: a.folders
+        from: if a.from is .Some(d) { second_of(d, east) } else { 0 }
+        to: if a.to is .Some(d) { second_of(d, east) } else { 0xFFFF_FFFF_FFFF }
+        least: a.least ?? 0, most: a.most ?? 0xFFFF_FFFF_FFFF_FFFF
+        year: a.year.clone(), place: a.place.clone(), named: a.named.clone(), where
+    }
+}
+
+@inline
+pub fn Sieve.passes(s: Sieve, x: Index, file: [u8], i: u64) -> bool { s.open || s.lets(x, file, i) }
+
+priv fn Sieve.lets(s: Sieve, x: Index, file: [u8], i: u64) -> bool {
+    if !s.endings.is_empty() { let own = x.ending(file, i); if !s.endings.any({ e => e == own }) { return false } }
+    let row = x.row(file, i)
+    if s.folders != row.has(FOLDER) && (s.folders || !s.endings.is_empty()) { return false }
+    if row.bytes < s.least || row.bytes > s.most { return false }
+    let there = if row.folder < s.where.len() { s.where[row.folder] } else { 0u8 }
+    if !s.place.is_empty() && there & 1 == 0 { return false }
+    let timely = row.modified >= s.from && row.modified < s.to
+    if !timely && s.year.is_empty() { return false }
+    if timely && s.named.is_empty() { return true }
+    let name = plain_of(x.name(file, i))
+    (timely || there & 2 != 0 || name.contains(s.year)) && name.contains(s.named)
+}

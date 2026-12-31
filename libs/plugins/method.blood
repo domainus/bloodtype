@@ -78,6 +78,10 @@ pub enum Method {
     AppsHide
     AppsUsingSound
     FilesSearch
+    FilesRecent
+    FilesInside
+    FilesAsk
+    FilesLearn
     FilesReveal
     FilesTrash
     ImagesText
@@ -98,7 +102,7 @@ pub enum Method {
     BloodTypeRun
 }
 
-pub const METHODS: [Method; 90] = [
+pub const METHODS: [Method; 94] = [
     .LogInfo
     .LogWarn
     .EnvironmentGet
@@ -171,6 +175,10 @@ pub const METHODS: [Method; 90] = [
     .AppsHide
     .AppsUsingSound
     .FilesSearch
+    .FilesRecent
+    .FilesInside
+    .FilesAsk
+    .FilesLearn
     .FilesReveal
     .FilesTrash
     .ImagesText
@@ -265,6 +273,10 @@ pub fn Method.service(m: Method) -> str {
         .AppsHide => "Apps"
         .AppsUsingSound => "Apps"
         .FilesSearch => "Files"
+        .FilesRecent => "Files"
+        .FilesInside => "Files"
+        .FilesAsk => "Files"
+        .FilesLearn => "Files"
         .FilesReveal => "Files"
         .FilesTrash => "Files"
         .ImagesText => "Images"
@@ -360,6 +372,10 @@ pub fn Method.name(m: Method) -> str {
         .AppsHide => "Hide"
         .AppsUsingSound => "UsingSound"
         .FilesSearch => "Search"
+        .FilesRecent => "Recent"
+        .FilesInside => "Inside"
+        .FilesAsk => "Ask"
+        .FilesLearn => "Learn"
         .FilesReveal => "Reveal"
         .FilesTrash => "Trash"
         .ImagesText => "Text"
@@ -456,6 +472,10 @@ pub fn Method.need(m: Method) -> Option<str> {
         .AppsHide => .Some("apps")
         .AppsUsingSound => .None
         .FilesSearch => .Some("files.search")
+        .FilesRecent => .Some("files.search")
+        .FilesInside => .Some("files.search")
+        .FilesAsk => .Some("files.search")
+        .FilesLearn => .Some("files.search")
         .FilesReveal => .Some("files.search")
         .FilesTrash => .Some("files.trash")
         .ImagesText => .Some("files.search")

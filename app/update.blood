@@ -201,7 +201,7 @@ pub fn dispatch(mut s: State, event: bloodtype.launcher.Event, mut cmds: ui.Cmds
     if event is .QueryEdited | .Summon | .Pushed | .Popped(_) { files_typed(mut s); refresh(mut s) }
     for effect in effects {
         match effect {
-            .RecordFrontmost => { s.jobs.push(.Front); native_opens(mut s) }
+            .RecordFrontmost => { s.jobs.push(.Front); native_opens(mut s); look_at_files(mut s) }
             .ShowWindow => { toast_event(mut s, .Clear); s.jobs.push(.Theme(.System)); cmds.focus(home_id(s)) }
             .HideWindow => toast_event(mut s, .Clear)
             .ClearQuery => { s.query.set(""); files_typed(mut s); refresh(mut s) }

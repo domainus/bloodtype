@@ -30,6 +30,7 @@ priv fn answered_by(mut s: State, command: bloodtype.control.Command, mut cmds: 
             camera_answer(mut s, does, mut cmds)
         }
         .App(.DiagCapture { path }) => { let ticket = promise(mut s); capture(mut s, path, .Some(ticket)); .Done("saving") }
+        .App(.FilesAsk { question, limit }) => files_command(mut s, question, limit)
         .App(.WidgetsList) => widgets_answer(mut s, .None, mut cmds)
         .App(.WidgetsSet { ids }) => widgets_answer(mut s, .Some(ids.clone()), mut cmds)
         .App(.NotesList { .. }) | .App(.NotesShow { .. }) | .App(.NotesNew { .. }) | .App(.NotesOpen { .. }) | .App(.NotesToggle) | .App(.NotesDaily) | .App(.NotesPin { .. }) | .App(.NotesDelete { .. }) => {

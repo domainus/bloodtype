@@ -20,7 +20,11 @@ First of all, that it links: the build names several frameworks and one undocume
 - `/tmp/probe icon /Applications/Safari.app`: finds a picture. In the app, colours and edges look right.
 - `/tmp/probe launch /System/Applications/TextEdit.app ~/some.txt`, `open https://…`, `reveal ~/some.txt`.
 - `/tmp/probe path`: the same `PATH` as a new terminal window.
-- `/tmp/probe find notes`: under a second; nothing from `~/Library`. `complete ~/Do`, `info ~/Documents`.
+- `/tmp/probe complete ~/Do`, `info ~/Documents`.
+- Search Files for a name: the first time, macOS asks once for each of Desktop, Documents and Downloads; files in a
+  refused one aren't found. A file made now is found when the launcher is opened again.
+- `Turn On` Find Files by What They're About: `bloodtype files newest pdfs` lists them. Turning it off leaves only
+  names in `file-index` in the data folder.
 - `/tmp/probe finder` with files selected: macOS asks once to control Finder, then lists them.
 - `/tmp/probe trash ~/junk.txt`: Finder's Put Back works.
 - `/tmp/probe facts PATH`: `system` for `/System/Applications/Chess.app`, `locked` for a file locked in Get

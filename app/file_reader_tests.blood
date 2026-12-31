@@ -1,0 +1,10 @@
+namespace bloodtype
+
+test "a cloud drive is left out by the path its folder is listed with" {
+    let mounts = "/dev/sda1 /var/home btrfs rw 0 0\nremote: /var/home/me/mnt/My\\040Drive fuse.rclone rw 0 0\nnas:/x /mnt/nas nfs4 rw 0 0\n/dev/sdb /var/home/me/work xfs rw 0 0"
+    assert(far_in(mounts, "/home/me", "/var/home/me") == ["/home/me/mnt/My Drive"])
+    assert(far_in(mounts, "/var/home/me", "/var/home/me") == ["/var/home/me/mnt/My Drive"])
+    assert(far_in(mounts, "/home/me/mnt", "/var/home/me/mnt") == ["/home/me/mnt/My Drive"])
+    assert(far_in(mounts, "/", "/") == ["/var/home/me/mnt/My Drive", "/mnt/nas"])
+    assert(far_in(mounts, "/home/me/mn", "/var/home/me/mn").is_empty())
+}

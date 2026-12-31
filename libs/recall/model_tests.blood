@@ -1,0 +1,23 @@
+/// The packed model against its own tokenizer, and what is read as words.
+namespace bloodtype.recall
+
+/// The model the app ships.
+priv fn shipped() -> Vec<u8> needs { std.sys.Fs } { std.sys.Fs.read("resources/meaning/model.bin") ?? [] }
+
+test "a text is taken apart as the model's own tokenizer does" {
+    provide { std.sys.Host } {
+        let file = shipped()
+        let .Some(m) = Model.of(file) else { assert(false); return }
+        let pieces: [(str, u64); 6] = [("Café résumé — naïve!", 5), ("IMG_2041.HEIC", 7), ("日本語 text", 4), ("unaffable's v2.0", 7), ("Ünïcödé straße ŁÓDŹ", 7), ("", 0)]
+        for p in pieces { assert("${p.0} ${m.pieces(file, p.0).len()}" == "${p.0} ${p.1}") }
+        assert(m.pieces(file, "Resume") == m.pieces(file, "résumé"))
+    }
+}
+
+test "names and pages are read as words" {
+    assert(name_words("Lease_2024-signedFinal.pdf") == "Lease 2024 signed Final")
+    let page = without_tags("<html><style>p{}</style><p>Hi &amp; bye</p><script>var x</script>end")
+    assert(without_tags("a<日本語>b < é<").contains("a b"))
+    assert(ending_of("x.日本") == "" && ending_of("A.PDF") == "pdf")
+    assert(page.trim().contains("Hi & bye") && page.contains("end") && !page.contains("var") && !page.contains("p{}"))
+}

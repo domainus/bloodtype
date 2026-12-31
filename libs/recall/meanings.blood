@@ -1,0 +1,162 @@
+/// Finding files by what they are about: every kept meaning is held against the question's.
+namespace bloodtype.recall
+
+/// A file that answers a question.
+@derive(Eq, Show)
+pub struct Found { pub path: str, pub score: f32, pub modified: u64, pub bytes: u64, pub folder: bool }
+
+/// As alike as two unrelated texts often are: below it, a file isn't about what was asked.
+priv const ALIKE: f32 = 0.24
+/// Less will do when a kind, a time or a place was asked too: few files are left.
+priv fn floor_of(a: Asked) -> f32 { if a.filters() { ALIKE - 0.1 } else { ALIKE } }
+/// What a name with every asked word gains.
+priv const NAMED: f32 = 0.1
+/// As far behind the best as a file still counts.
+priv const NEAR: f32 = 0.3
+/// As many of the likeliest have their names looked at.
+priv const LOOKED_AT: u64 = 400
+/// As many files as one thread looks through at a time.
+priv const STRETCH: u64 = 16_384
+
+/// What each kind of row loses, from tries on a home folder of 300,000 files. A name of a word or two is
+/// often more like a short question than the page that answers it, so an icon called "tax" would come
+/// before the tax return.
+priv struct Losses { priv folder: f32, priv bare: f32, priv code: f32, priv kept: f32 }
+
+priv fn Losses.of(a: Asked) -> Losses {
+    let folder: f32 = if a.folders { 0.0 } else { 0.25 }
+    if !a.endings.is_empty() { return Losses { folder, bare: 0.0, code: 0.0, kept: 0.0 } }
+    // "Error code" is no kind of file, but "server code" had better be found.
+    Losses { folder, bare: 0.25, code: if has(std.text.lower(a.rest), "code") { 0.0 } else { 0.15 }, kept: 0.15 }
+}
+
+@inline
+priv fn Losses.on(l: Losses, row: Row) -> f32 {
+    let lost: f32 = 0.0
+    if row.has(FOLDER) { lost += l.folder }
+    if row.has(BARE) { lost += l.bare }
+    if row.has(OF_CODE) { lost += l.code }
+    if row.has(KEPT) { lost += l.kept }
+    lost
+}
+
+/// How alike the meanings at `at` and `about` are, before their lengths count.
+@inline
+@overflow(wrap)
+priv fn alike(file: [u8], at: u64, about: [i8]) -> i32 {
+    // Four sums at once: each would otherwise wait for the one before.
+    let zero = std.simd.i32x4.splat(0)
+    let (a, b, c, d) = (zero, zero, zero, zero)
+    let n: u64 = 0
+    while n < WIDTH {
+        a = std.simd.i8x16.sdot(a, std.simd.i8x16.load(file, at + n), std.simd.i8x16.load_slice(about, n))
+        b = std.simd.i8x16.sdot(b, std.simd.i8x16.load(file, at + n + 16), std.simd.i8x16.load_slice(about, n + 16))
+        c = std.simd.i8x16.sdot(c, std.simd.i8x16.load(file, at + n + 32), std.simd.i8x16.load_slice(about, n + 32))
+        d = std.simd.i8x16.sdot(d, std.simd.i8x16.load(file, at + n + 48), std.simd.i8x16.load_slice(about, n + 48))
+        n += 64
+    }
+    (a + b + c + d).reduce_add()
+}
+
+/// The likeliest files for `a`, not yet judged. `about` is the meaning of `a.rest`, `store` the index's.
+fn Index.likely(x: Index, file: [u8], store: [u8], a: Asked, about: Meaning, sieve: Sieve) -> Vec<Found> needs { std.tasks.Tasks } {
+    let meant = !a.rest.is_empty()
+    if meant && about.scale == 0.0 || !meant && !a.filters() { return [] }
+    let least = floor_of(a) - NAMED
+    let losses = Losses.of(a)
+    let narrow = a.filters()
+    let count = if meant { x.meant } else { x.count }
+    let stretches: Vec<u64> = [n for n in 0..(count + STRETCH - 1) / STRETCH]
+    let each: Vec<Vec<u64>> = std.tasks.par_map_dynamic(stretches, 1, { s =>
+        // The score and the row in one number, so that sorting is over plain integers.
+        let some: Vec<u64> = []
+        for n in s * STRETCH..std.num.min((s + 1) * STRETCH, count) {
+            if !meant { if sieve.passes(x, file, n) { some.push(place_of(x.row(file, n), a.order) << 32 | n) }; continue }
+            let (slot, i) = x.pair(file, n)
+            // A damaged index may name what isn't there.
+            if i >= x.count || (slot + 1) * RECORD > store.len() { continue }
+            if narrow && !sieve.passes(x, file, i) { continue }
+            let at = slot * RECORD
+            let score = alike(store, at, about.numbers).to_f32() * about.scale * std.f32.from_bits(std.bytes.load_u32_le(store, at + WIDTH))
+            if !(score >= least) { continue }
+            score -= losses.on(x.row(file, i))
+            if score >= least { some.push((std.num.min(score + 1.0, 2.0) * 1.0e9).to_u64() << 32 | i) }
+        }
+        some.sort_u64()
+        if some.len() > LOOKED_AT { some = some[some.len() - LOOKED_AT..some.len()].to_vec() }
+        some
+    })
+    let all: Vec<u64> = []
+    for e in move each { all.append_move(e) }
+    all.sort_u64()
+    let out: Vec<Found> = []
+    for back in 1..std.num.min(all.len(), LOOKED_AT) + 1 {
+        let n = all.len() - back
+        let i = all[n] & 0xFFFF_FFFF
+        let row = x.row(file, i)
+        let score: f32 = if meant { (all[n] >> 32).to_f32() / 1.0e9 - 1.0 } else { 1.0 }
+        out.push(Found { path: x.path(file, i), score, modified: row.modified, bytes: row.bytes, folder: row.has(FOLDER) })
+    }
+    out
+}
+
+/// A row's place in the asked order, as 32 bits that grow. Sizes are to the 256 bytes, up to a terabyte.
+priv fn place_of(row: Row, order: Order) -> u64 {
+    let size = std.num.min(row.bytes / 256, 0xFFFF_FFFF)
+    match order {
+        // A program's own pictures come after the user's.
+        .Best | .Newest => row.modified / 2 | (if row.flags & (KEPT | MACHINE) != 0 { 0 } else { 1u64 << 31 })
+        .Oldest => 0xFFFF_FFFF - row.modified
+        .Largest => size
+        .Smallest => 0xFFFF_FFFF - std.num.min(row.bytes, 0xFFFF_FFFF)
+    }
+}
+
+/// How `p` and `q` stand in the asked order, or level.
+priv fn in_order_of(p: Found, q: Found, order: Order) -> std.Ordering {
+    match order {
+        .Best => (q.score * 1.0e6).to_i64().cmp((p.score * 1.0e6).to_i64())
+        .Newest => q.modified.cmp(p.modified)
+        .Oldest => p.modified.cmp(q.modified)
+        .Largest => q.bytes.cmp(p.bytes)
+        .Smallest => p.bytes.cmp(q.bytes)
+    }
+}
+
+/// Counts the asked words a file's own name has, drops what isn't alike enough, and puts the rest in the
+/// asked order, each file once.
+fn judged(move found: Vec<Found>, a: Asked, limit: u64) -> Vec<Found> {
+    if a.rest.is_empty() {
+        if !(a.order is .Best) { found.sort_by({ p, q => in_order_of(p, q, a.order) }) }
+        return without_copies(move found, limit)
+    }
+    let words = [w.clone() for w in plain_of(a.rest).split(" ") if w.len() > 2]
+    let out: Vec<Found> = []
+    for f in move found {
+        let plain = plain_of(std.path.file_name(f.path) ?? "")
+        let (hits, all) = (0.0f32, 0.0f32)
+        for w in words { all += 1.0; if plain.contains(w) { hits += 1.0 } }
+        f.score += if all > 0.0 { NAMED * hits / all } else { 0.0 }
+        if f.score >= floor_of(a) { out.push(f) }
+    }
+    out.sort_by({ p, q => in_order_of(p, q, .Best) })
+    if out.is_empty() { return out }
+    // "The latest invoice" is the latest of those that are clearly invoices.
+    let least = out[0].score - if a.order is .Best { NEAR } else { NEAR / 2.0 }
+    let near: Vec<Found> = []
+    for f in move out { if f.score >= least { near.push(f) } }
+    if !(a.order is .Best) { near.sort_by({ p, q => in_order_of(p, q, a.order) }) }
+    without_copies(move near, limit)
+}
+
+/// The first `limit`, each file once: one with the same name and size is a copy.
+priv fn without_copies(move found: Vec<Found>, limit: u64) -> Vec<Found> {
+    let seen: Set<str> = []
+    let out: Vec<Found> = []
+    for f in move found {
+        if out.len() == limit { break }
+        if !seen.insert(if f.folder { f.path.clone() } else { "${f.bytes} ${std.path.file_name(f.path) ?? ""}" }) { continue }
+        out.push(f)
+    }
+    out
+}

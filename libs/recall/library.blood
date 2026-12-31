@@ -1,0 +1,103 @@
+/// All that is known of the user's files, open for questions: the index, what changed since it was made, the
+/// meanings and the word model. Everything is mapped, so opening it costs nothing until it is read.
+namespace bloodtype.recall
+
+pub linear struct Library { priv folder: str, priv whole: std.ReadMap, priv changes: std.ReadMap, priv store: std.ReadMap, priv words: std.ReadMap }
+
+/// `words`: the word model's file.
+pub fn Library.open(folder: str, words: str) -> Library needs { std.sys.Fs } {
+    let whole = mapped(index_path(folder))
+    let store = mapped(store_path(folder, if Index.of(whole.view_of()) is .Some(x) { x.store } else { 0 }))
+    Library { folder: folder.clone(), whole, changes: mapped(changes_path(folder)), store, words: mapped(words) }
+}
+
+pub fn Library.close(move l: Library) {
+    let Library { whole, changes, store, words, .. } = move l
+    let _ = try whole.close()
+    let _ = try changes.close()
+    let _ = try store.close()
+    let _ = try words.close()
+}
+
+/// Whether there is an index at all.
+pub fn Library.is_ready(l: Library) -> bool { Index.of(l.whole.view_of()) is .Some(_) }
+
+/// The indexes there are, the later first: of a file both know, it is right.
+fn Library.parts(l: Library) -> Vec<(Index, bool)> {
+    let out: Vec<(Index, bool)> = []
+    let .Some(whole) = Index.of(l.whole.view_of()) else { return out }
+    // Changes to an earlier index are of no use.
+    if Index.of(l.changes.view_of()) is .Some(late) { if late.store == whole.store && late.settings == whole.settings { out.push((late, true)) } }
+    out.push((whole, false))
+    out
+}
+
+fn Library.file(l: Library, late: bool) -> [u8] { if late { l.changes.view_of() } else { l.whole.view_of() } }
+
+/// A file to show.
+@derive(Eq, Show)
+pub struct Hit { pub path: str, pub folder: bool, pub bytes: u64, pub score: u64 }
+
+fn together(move all: Vec<Hit>, limit: u64) -> Vec<Hit> {
+    // A stable sort, so that the later index's word comes first.
+    all.sort_by({ p, q => q.score.cmp(p.score) })
+    let seen: Set<str> = []
+    let out: Vec<Hit> = []
+    for h in move all { if out.len() < limit && seen.insert(h.path.clone()) { out.push(h) } }
+    out
+}
+
+priv fn Library.hits(x: Index, file: [u8], some: [Named]) -> Vec<Hit> { [Hit { path: x.path(file, n.row), folder: x.row(file, n.row).has(FOLDER), bytes: x.row(file, n.row).bytes, score: n.score } for n in some] }
+
+/// `hits` without the copies: files with the name and the size of one before them.
+pub fn once(hits: [Hit]) -> Vec<Hit> {
+    let seen: Set<str> = []
+    [h.clone() for h in hits if h.folder || seen.insert("${h.bytes} ${std.path.file_name(h.path) ?? ""}")]
+}
+
+/// The files whose names answer `text`, best first. `kind` is one of the search bar's, or "".
+pub fn Library.named(l: Library, text: str, kind: str, limit: u64) -> Vec<Hit> needs { std.sys.Clock, std.tasks.Tasks } {
+    let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+    let sieve = Sieve.of_kind(kind)
+    let all: Vec<Hit> = []
+    for p in l.parts() { let file = l.file(p.1); all.append_move(Library.hits(p.0, file, p.0.named(file, text, sieve, now, limit))) }
+    together(move all, limit)
+}
+
+/// What was opened or changed last, whose `score` is when, in seconds since 1970.
+pub fn Library.recent(l: Library, kind: str, limit: u64) -> Vec<Hit> needs { std.tasks.Tasks } {
+    let sieve = Sieve.of_kind(kind)
+    let all: Vec<Hit> = []
+    for p in l.parts() { let file = l.file(p.1); all.append_move(Library.hits(p.0, file, p.0.recent(file, sieve, limit))) }
+    together(move all, limit)
+}
+
+/// The files that answer a question in plain words, and what was read in it by rule. `east`: seconds the
+/// user's time is ahead of UTC.
+pub fn Library.ask(l: Library, question: str, east: i64, limit: u64) -> (Vec<Hit>, Vec<str>) needs { std.sys.Clock, std.tasks.Tasks } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let today = (now + east) / 86_400
+    let asked = Asked.read(question, today)
+    let found = l.answers(asked, now.to_u64(), east, limit)
+    // "music theory": nothing of that kind was found, so the word is what the file is about.
+    if found.is_empty() { asked = Asked.read(question, today, true); found = l.answers(asked, now.to_u64(), east, limit) }
+    (found, asked.said.clone())
+}
+
+priv fn Library.answers(l: Library, a: Asked, now: u64, east: i64, limit: u64) -> Vec<Hit> needs { std.tasks.Tasks } {
+    let words = l.words.view_of()
+    let about = if Model.of(words) is .Some(m) { m.meaning(words, a.rest) } else { Meaning { numbers: [], scale: 0.0 } }
+    let found: Vec<Found> = []
+    let named: Vec<Hit> = []
+    for p in l.parts() {
+        let file = l.file(p.1)
+        let sieve = Sieve.of(a, p.0, file, east)
+        // With only names kept, the words must be in them.
+        if !a.rest.is_empty() && p.0.meant == 0 { named.append_move(Library.hits(p.0, file, p.0.named(file, a.rest, sieve, now, limit))); continue }
+        let known: Set<str> = []
+        for f in found { known.insert(f.path.clone()) }
+        for f in move p.0.likely(file, l.store.view_of(), a, about, sieve) { if !known.contains(f.path) { found.push(f) } }
+    }
+    if !found.is_empty() { return [Hit { path: f.path.clone(), folder: f.folder, bytes: f.bytes, score: 0 } for f in judged(move found, a, limit)] }
+    together(move named, limit)
+}

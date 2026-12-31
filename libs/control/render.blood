@@ -12,6 +12,11 @@ pub fn render(reply: Reply, now_ms: u64) -> str {
         .Hotkeys { hotkeys } => [hotkey(h) for h in hotkeys]
         .Aliases { aliases } => ["${end(a.alias, 12)}  ${a.action}" for a in aliases]
         .Favorites { favorites } => ["${start("${n + 1}", 2)}  ${end(favorites[n].title, 32)}  ${end(favorites[n].kind, 12)}  ${favorites[n].action}" for n in 0..favorites.len()]
+        .Files { files, left, .. } => {
+            let out: Vec<str> = if files.is_empty() { ["no files found"] } else { ["${f.path}${if f.folder { "/" } else { "" }}" for f in files] }
+            if left > 0 { out.push("(${left} files are still to be read)") }
+            out
+        }
         .Widgets { widgets } => if widgets.is_empty() { ["no plugin offers a widget"] } else { ["${start(if w.place is .Some(n) { "${n}" } else { "-" }, 2)}  ${end(w.id, 26)}  ${end(w.title, 16)}  ${w.error ?? w.description}" for w in widgets] }
         .Themes { report } => themes_text(report)
         .Browsers { report } => browsers_text(report)

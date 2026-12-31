@@ -1,15 +1,9 @@
-/// File search over the OS's own index, after Nanolight's `src/files.zig`
-/// (github.com/justrach/nanolight, MIT, `NANOLIGHT-LICENSE`). Spotlight owns the index on macOS: it is asked short
-/// questions, from the strictest to the loosest, and the caller ranks the names it gets. Linux asks
-/// `plocate` or `locate` once, which knows what its last `updatedb` saw. A query that reads as a path
-/// lists that one folder instead. Everything here reads the disk: call it on a worker.
+/// What a search for files is about: how a typed query reads, where to look and what to leave out, and a
+/// path completed. The index is `bloodtype.recall`'s. The reading of queries follows Nanolight's
+/// `src/files.zig` (github.com/justrach/nanolight, MIT, `NANOLIGHT-LICENSE`). Everything here that reads the
+/// disk belongs on a worker.
 namespace bloodtype.os
 
-/// The most lines read from one question: enough to rank well, never a flood.
-priv const MOST_LINES: u64 = 256
-/// The longest one question may take, and a whole search.
-priv const TIER_NS: u64 = 500_000_000
-priv const SEARCH_NS: u64 = 2_000_000_000
 /// The most entries looked at in one folder when completing a path.
 priv const MOST_LISTED: u64 = 2048
 
@@ -62,6 +56,13 @@ pub fn FileScope.new(folders: [str], skips: [str], home: str) -> FileScope {
     scope
 }
 
+/// What it leaves out, for something that reads folders itself: whole paths, and folder names.
+pub fn FileScope.left_out(scope: FileScope) -> (Vec<str>, Vec<str>) {
+    let names = scope.names.clone()
+    for s in SKIPPED { names.push(s.clone()) }
+    (scope.paths.clone(), names)
+}
+
 /// Without the slashes at its end.
 priv fn bare_path(path: str) -> str {
     let end = path.len()
@@ -80,115 +81,8 @@ pub fn FileScope.skips(scope: FileScope, path: str) -> bool {
     path.split("/").any({ part => SKIPPED.any({ s => s == part }) || scope.names.any({ n => n == part }) })
 }
 
-/// How loosely a question matches a name, strictest first.
-@derive(Copy, Eq)
-enum Tier { Exact, Prefix, WordStart, InOrder }
-
-priv const TIERS: [Tier; 4] = [Tier.Exact, .Prefix, .WordStart, .InOrder]
-
-/// A Spotlight predicate that ignores case and accents (`cd`). The text is escaped, and never passes
-/// through a shell's reading.
-fn Tier.predicate(tier: Tier, text: str) -> str {
-    let out = "kMDItemFSName == \""
-    if tier is .WordStart { out.push("* ") }
-    if tier is .InOrder { out.push("*") }
-    for c in std.text.chars(text) {
-        if c == '"' || c == '*' || c == '\\' || c == '?' { out.push("\\") }
-        std.text.push_char(mut out, c)
-        if tier is .InOrder { out.push("*") }
-    }
-    if tier is .Prefix || tier is .WordStart { out.push("*") }
-    "${out}\"cd"
-}
-
-/// Paths whose name matches `text`, inside `scope` and not left out, in the order found and without
-/// repeats: the caller ranks them. Stops early once `want` exact names are in, when `stop` says a
-/// newer query replaced this one (answering what it has), or after 2 seconds.
-pub fn find(text: str, scope: FileScope, want: u64, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
-    let found: Vec<str> = []
-    if scope.folders.is_empty() { return found }
-    let until = std.sys.Clock.now() + SEARCH_NS
-    if !std.os.macos() {
-        // `--` last: a name may start with a dash.
-        let args: Vec<str> = ["-i", "-b", "--", text.clone()]
-        // It knows the whole disk, so its first lines may all be the system's: only the user's count.
-        let lines = try { first_lines("plocate", args, until, scope, stop)? } catch {
-            Refused { .. } => try { first_lines("locate", args, until, scope, stop)? } catch { Refused { .. } => fail Refused { why: "File search needs `plocate`: run Set Up Linux Tools" } }
-        }
-        for line in lines { keep(usual_path(line, scope.folders), scope, mut found) }
-        return found
-    }
-    for tier in TIERS {
-        let now = std.sys.Clock.now()
-        if now >= until || stop() { break }
-        let args: Vec<str> = []
-        for f in scope.folders { args.push("-onlyin"); args.push(f.clone()) }
-        args.push(tier.predicate(text))
-        for line in first_lines("/usr/bin/mdfind", args, std.num.min(now + TIER_NS, until), scope, stop)? { keep(line, scope, mut found) }
-        // Nothing a looser question finds would rank above a full list of exact names.
-        if tier is .Exact && found.len() >= want { break }
-    }
-    found
-}
-
-/// On image-based systems (Bazzite) `/home` is a link to `/var/home`, and an index has the latter.
-fn usual_path(path: str, folders: [str]) -> str {
-    if path.starts_with("/var/home/") && !folders.any({ f => f.starts_with("/var/home") }) { path["/var".len()..path.len()].clone() } else { path.clone() }
-}
-
-priv fn keep(path: str, scope: FileScope, mut found: Vec<str>) {
-    if path.starts_with("/") && !scope.skips(path) && !found.any({ f => f == path }) { found.push(path.clone()) }
-}
-
-/// The index of the home folder that `plugins/linux-tools` keeps where the system has none.
-priv const OWN_INDEX: str = "db=\"$${XDG_DATA_HOME:-$$HOME/.local/share}/bloodtype/files.db\"; if [ \"$$0\" = plocate ] && [ -r \"$$db\" ]; then set -- -d \"$$db\" \"$$@\"; fi; "
-
-/// The files `name` prints that are in `scope`, up to `MOST_LINES`, until it ends, `until` passes or
-/// `stop` says so. It is stopped however this answers.
-priv fn first_lines(name: str, args: [str], until: u64, scope: FileScope, stop: || -> bool) -> Vec<str> needs { std.sys.Process, std.sys.Clock } fails { Refused } {
-    let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "command -v \"$$0\" >/dev/null 2>&1 || exit 127; ${OWN_INDEX}exec \"$$0\" \"$$@\" 2>/dev/null", name.clone()] { std.sys.arg(mut cmd, a) }
-    for a in args { std.sys.arg(mut cmd, a) }
-    let how = std.sys.SpawnOptions.piped()
-    how.stdin = .Null
-    let child = try { std.sys.spawn_io(cmd, how)? } catch { std.sys.IoError { .. } => fail Refused { why: "Can't start ${name}" } }
-    let printed = std.bytes.Bytes.new()
-    let ended = false
-    let out: Vec<str> = []
-    while out.len() < MOST_LINES && !stop() {
-        let now = std.sys.Clock.now()
-        if now >= until { break }
-        let got = try { child.read_stdout_within(mut printed, std.num.min(until - now, 20_000_000))? } catch {
-            std.sys.IoError { kind, .. } => { if kind is .TimedOut { continue }; 0 }
-        }
-        if got == 0 { ended = true; break }
-        take_lines(mut printed, scope, mut out)
-    }
-    if ended {
-        let exit: Option<std.sys.Exit> = try { .Some(child.close_exit()?) } catch { std.sys.IoError { .. } => .None }
-        if exit == .Some(std.sys.Exit.Code(127)) { fail Refused { why: "`${name}` is not installed" } }
-    } else {
-        child.abort()
-    }
-    out
-}
-
-/// Moves the whole lines of `printed` that `scope` has to `out`, leaving the last one that isn't over.
-priv fn take_lines(mut printed: std.bytes.Bytes, scope: FileScope, mut out: Vec<str>) {
-    let all = printed.view_of()
-    let end = all.len()
-    while end > 0 && all[end - 1] != '\n' { end -= 1 }
-    if end == 0 { return }
-    let whole = std.text.from_utf8_lossy(all[0..end])
-    let rest = std.bytes.Bytes.new()
-    rest.push_bytes(all[end..all.len()])
-    for line in whole.lines() { if out.len() < MOST_LINES && scope.has(usual_path(line, scope.folders)) { out.push(line.clone()) } }
-    printed = move rest
-}
-
-/// Whether `path` is in one of the folders searched, and not left out. Spotlight only looked in those, and
-/// may name them by where a link leads.
-fn FileScope.has(scope: FileScope, path: str) -> bool { (std.os.macos() || scope.folders.any({ f => within(path, f) })) && !scope.skips(path) }
+/// Whether `path` is in one of the folders searched, and not left out.
+pub fn FileScope.has(scope: FileScope, path: str) -> bool { scope.folders.any({ f => within(path, f) }) && !scope.skips(path) }
 
 /// A path query's entries: the path itself when it exists, then (when it names nothing, or ends in
 /// `/`) its folder's children whose name starts with the last part. Hidden ones only when that part

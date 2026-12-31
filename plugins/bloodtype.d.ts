@@ -1061,6 +1061,22 @@ interface FileHit {
     folder: boolean;
     /** The folder it is in, with the home folder written `~`. */
     where: string;
+    /** When it was last opened or changed, in milliseconds since 1970. Only `Files.Recent` says. */
+    used?: number;
+}
+
+/** What a question in plain words found (`Files.Ask`). */
+interface FileAnswer {
+    /** Whether the user lets Blood Type read what files say. While it is off, the words of a question are looked for in names. */
+    on: boolean;
+    /** The files, best first. */
+    hits: FileHit[];
+    /** The words of the question read as a kind, a time, a size or a folder; the rest is what the files are about. */
+    read: string[];
+    /** How many files are known. */
+    files: number;
+    /** How many of them are still to be read. Until then they are found by their names. */
+    left: number;
 }
 
 /** A speaker or a microphone. */
@@ -1624,10 +1640,18 @@ interface AppsService {
     UsingSound(): Promise<string[]>;
 }
 
-/** File search over the OS's own index (Spotlight on macOS, `plocate` on Linux), inside the folders set in the Files plugin's preferences. `ctx.GetService("Files")`. */
+/** File search over Blood Type's own index, inside the folders set in the Files plugin's preferences. The first call of all makes the index, and may take some seconds. `ctx.GetService("Files")`. */
 interface FilesService {
-    /** Files and folders whose name matches, best first (at most `limit`, default 50). A query starting with `/` or `~` lists that path and its folder's matching children. A newer call ends an older one early, which then resolves with no hits. Needs `files.search` in `permissions`. */
-    Search(query: string, limit?: number): Promise<FileHit[]>;
+    /** Files and folders whose name matches, best first (at most `limit`, default 50), of one `kind` or any. Words may also be in the names of the folders above, and one wrong letter in a word is forgiven when nothing else matches. A query starting with `/` or `~` lists that path and its folder's matching children. Needs `files.search` in `permissions`. */
+    Search(query: string, limit?: number, kind?: "folders" | "images" | "documents" | "code" | "media" | "archives"): Promise<FileHit[]>;
+    /** The files opened or changed last, newest first (at most `limit`, default 50). Linux keeps no time of opening, so there it is when they were changed. Needs `files.search` in `permissions`. */
+    Recent(limit?: number, kind?: "folders" | "images" | "documents" | "code" | "media" | "archives"): Promise<FileHit[]>;
+    /** Files whose text holds every word of `text` (at most `limit`, default 50), those that hold it as written first. The files are read again each time, the user's own and the newest first, for up to four seconds. Needs `files.search` in `permissions`. */
+    Inside(text: string, limit?: number, kind?: "documents" | "code"): Promise<FileHit[]>;
+    /** Files by what they are about, asked in plain words: `"the pdf about my lease from last spring"` (at most `limit`, default 30). A small word model on this computer answers; nothing leaves it. What files say counts only once the user turns that on in the Files plugin's settings; kinds, times, sizes and names always do. Needs `files.search` in `permissions`. */
+    Ask(question: string, limit?: number): Promise<FileAnswer>;
+    /** Has files read for `Ask`, or stops that and forgets what was read. Only for the Files plugin. Needs `files.search` in `permissions`. */
+    Learn(on?: boolean): Promise<void>;
     /** Shows a file in the file manager. Needs `files.search` in `permissions`. */
     Reveal(path: string): Promise<void>;
     /** Moves files or folders to the Trash (`~` is home). Rejects naming the first that couldn't move; the ones before it stay moved. Needs `files.trash` in `permissions`. */
@@ -1777,7 +1801,7 @@ declare namespace BloodType {
     /**
      * Whether shortcuts draw the chord as ✦.
      */
-    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.engines" } | { "command": "ai.engine", engine: AiEngine, } | { "command": "ai.servers" } | { "command": "ai.window", chat?: string, on_top?: Switch, } | { "command": "ai.export", chat?: string, } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, form?: "markdown" | "html" | "plain", } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.daily" } | { "command": "notes.pin", name: string, on: boolean, } | { "command": "notes.delete", name: string, } | { "command": "quit" };
+    glyph?: Switch, } | { "command": "camera.open" } | { "command": "camera.photo" } | { "command": "camera.copy" } | { "command": "camera.switch", camera?: string, } | { "command": "camera.mirror" } | { "command": "camera.close" } | { "command": "ai.open", prompt?: string, ask?: boolean, } | { "command": "ai.ask", prompt: string, bare?: boolean, } | { "command": "ai.stop", chat?: string, } | { "command": "ai.switch" } | { "command": "ai.new" } | { "command": "ai.regenerate" } | { "command": "ai.allow", decision: AiDecision, } | { "command": "ai.answer", text: string, } | { "command": "ai.dismiss" } | { "command": "ai.copy", turn?: number, } | { "command": "ai.save", turn?: number, title?: string, answer?: boolean, } | { "command": "ai.paste" } | { "command": "ai.history" } | { "command": "ai.show", chat?: string, } | { "command": "ai.resume", chat: string, } | { "command": "ai.delete", chat?: string, } | { "command": "ai.status" } | { "command": "ai.tools" } | { "command": "ai.models" } | { "command": "ai.model", model: string, } | { "command": "ai.attach", files: Array<string>, } | { "command": "ai.engines" } | { "command": "ai.engine", engine: AiEngine, } | { "command": "ai.servers" } | { "command": "ai.window", chat?: string, on_top?: Switch, } | { "command": "ai.export", chat?: string, } | { "command": "files.ask", question: string, limit?: number, } | { "command": "widgets.list" } | { "command": "widgets.set", ids: Array<string>, } | { "command": "notes.list", query?: string, } | { "command": "notes.show", name: string, form?: "markdown" | "html" | "plain", } | { "command": "notes.new", text?: string, } | { "command": "notes.open", name?: string, } | { "command": "notes.toggle" } | { "command": "notes.daily" } | { "command": "notes.pin", name: string, on: boolean, } | { "command": "notes.delete", name: string, } | { "command": "quit" };
     type ErrorCode = "not-found" | "invalid" | "busy" | "conflict" | "outdated" | "timeout" | "not-running" | "failed";
     type GrantChoice = "allow" | "deny" | "reset";
     type HotkeyInfo = { action: string, title: string, chord: string | null, default: string | null, 
@@ -1889,7 +1913,7 @@ declare namespace BloodType {
      */
     value: JsonValue | null, };
     type PrefType = "text" | "secret" | "checkbox" | "dropdown";
-    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "engines", engines: Array<EngineInfo>, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
+    type Reply = { "reply": "done", message: string, } | { "reply": "unchanged", message: string, } | { "reply": "status" } & StatusReport | { "reply": "launcher" } & LauncherReport | { "reply": "items", items: Array<ItemInfo>, micros: number, } | { "reply": "calc" } & CalcReport | { "reply": "hotkeys", hotkeys: Array<HotkeyInfo>, } | { "reply": "aliases", aliases: Array<AliasInfo>, } | { "reply": "favorites", favorites: Array<ItemInfo>, } | { "reply": "files", files: Array<{ path: string, folder: boolean }>, read: Array<string>, indexed: number, left: number, } | { "reply": "widgets", widgets: Array<WidgetReport>, } | { "reply": "themes" } & ThemesReport | { "reply": "theme" } & ThemeReport | { "reply": "plugins", plugins: Array<PluginInfo>, } | { "reply": "plugin" } & PluginReport | { "reply": "plugin-files", id: string, origin: PluginOrigin, files: { [key in string]?: string }, } | { "reply": "plugin-log", id: string, entries: Array<LogEntry>, } | { "reply": "prefs", prefs: Array<PrefInfo>, } | { "reply": "permissions", permissions: Array<PermissionInfo>, } | { "reply": "tasks", tasks: Array<TaskInfo>, } | { "reply": "ai" } & AiReport | { "reply": "chats", chats: Array<ChatInfo>, } | { "reply": "tools", tools: Array<ToolInfo>, } | { "reply": "models", models: Array<ModelInfo>, picked_default: boolean, } | { "reply": "engines", engines: Array<EngineInfo>, } | { "reply": "servers", servers: Array<ServerInfo>, error?: string, } | { "reply": "answer", text: string, } | { "reply": "preview", shots: Array<Shot>, } | { "reply": "error", code: ErrorCode, message: string, };
     type Row = { 
     /**
      * What picking it runs: an action id, `fallback:<plugin>.<id>`, or `view-item:<n>`.

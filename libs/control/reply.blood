@@ -474,6 +474,10 @@ pub struct Shot {
 @derive(Eq, std.Json)
 pub enum Outcome { Ok { value: str }, Err { why: str } }
 
+/// One file a question found.
+@derive(Eq, std.Json)
+pub struct FileFound { pub path: str, pub folder: bool }
+
 /// Who may run a command, per caller (Quick AI's tools, plugins' `BloodType.Run`): `Read` commands only
 /// read, `Act` commands change something, `Hidden` ones aren't offered at all.
 @derive(Copy, Eq, Show, std.Json)
@@ -496,6 +500,9 @@ pub enum Reply {
     Aliases { aliases: Vec<AliasInfo> }
     /// The favorites, top first.
     Favorites { favorites: Vec<ItemInfo> }
+    /// The files a question found (`files.ask`), best first; the words of it `read` as a kind, a time, a
+    /// size or a folder; how many files are known, and how many of them are still to be read.
+    Files { files: Vec<FileFound>, read: Vec<str>, indexed: u64, left: u64 }
     /// Every widget the plugins offer.
     Widgets { widgets: Vec<WidgetReport> }
     Themes { @std.Json(flatten: true) report: ThemesReport }

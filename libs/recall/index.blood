@@ -1,0 +1,220 @@
+/// The index file: every file's name and facts, the folders they are in, and where the store has what each
+/// is about (`store.blood`). It is mapped and never parsed. A question reads one part from end to end, on
+/// several threads, so there is no tree to build, keep or repair, and twice the files take twice as long.
+/// It takes some 65 bytes a file.
+namespace bloodtype.recall
+
+/// Raised when what is kept for a file changes, so that every file is read again.
+priv const VERSION: u32 = 1
+priv const FRONT: u64 = 64
+priv const ROW: u64 = 32
+priv const PLACE: u64 = 16
+
+const FOLDER: u32 = 1
+/// Its text was read, or it has none.
+const DONE: u32 = 2
+/// Reading it once ended the reader, so it isn't tried again.
+const BAD: u32 = 4
+/// Only its name says what it is: a picture, a film, an archive.
+const BARE: u32 = 8
+const OF_CODE: u32 = 16
+/// In a folder kept with Git, where most files are a program's and not a person's.
+const KEPT: u32 = 32
+/// Programs make and read it, and people hardly ever.
+const MACHINE: u32 = 64
+
+/// What is kept about one file besides its name and its meaning. Times are seconds since 1970.
+@derive(Copy, Eq, Show)
+pub struct Row {
+    pub modified: u64
+    /// When it was last opened, where the system says so, or 0.
+    pub used: u32 = 0
+    pub bytes: u64
+    /// Its folder's place among the index's folders.
+    pub folder: u64 = 0
+    pub flags: u32 = 0
+}
+
+pub fn Row.has(r: Row, flag: u32) -> bool { r.flags & flag != 0 }
+
+/// Where the parts of a mapped index are.
+@derive(Copy)
+pub struct Index {
+    pub count: u64
+    pub folders: u64
+    /// How many files have a meaning.
+    pub meant: u64
+    /// Which store has them.
+    pub store: u64
+    /// Stands for the settings it was made with.
+    pub settings: u64
+    priv signs: u64
+    priv places: u64
+    priv paths: u64
+    priv names: u64
+    priv pairs: u64
+}
+
+/// `.None` when `file` isn't a whole index this version wrote.
+pub fn Index.of(file: [u8]) -> Option<Index> {
+    if file.len() < FRONT || file[0..4] != std.bytes.of_str("BTR2") || std.bytes.load_u32_le(file, 4) != VERSION { return .None }
+    let (count, folders, meant) = (u32_at(file, 8), u32_at(file, 12), u32_at(file, 16))
+    let (paths_len, names_len) = (u64_at(file, 24), u64_at(file, 32))
+    if paths_len > file.len() || names_len > file.len() { return .None }
+    let signs = FRONT + count * ROW
+    let places = signs + count * 8
+    let paths = places + folders * PLACE
+    let names = paths + paths_len
+    let pairs = names + names_len
+    if file.len() != pairs + meant * 8 { return .None }
+    .Some(Index { count, folders, meant, store: u64_at(file, 48), settings: u64_at(file, 40), signs, places, paths, names, pairs })
+}
+
+/// Bytes `from..from + len` of the part that ends at `end`, or nothing where a damaged file points outside it.
+@inline
+priv fn part(file: [u8], from: u64, len: u64, end: u64) -> [u8] { if from + len > end { file[0..0] } else { file[from..from + len] } }
+
+@inline
+pub fn Index.row(_x: Index, file: [u8], i: u64) -> Row { row_at(file, FRONT + i * ROW) }
+
+@inline
+priv fn row_at(file: [u8], at: u64) -> Row {
+    Row { modified: u32_at(file, at), used: std.bytes.load_u32_le(file, at + 4), bytes: u64_at(file, at + 8), folder: u32_at(file, at + 16), flags: u16_at(file, at + 26).to_u32() }
+}
+
+@inline
+fn Index.ending(_x: Index, file: [u8], i: u64) -> u32 { std.bytes.load_u32_le(file, FRONT + i * ROW + 28) }
+@inline
+fn Index.sign(x: Index, file: [u8], i: u64) -> u64 { u64_at(file, x.signs + i * 8) }
+/// Meaning `n` of this index: its place in the store, and its file's row. They are in the store's order.
+@inline
+fn Index.pair(x: Index, file: [u8], n: u64) -> (u64, u64) { (u32_at(file, x.pairs + n * 8), u32_at(file, x.pairs + n * 8 + 4)) }
+
+@inline
+pub fn Index.name_bytes(x: Index, file: [u8], i: u64) -> [u8] {
+    let at = FRONT + i * ROW
+    part(file, x.names + u32_at(file, at + 20), u16_at(file, at + 24), x.pairs)
+}
+pub fn Index.name(x: Index, file: [u8], i: u64) -> str { std.text.from_utf8_lossy(x.name_bytes(file, i)) }
+
+pub fn Index.folder(x: Index, file: [u8], i: u64) -> str {
+    if i >= x.folders { return "" }
+    let at = x.places + i * PLACE
+    std.text.from_utf8_lossy(part(file, x.paths + u32_at(file, at), u32_at(file, at + 4), x.names))
+}
+/// When folder `i` last gained, lost or renamed something, in nanoseconds since 1970.
+pub fn Index.stamp(x: Index, file: [u8], i: u64) -> u64 { u64_at(file, x.places + i * PLACE + 8) }
+
+pub fn Index.path(x: Index, file: [u8], i: u64) -> str { joined(x.folder(file, x.row(file, i).folder), x.name(file, i)) }
+
+pub fn joined(folder: str, name: str) -> str { if folder == "/" { "/${name}" } else { "${folder}/${name}" } }
+
+/// An index being made. Its rows keep their places, so a file's meaning can be put in later.
+pub struct Making {
+    priv rows: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv signs: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv places: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv paths: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv names: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// For each meaning: its place in the store in the upper half, its file's row in the lower.
+    priv pairs: Vec<u64> = []
+}
+
+pub fn Making.count(m: Making) -> u64 { m.rows.len() / ROW }
+
+/// Room for so many files, bytes of names and folders, so that nothing is copied while it grows.
+fn Making.of_size(files: u64, names: u64, folders: u64) -> Making {
+    Making { rows: std.bytes.Bytes.with_capacity(files * ROW), signs: std.bytes.Bytes.with_capacity(files * 8), names: std.bytes.Bytes.with_capacity(names), places: std.bytes.Bytes.with_capacity(folders * PLACE), pairs: Vec.with_capacity(files) }
+}
+
+fn Making.row(m: Making, i: u64) -> Row { row_at(m.rows.view_of(), i * ROW) }
+
+fn Making.name(m: Making, i: u64) -> str {
+    let at = i * ROW
+    let from = u32_at(m.rows.view_of(), at + 20)
+    std.text.from_utf8_lossy(m.names.view_range(from, from + u16_at(m.rows.view_of(), at + 24)))
+}
+
+fn Making.folder(m: Making, i: u64) -> str {
+    let from = u32_at(m.places.view_of(), i * PLACE)
+    std.text.from_utf8_lossy(m.paths.view_range(from, from + u32_at(m.places.view_of(), i * PLACE + 4)))
+}
+
+fn Making.path(m: Making, i: u64) -> str { joined(m.folder(m.row(i).folder), m.name(i)) }
+
+pub fn Making.folders(m: Making) -> u64 { m.places.len() / PLACE }
+
+/// Adds a folder, whose files' rows then name it by its place: 0, 1, 2…
+pub fn Making.add_folder(mut m: Making, path: str, stamp: u64) {
+    m.places.push_u32_le(m.paths.len().to_u32())
+    m.places.push_u32_le(path.len().to_u32())
+    m.places.push_u64_le(stamp)
+    m.paths.push_str(path)
+}
+
+/// Adds a file; false when there is no more room, or its name is too long.
+pub fn Making.add(mut m: Making, name: str, row: Row) -> bool {
+    if name.len() > 60_000 || m.names.len() + name.len() > 0xFFFF_0000 { return false }
+    m.rows.push_u32_le(std.num.min(row.modified, 0xFFFF_FFFF).to_u32())
+    m.rows.push_u32_le(row.used)
+    m.rows.push_u64_le(row.bytes)
+    m.rows.push_u32_le(row.folder.to_u32())
+    m.rows.push_u32_le(m.names.len().to_u32())
+    m.rows.push_u16_le(name.len().to_u16())
+    m.rows.push_u16_le(row.flags.to_u16())
+    m.rows.push_u32_le(short_hash(if row.has(FOLDER) { "" } else { ending_of(name) }))
+    m.signs.push_u64_le(sign_of(plain_of(name)))
+    m.names.push_str(name)
+    true
+}
+
+/// Says that place `slot` of the store has what file `i` is about.
+pub fn Making.point(mut m: Making, i: u64, slot: u64) { m.pairs.push(slot << 32 | i) }
+
+/// Forgets where every meaning is.
+fn Making.forget(mut m: Making) { m.pairs.clear() }
+
+/// Adds `flags` to file `i`'s.
+pub fn Making.mark(mut m: Making, i: u64, flags: u32) {
+    let at = i * ROW + 26
+    m.rows.put_u16_le(at, (u16_at(m.rows.view_of(), at).to_u32() | flags).to_u16())
+}
+
+/// Whether file `i`'s text needs no more reading.
+pub fn Making.is_done(m: Making, i: u64) -> bool { u16_at(m.rows.view_of(), i * ROW + 26).to_u32() & DONE != 0 }
+
+/// Writes the index to `path`, all of it or nothing. Part by part, as together they may be a gigabyte.
+pub fn Making.save(mut m: Making, path: str, settings: u64, store: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    m.pairs.sort_u64()
+    let front = std.bytes.Bytes.new()
+    front.push_str("BTR2")
+    front.push_u32_le(VERSION)
+    front.push_u32_le(m.count().to_u32())
+    front.push_u32_le((m.places.len() / PLACE).to_u32())
+    front.push_u64_le(m.pairs.len())
+    front.push_u64_le(m.paths.len())
+    front.push_u64_le(m.names.len())
+    front.push_u64_le(settings)
+    front.push_u64_le(store)
+    front.resize(FRONT, 0u8)
+    let pairs = std.bytes.Bytes.with_capacity(m.pairs.len() * 8)
+    for p in m.pairs { pairs.push_u32_le((p >> 32).to_u32()); pairs.push_u32_le((p & 0xFFFF_FFFF).to_u32()) }
+    let unfinished = "${path}.new"
+    {
+        let fd = std.sys.Fs.open(unfinished, std.sys.OpenHow.Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        for part in [front.view_of(), m.rows.view_of(), m.signs.view_of(), m.places.view_of(), m.paths.view_of(), m.names.view_of(), pairs.view_of()] { std.sys.Fs.write_all(fd, part)? }
+        std.sys.Fs.sync(fd, .Ordered)?
+    }
+    std.sys.Fs.rename(unfinished, path)?
+}
+
+/// Whether `old` is an index of the very same files, meanings and flags.
+fn Making.is(mut m: Making, old: [u8]) -> bool {
+    let .Some(x) = Index.of(old) else { return false }
+    if x.count != m.count() || x.meant != m.pairs.len() || old[FRONT..x.signs] != m.rows.view_of() || old[x.places..x.paths] != m.places.view_of() { return false }
+    if old[x.paths..x.names] != m.paths.view_of() || old[x.names..x.pairs] != m.names.view_of() { return false }
+    m.pairs.sort_u64()
+    for n in 0..x.meant { let (slot, row) = x.pair(old, n); if m.pairs[n] != slot << 32 | row { return false } }
+    true
+}

@@ -175,12 +175,6 @@ priv fn command(session: bloodtype.platform.Session, name: str, words: [str]) ->
         }
         "menus" => std.text.join(["${std.text.join(m.path, " → ")}\t${std.text.join(m.keycaps, "")}" for m in bloodtype.os.Accessibility.menus(number(words, 1)?)?], "\n")
         "menu" => { bloodtype.os.Accessibility.press_menu(number(words, 1)?, words[2..words.len()].to_vec())?; "" }
-        "find" => {
-            let scope = bloodtype.os.FileScope.new([session.home.clone()], [], session.home)
-            let began = std.sys.Clock.now()
-            let found = bloodtype.os.find(word(words, 1)?, scope, 20, { => false })?
-            "${std.text.join(found, "\n")}\n${found.len()} in ${(std.sys.Clock.now() - began) / 1_000_000} ms"
-        }
         "complete" => std.text.join(bloodtype.os.complete(word(words, 1)?, 20), "\n")
         "info" => "${bloodtype.os.file_info(word(words, 1)?)}"
         "finder" => std.text.join(bloodtype.os.finder_selection()?, "\n")

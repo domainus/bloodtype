@@ -1,0 +1,206 @@
+/// Whole and quick runs over a few real files, what is found in them, and runs that went wrong.
+namespace bloodtype.recall
+
+/// The disk, where a PDF is plain text and one named `cloud…` isn't here.
+priv layer Disk: Reader needs { std.sys.Fs } {
+    fn list(folder: str) -> Option<Listing> {
+        let stamp = stamp_there(folder)
+        let entries: Vec<Listed> = []
+        for e in std.sys.Fs.list(folder) ?? [] {
+            let s = try { std.sys.Fs.stat(joined(folder, e.name))? } catch { std.sys.IoError { .. } => continue }
+            entries.push(Listed { name: e.name.clone(), folder: e.kind is .Dir, modified: (s.modified.ns / 1_000_000_000).to_u64(), bytes: s.len })
+        }
+        if stamp == 0 { .None } else { .Some(Listing { stamp, entries }) }
+    }
+    fn stamp(folder: str) -> u64 { stamp_there(folder) }
+    fn away(path: str) -> bool { path.contains("/cloud") }
+    fn used(path: str) -> u64 { if path.ends_with("ticket.pdf") { 1_900_000_000 } else { 0 } }
+    fn pdfs(paths: Vec<str>) -> Vec<str> { [std.sys.Fs.read_text(p) ?? "" for p in paths] }
+}
+
+priv fn stamp_there(folder: str) -> u64 needs { std.sys.Fs } { try { std.sys.Fs.stat(folder)?.modified.ns.to_u64() } catch { std.sys.IoError { .. } => 0 } }
+
+priv const DAY: i64 = 86_400
+
+/// Writes a file `days` old.
+priv fn write(path: str, text: str, days: i64) needs { std.sys.Fs, std.sys.Clock } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/") ?? ()
+    std.sys.Fs.write(path, std.bytes.of_str(text)) ?? ()
+    let at = std.sys.FileTime.At { value: std.time.Timestamp { ns: std.sys.Clock.wall().ns - days * DAY * 1_000_000_000 } }
+    std.sys.Fs.set_times(path, at, at) ?? ()
+}
+
+/// A folder of files, and beside it one for the index.
+priv fn furnish(top: str) -> Scope needs { std.sys.Fs, std.sys.Clock } {
+    let files: [(str, str, i64); 12] = [
+        ("Documents/scan0042.pdf", "Residential tenancy agreement between landlord and tenant. Monthly rent and deposit.", 250)
+        ("Documents/Budget 2024.csv", "Income expenses savings mortgage groceries", 500)
+        ("Documents/Résumé.txt", "Work experience and education", 90)
+        ("Downloads/ticket.pdf", "Boarding pass flight Lisbon gate seat", 12)
+        ("Pictures/IMG_2041.HEIC", "xx", 1)
+        ("notes/pasta.md", "Boil water, cook the spaghetti, fry garlic in olive oil", 150)
+        ("dev/.git/HEAD", "ref", 1)
+        ("dev/server.py", "import socket listen on port handle connection", 1)
+        ("dev/node_modules/left/index.js", "pad", 1)
+        ("dev/server.o", "xx", 1)
+        ("Holiday Music/one.mp3", "xx", 200)
+        ("copy/ticket.pdf", "Boarding pass flight Lisbon gate seat", 13)
+    ]
+    for f in files { write("${top}/files/${f.0}", f.1, f.2) }
+    std.sys.Fs.make_dir_all("${top}/index") ?? ()
+    Scope { folders: ["${top}/files"], names: ["node_modules"] }
+}
+
+priv fn run(top: str, scope: Scope, quick: bool) needs { std.sys.Fs, std.sys.Clock, Reader, std.tasks.Tasks } fails { std.sys.IoError } {
+    let words = std.sys.Fs.read("resources/meaning/model.bin")?
+    gather("${top}/index", words, scope, quick)?
+}
+
+priv fn listed(hits: [Hit]) -> str { std.text.join([std.path.file_name(h.path) ?? "" for h in hits], ", ") }
+
+priv enum By { Named, Asked, Inside, Recent }
+
+/// The first three files found.
+priv fn look(top: str, by: By, text: str) -> str needs { std.sys.Fs, std.sys.Clock, Reader, std.tasks.Tasks } {
+    let l = Library.open("${top}/index", "resources/meaning/model.bin")
+    let hits = match by { .Named => l.named(text, "", 3), .Asked => l.ask(text, 0, 3).0, .Inside => l.inside(text, "", 5_000_000_000, 3), .Recent => l.recent(text, 3) }
+    l.close()
+    listed(once(hits))
+}
+
+test "files are found by name, by what they are about, by what is in them, and by when" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        run(top, furnish(top), false)?
+        let asked: [(str, str); 7] = [
+            ("rental contract for the apartment", "scan0042.pdf"), ("plane ticket to Portugal", "ticket.pdf"), ("recipe for noodles", "pasta.md")
+            ("household finances spreadsheet", "Budget 2024.csv"), ("photos from this week", "IMG_2041.HEIC"), ("folders about music", "Holiday Music")
+            ("newest files in downloads", "ticket.pdf")
+        ]
+        for a in asked { let got = look(top, .Asked, a.0); assert("${a.0}: ${got}".starts_with("${a.0}: ${a.1}")) }
+        let named: [(str, str); 9] = [
+            ("scan0042.pdf", "scan0042.pdf"), ("bud", "Budget 2024.csv"), ("2024", "Budget 2024.csv"), ("resume", "Résumé.txt"), ("notes pasta", "pasta.md")
+            ("budgt", "Budget 2024.csv"), ("SERVER", "server.py"), ("index", ""), ("zzqx", "")
+        ]
+        for n in named { let got = look(top, .Named, n.0); assert("${n.0}: ${got}" == "${n.0}: ${n.1}") }
+        assert(look(top, .Inside, "olive garlic") == "pasta.md")
+        assert(look(top, .Inside, "Monthly rent") == "scan0042.pdf")
+        // Opened later than anything was changed.
+        assert(look(top, .Recent, "").starts_with("ticket.pdf"))
+        assert(look(top, .Recent, "code") == "server.py")
+    }
+}
+
+test "a quick run sees what came, went and was put in a new folder, and a whole one keeps it" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let scope = furnish(top)
+        run(top, scope, false)?
+        write("${top}/files/Documents/zz1.txt", "How to train a puppy to sit and stay", 0)
+        write("${top}/files/new/deep/zz2.txt", "Quarterly tax return for the accountant", 0)
+        write("${top}/files/notes/pasta.md", "Repair a bicycle tyre", 0)
+        std.sys.Fs.write("${top}/files/notes/other.md", [])?
+        for quick in [true, false] {
+            run(top, scope, quick)?
+            assert(look(top, .Named, "zz2") == "zz2.txt")
+            assert("${quick}: ${look(top, .Asked, "training my new dog")}" == "${quick}: zz1.txt")
+            assert(look(top, .Asked, "filing taxes").starts_with("zz2.txt"))
+            assert(look(top, .Asked, "fixing a flat bike").starts_with("pasta.md"))
+            assert(look(top, .Asked, "plane ticket to Portugal").starts_with("ticket.pdf"))
+            let p = Progress.read("${top}/index")
+            assert(p.left == 0 && p.reading.is_empty() && p.looked > 0)
+        }
+        std.sys.Fs.remove("${top}/files/Documents/zz1.txt")?
+        run(top, scope, false)?
+        assert(look(top, .Named, "zz1") == "")
+    }
+}
+
+test "what is damaged, cut short or made with other settings is made again" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let scope = furnish(top)
+        let index = index_path("${top}/index")
+        run(top, scope, false)?
+        let good = std.sys.Fs.read(index)?
+        for cut in [good.len() - 1, good.len() / 2, 63, 0] {
+            assert(Index.of(good[0..cut]) is .None)
+            std.sys.Fs.write(index, good[0..cut].to_vec())?
+            assert(look(top, .Named, "pasta") == "" && look(top, .Asked, "recipe for noodles") == "")
+            run(top, scope, true)?
+            assert(look(top, .Asked, "recipe for noodles").starts_with("pasta.md"))
+        }
+        // Bytes that say anything at all may make wrong answers but never end the reader.
+        for at in 0..64 {
+            let bad = good.clone()
+            for n in 0..bad.len() / 97 { let i = (n * 97 + at * 13) % bad.len(); if i >= 8 { bad[i] = bad[i] ^ 0x5Au8 } }
+            std.sys.Fs.write(index, bad)?
+            let _ = look(top, .Named, "pasta")
+            let _ = look(top, .Asked, "recipe for noodles")
+        }
+        // A store that lost its end is not believed, and is filled again.
+        std.sys.Fs.write(index, good)?
+        let store = store_path("${top}/index", 1)
+        std.sys.Fs.write(store, std.sys.Fs.read(store)?[0..RECORD * 2 + 100].to_vec())?
+        run(top, scope, false)?
+        assert(look(top, .Asked, "recipe for noodles").starts_with("pasta.md"))
+        assert(look(top, .Asked, "plane ticket to Portugal").starts_with("ticket.pdf"))
+        // A folder left out now is gone even from a quick run.
+        let less = Scope { folders: scope.folders.clone(), names: ["node_modules", "notes"] }
+        run(top, less, true)?
+        assert(look(top, .Named, "pasta") == "")
+    }
+}
+
+test "a file that ends the reader is read once more alone, and then never" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let scope = furnish(top)
+        // As a run leaves it that ended while it read this one, alone.
+        let bad = "${top}/files/notes/pasta.md"
+        std.sys.Fs.write("${top}/index/progress.json", std.bytes.of_str(std.json.encode(Progress { left: 1, reading: [bad.clone()] })))?
+        run(top, scope, false)?
+        let file = std.sys.Fs.read(index_path("${top}/index"))?
+        let .Some(x) = Index.of(file) else { assert(false); return }
+        let flags = [x.row(file, i).flags & BAD for i in 0..x.count if x.path(file, i) == bad]
+        assert(flags == [BAD])
+        assert(look(top, .Named, "pasta") == "pasta.md")
+    }
+}
+
+test "with only names kept, a question's words are looked for in them, and nothing is read" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let scope = furnish(top)
+        scope.reads = false
+        run(top, scope, false)?
+        assert(look(top, .Asked, "ticket pdfs from this month").starts_with("ticket.pdf") || look(top, .Asked, "ticket pdfs").starts_with("ticket.pdf"))
+        assert(look(top, .Asked, "recipe for noodles") == "")
+        assert(Progress.read("${top}/index").left == 0)
+    }
+}
+
+test "what only the cloud has is found by name and is left unread" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, Disk } {
+        let t = std.test.TempDir.new()?
+        defer t.close_quiet()
+        let top = t.path().clone()
+        let scope = furnish(top)
+        write("${top}/files/cloud7.txt", "Boil water for the noodles", 1)
+        run(top, scope, false)?
+        assert(look(top, .Named, "cloud7") == "cloud7.txt")
+        let file = std.sys.Fs.read(index_path("${top}/index"))?
+        let .Some(x) = Index.of(file) else { assert(false); return }
+        for i in 0..x.count { assert(x.row(file, i).has(DONE) == !x.name(file, i).starts_with("cloud")) }
+    }
+}

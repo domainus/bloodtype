@@ -1,0 +1,58 @@
+/// What the operating system says of folders and files, for the index of them (`bloodtype.recall`).
+namespace bloodtype
+
+layer FileReader: bloodtype.recall.Reader needs { bloodtype.os.MetaSys, walk.DarwinBulkSys, std.os.Libc, std.sys.Process } {
+    fn list(folder: str) -> Option<bloodtype.recall.Listing> {
+        let how = walk.RawListConfig { sort_entries: false, files_and_dirs_only: true, want_meta: true }
+        let (buffer, names) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+        let items: Vec<walk.RawDirItem> = []
+        // The time first: what changes while it is read is then seen by the next run.
+        let stamp = bloodtype.os.stamp_of(folder)
+        try {
+            let dir = std.os.DirFd.open_dir(folder)?
+            defer std.os.DirFd.close_quiet(move dir)
+            let _ = walk.list_dir_raw(dir, how, { _ => true }, mut buffer, mut names, mut items)?
+        } catch { std.os.Errno { .. } => return .None }
+        let entries: Vec<bloodtype.recall.Listed> = []
+        for i in items {
+            let name = std.text.from_utf8_lossy(names.view_range(i.off.to_u64(), i.off.to_u64() + i.len.to_u64()))
+            if i.meta.present { entries.push(bloodtype.recall.Listed { folder: i.kind is .Dir, modified: seconds(i.meta.mtime_ns), bytes: i.meta.size, name }); continue }
+            // A hidden one is only asked for by its name.
+            let shape = if name.starts_with(".") { Option.Some(bloodtype.os.Shape { bytes: 0, modified: 0, away: false }) } else { bloodtype.os.shape_of(bloodtype.recall.joined(folder, name)) }
+            if shape is .Some(s) { entries.push(bloodtype.recall.Listed { folder: i.kind is .Dir, modified: std.num.max(s.modified, 0).to_u64(), bytes: s.bytes, name }) }
+        }
+        .Some(bloodtype.recall.Listing { stamp, entries })
+    }
+    fn stamp(folder: str) -> u64 { bloodtype.os.stamp_of(folder) }
+    fn away(path: str) -> bool { if bloodtype.os.shape_of(path) is .Some(s) { s.away } else { true } }
+    fn used(path: str) -> u64 { bloodtype.os.last_used(path) }
+    fn pdfs(paths: Vec<str>) -> Vec<str> { bloodtype.os.pdf_texts(paths) }
+}
+
+priv fn seconds(ns: i64) -> u64 { std.num.max(ns / 1_000_000_000, 0).to_u64() }
+
+/// Where the drives of other computers and the cloud are in `folders`, on Linux: reading one takes minutes
+/// and downloads things. macOS has them outside the home folder, or marks their files.
+fn far_folders(folders: [str]) -> Vec<str> needs { std.sys.Fs } {
+    if std.os.macos() { return [] }
+    let mounts = std.sys.Fs.read_text("/proc/self/mounts") ?? ""
+    let out: Vec<str> = []
+    for f in folders { out.append_move(far_in(mounts, f, std.sys.Fs.resolve(f) ?? f.clone())) }
+    out
+}
+
+/// The far drives of `mounts`, the system's list, that are in `folder`, as paths that begin with it. The
+/// list has the `real` paths: Fedora Atomic's `/home` is a link to `/var/home`.
+fn far_in(mounts: str, folder: str, real: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let top = if real == "/" { "" } else { real }
+    for line in mounts.lines() {
+        let parts = line.split(" ")
+        if parts.len() < 3 { continue }
+        let kind = parts[2]
+        if !["fuse", "nfs", "cifs", "smb", "9p", "ceph", "afs", "autofs"].any({ k => kind.starts_with(k) }) { continue }
+        let at = parts[1].replace("\\040", " ")
+        if at.starts_with("${top}/") { out.push(bloodtype.recall.joined(folder, at[top.len() + 1..at.len()])) }
+    }
+    out
+}

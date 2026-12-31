@@ -446,6 +446,16 @@ fn plugin_rows() -> Vec<Def> {
             args: "{\"title\":\"My open issues\"}"
         }
         Def {
+            name: "files.ask", usage: "files QUESTION... [--limit N]", example: "files pdf about my lease from last spring"
+            about: "find files by what they are about, asked in plain words (the Files plugin's setting turns it on)"
+            ai: .Act, reply: "files", args: "{\"question\":\"pdf about my lease from last spring\"}"
+            tool: "Find the user's files by what they are about, asked in plain words, with a kind, a time, a size or a folder if known: `pdf about the lease from last spring`, `largest videos in downloads`. Answers with paths, best first. Use it when no exact name is known. It is off until the user turns it on in the Files extension's settings."
+            params: [
+                Param { name: "question", kind: .Text, required: true, about: "What to find, in the user's words." }
+                Param { name: "limit", kind: .Number, required: false, about: "The most files (20 when left out)." }
+            ]
+        }
+        Def {
             name: "widgets.list", usage: "widgets [list]", example: "widgets"
             about: "every widget the plugins offer, and which show over root search"
             ai: .Read, plugin: .Read, reply: "widgets"

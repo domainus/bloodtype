@@ -43,7 +43,7 @@ jobs:
       - name: Build the app
         run: scripts/build-app.sh
       - name: Start it and draw scenes
-        run: scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures"
+        run: scripts/smoke-app.sh "build/app/Blood Type.app" "$RUNNER_TEMP/pictures" && scripts/smoke-files.sh "build/app/Blood Type.app/Contents/MacOS/bloodtype"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
